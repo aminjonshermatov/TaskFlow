@@ -1,6 +1,6 @@
-# TaskFlow — спецификация (v1.3)
+# TaskFlow — спецификация (v1.4)
 
-> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
+> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
 > Цель проекта — изучить C#/.NET (переход с C++) на реалистичной распределённой системе, местами «как в проде». С v1.2 стек брокера и доступа к данным совпадает с рабочим: RabbitMQ + MassTransit + EF Core.
 
 ---
@@ -100,6 +100,10 @@ stateDiagram-v2
     queued --> running: JobStarted(n)
     queued --> retrying: AttemptLost(n), ретрай разрешён
     queued --> lost: AttemptLost(n), ретраев нет
+    queued --> succeeded: JobFinished(succeeded) раньше JobStarted
+    queued --> retrying: JobFinished(failed / timed_out) раньше JobStarted, ретрай разрешён
+    queued --> failed: JobFinished(failed) раньше JobStarted, ретраев нет
+    queued --> timed_out: JobFinished(timed_out) раньше JobStarted, ретраев нет
     queued --> canceled: JobFinished(canceled)
     running --> succeeded: JobFinished(succeeded)
     running --> retrying: JobFinished(failed / timed_out) или AttemptLost, ретрай разрешён
@@ -119,6 +123,10 @@ stateDiagram-v2
 «Ретрай разрешён» = в `retry_on` есть флаг причины (`AttemptLost` → `lost`, `JobFinished(failed)` → `failed`, `JobFinished(timed_out)` → `timed_out`) **и** `attempt < max_attempts` (§5.2). Причины независимы: например, `retry_on: [lost]` ретраит потерю воркера, но не ненулевой exit-код.
 
 Терминальные статусы: `succeeded`, `failed`, `timed_out`, `canceled`, `lost`. Переходы описаны в одном месте — `JobStateMachine` (MassTransit `MassTransitStateMachine<JobState>`). Событие с `attempt` не равным текущей попытке игнорируется (fencing). Терминальные строки **не удаляются**: `SetCompletedWhenFinalized` не используем, история job-ов нужна.
+
+**События попытки могут прийти не по порядку (ADR-13).** Воркер публикует `JobStarted(n)` и `JobFinished(n)` подряд, но saga может обработать их в обратном порядке: очередь `job-state` читают все координаторы, блокировка строки (§3.3) упорядочивает обработку, но не по времени публикации, а ретрай на конфликт БД (§4.1) откладывает одно событие, пока проходит другое. Поэтому:
+- `JobFinished(n)` применяется одинаково в `queued` и `running` — те же ветки и тот же общий финальный блок (§15.9). Статус `running` в истории job-а в этом случае пропускается; `WorkerId` берётся из `JobFinished`;
+- `JobStarted(n)` применяется **только в `queued`** (→ `running`); во всех остальных состояниях игнорируется. Fencing по `attempt` здесь недостаточен: в `retrying` `CurrentAttempt` всё ещё равен `n`, и опоздавший `JobStarted(n)` иначе вернул бы job в `running`.
 
 ### 3.2. Счастливый путь
 
@@ -164,6 +172,7 @@ sequenceDiagram
 | Координатор упал во время транзакции Dispatcher-а или saga | Транзакция откатилась: ни состояние, ни сообщения из outbox не записаны. Событие не ack-нуто → повторная доставка, другой координатор обработает |
 | Координатор упал после COMMIT, но до доставки outbox | Сообщения лежат в outbox-таблице, их доставит outbox-сервис любого координатора |
 | Событие доставлено повторно | Inbox MassTransit отсекает по `MessageId`; плюс saga игнорирует события с устаревшим `attempt` |
+| `JobFinished(n)` обработан раньше `JobStarted(n)` (разные координаторы, ретрай на конфликт БД) | Saga применяет `JobFinished` прямо из `queued` (терминальный статус или `retrying`); опоздавший `JobStarted(n)` игнорируется — он применяется только в `queued` (§3.1, ADR-13) |
 | Под воркера убит (`kill -9`, OOM) | ОС закрывает TCP → RabbitMQ сразу возвращает `RunJob(n)` в очередь → другой воркер получает его с `Redelivered = true`, **не запускает**, публикует `AttemptLost(n)` → saga: ретрай (`retrying`, `due_at = now + backoff`) или `lost` |
 | Сеть до воркера пропала, процесс жив | RabbitMQ замечает по heartbeat (10–15 с) и возвращает `RunJob` в очередь — дальше как выше. Воркер, потеряв соединение, сам убивает процесс (self-fencing): ack по старому каналу уже невозможен |
 | Соединение живо, но код воркера завис | Ловится только `consumer_timeout` очереди `run-job` (выше максимального таймаута job-а). Известное ограничение MVP; дальше — lease попытки в saga |
@@ -285,7 +294,15 @@ Saga-репозиторий MassTransit: EF Core, **пессимистичная
 ### 5.2. Как saga выдаёт попытки
 
 ```
-событие AttemptLost(n) или JobFinished(n, failed/timed_out):
+событие JobStarted(n):
+  state = queued и n == CurrentAttempt             → state = running, WorkerId
+  иначе                                            → игнорировать (устаревшее/дубль/опоздало после JobFinished)
+
+событие JobFinished(n, succeeded):                 (в queued и running одинаково, §3.1)
+  n != CurrentAttempt                              → игнорировать
+  иначе                                            → succeeded
+
+событие AttemptLost(n) или JobFinished(n, failed/timed_out):   (JobFinished — в queued и running)
   n != CurrentAttempt                              → игнорировать (устаревшее/дубль)
   RetryOn.HasFlag(причина) и n < MaxAttempts        → state = retrying, DueAt = now + backoff
   иначе                                            → терминальный статус (lost / failed / timed_out)
@@ -712,6 +729,13 @@ flowchart LR
 - **Почему:** таймаут часто детерминирован (`sleep 60` при `timeout 5` упадёт и во второй раз), поэтому ретраить его стоит только по явному выбору; имена флагов совпадают с `JobResult` и статусами — одно понятие пишется одинаково.
 - **Цена:** ещё одно значение в enum, API и форме UI; маппинг `TimedOut` ↔ `"timed_out"` для API пишется явно (camelCase-политика дала бы `timedOut`).
 
+### ADR-13. События попытки могут прийти не по порядку (v1.4)
+- **Проблема:** `JobStarted(n)` и `JobFinished(n)` публикуются подряд, но обрабатываются saga в любом порядке: `job-state` читают все координаторы, а ретрай на конфликт БД откладывает одно событие. До v1.4 переходов из `queued` по `JobFinished(succeeded/failed/timed_out)` не было — такой `JobFinished` падал бы с `UnhandledEventException` и уходил в `job-state_error`, а job зависал.
+- **Рассматривали:** игнорировать `JobFinished` в `queued` (job зависает навсегда — второго `JobFinished` не будет); оставить исключение и полагаться на ретрай (работает, только пока хватает ретраев; ретрай на `job-state` — для конфликтов БД, а не для упорядочивания); гарантировать порядок — single active consumer на `job-state` или партиционирование по `JobId` (первое убивает масштабирование saga, второе работает только внутри процесса).
+- **Решение:** `JobFinished(n)` применяется в `queued` так же, как в `running`; `JobStarted(n)` — только в `queued`, в остальных состояниях игнорируется.
+- **Почему:** job никогда не зависает из-за порядка доставки; логика терминальных переходов одна для двух состояний.
+- **Цена:** статус `running` иногда пропускается (в SSE и истории); `WorkerId` берётся из `JobFinished`; `started_at` попытки при опоздавшем `JobStarted` не заполняется (§16).
+
 ---
 
 ## 12. План работ и критерии готовности
@@ -719,7 +743,7 @@ flowchart LR
 | Веха | Содержание | Готово, когда… |
 |---|---|---|
 | **M0. Фундамент** | `src/` + CPM + `Directory.Build.props`; удалён gRPC; контракты сообщений; compose: RabbitMQ (stream, prometheus), otel-lgtm; `TaskFlow.Persistence` + EF Core-миграции; Migrator применяет миграции и создаёт stream; `ServiceDefaults`; тестовые проекты; **CI** и защита `master` | `docker compose up` поднимает всё; схема в Postgres создана миграциями EF Core; в management UI виден stream `taskflow.job-logs`; интеграционный тест на это проходит; PR не мержится без зелёного CI |
-| **M1. Happy path** | `JobStateMachine` (saga, EF Core, inbox/outbox); `POST/GET /api/jobs` с `Idempotency-Key`; Dispatcher (`due_at`); воркер выполняет `bash -c` с таймаутом; **публикация образов в GHCR** (`publish.yml`) | `echo hi` проходит `scheduled → queued → running → succeeded`; job со `startAt` через 10 с стартует через 10 ± 1 с; 10 параллельных `POST` с одним ключом → ровно один job; `sleep 60` с timeout 5 → `timed_out` за ≤ 16 с; merge в `master` публикует образы `:master` и `:sha-*` |
+| **M1. Happy path** | `JobStateMachine` (saga, EF Core, inbox/outbox); `POST/GET /api/jobs` с `Idempotency-Key`; Dispatcher (`due_at`); воркер выполняет `bash -c` с таймаутом; **публикация образов в GHCR** (`publish.yml`) | `echo hi` доходит до `succeeded`, `WorkerId` и `ExitCode = 0` заполнены (порядок переходов, включая `JobFinished` раньше `JobStarted`, проверяют unit-тесты saga); job со `startAt` через 10 с стартует через 10 ± 1 с; 10 параллельных `POST` с одним ключом → ровно один job; `sleep 60` с timeout 5 → `timed_out` за ≤ 16 с; merge в `master` публикует образы `:master` и `:sha-*` |
 | **M2. Надёжность** | Правило `Redelivered` → `AttemptLost`; ретраи per-job с backoff через `retrying` + `due_at`; `job_attempts`; self-fencing при потере соединения; graceful shutdown; `consumer_timeout` для `run-job` | `kill -9` воркера посреди job-а с `max_attempts=2` → job доделывает другой воркер; с `max_attempts=1` → `lost`, команда **не** запускается повторно; отрезанный от RabbitMQ воркер убивает процесс |
 | **M3. Cancel + логи + воркеры** | `CancelJobRequested` → `CancelJob` (fanout); логи через RabbitMQ Stream; SSE логов и событий; heartbeat-ы и `/api/workers` | Cancel запущенного job-а убивает процесс за ≤ 2 с; строки логов появляются в `curl -N` за < 1 с; новое SSE-подключение получает историю логов |
 | **M4. Angular UI** | 4 страницы, сгенерированный клиент | Весь сценарий M1–M3 можно пройти мышкой |
@@ -889,6 +913,7 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 5. Сколько хранить `Idempotency-Key`: бессрочно вместе с job-ом (MVP) или с TTL (например, 24 ч, как у Stripe)?
 6. Сделать ли `Idempotency-Key` обязательным для `POST /api/jobs` (`400` без него) или оставить необязательным?
 7. Поддержка MassTransit v8 (open source) заканчивается в конце 2026 года: переходить на коммерческую v9 или на другой фреймворк, когда это станет актуально?
+8. Заполнять ли `job_attempts.started_at` из опоздавшего `JobStarted(n)` (пришёл после `JobFinished(n)`, ADR-13) без смены статуса? (MVP: нет — `started_at` остаётся пустым.)
 
 ---
 
@@ -896,7 +921,8 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 
 | Версия | Дата | Изменения |
 |---|---|---|
-| **v1.3** | 2026-11-19 | Флаги `RetryOn`: `None`, `Lost`, `Failed`, `TimedOut` — каждая причина неудачи ретраится только по своему флагу; в API — `lost` / `failed` / `timed_out`, умолчание `["lost"]` (§1.1 F4, §3.1, §3.3, §5.1, §5.2, §7, ADR-12) |
+| **v1.4** | 2026-11-30 | События попытки могут прийти не по порядку: `JobFinished(n)` применяется в `queued` так же, как в `running`; `JobStarted(n)` — только в `queued`; DoD M1 проверяет итоговый `succeeded`, а не цепочку переходов (§3.1, §3.3, §5.2, §12, §16, ADR-13) |
+| v1.3 | 2026-11-19 | Флаги `RetryOn`: `None`, `Lost`, `Failed`, `TimedOut` — каждая причина неудачи ретраится только по своему флагу; в API — `lost` / `failed` / `timed_out`, умолчание `["lost"]` (§1.1 F4, §3.1, §3.3, §5.1, §5.2, §7, ADR-12) |
 | v1.2 | 2026-11-19 | Брокер — RabbitMQ + MassTransit v8 вместо NATS JetStream; состояние job-а — saga MassTransit на EF Core с inbox/outbox; попытка = сообщение, повторная доставка не выполняется; отложенный старт и backoff через `due_at`; логи job-ов — RabbitMQ Stream; доступ к данным — EF Core вместо Dapper + DbUp; DAG через `RunStateMachine` (§1–§7, §9–§15, ADR-1, ADR-3, ADR-4, ADR-5, ADR-6, ADR-10, ADR-11) |
 | v1.1.1 | 2026-11-18 | Основная ветка — `master` (а не `main`): §10.2, §10.5, ADR-8, §12; тег образа dev-сборок — `:master` |
 | v1.1 | 2026-11-18 | Процесс разработки: trunk-based git, CI (GitHub Actions), публикация образов в GHCR, GitOps-выкатка через Argo CD (§10.2, §10.3, §10.5, ADR-8, ADR-9, §12) |
