@@ -3,7 +3,7 @@
   <PropertyGroup>
     <UserSecretsId>7b5d9f3f-7b6d-42eb-ab4b-f362fad97607</UserSecretsId>
   </PropertyGroup>
-  
+
   <ItemGroup>
     <ProjectReference Include="..\TaskFlow.Contracts\TaskFlow.Contracts.csproj" />
     <ProjectReference Include="..\TaskFlow.Persistence\TaskFlow.Persistence.csproj" />
@@ -18,6 +18,11 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
+    <PackageReference Include="MassTransit.EntityFrameworkCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TaskFlow.IntegrationTests" />
   </ItemGroup>
 
 </Project>
