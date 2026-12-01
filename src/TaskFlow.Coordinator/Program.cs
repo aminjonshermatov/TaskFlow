@@ -8,8 +8,8 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDbContextHealthCheck();
 builder.AddServiceDefaults();
-builder.AddMessaging();
 builder.AddPostgres();
+builder.AddMessaging(c => c.AddJobSaga());
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<JobService>();

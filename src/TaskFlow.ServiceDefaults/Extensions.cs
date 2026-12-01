@@ -114,11 +114,11 @@ public static class ServiceDefaultsExtensions
     }
   }
 
-  public static TBuilder AddMessaging<TBuilder>(this TBuilder builder, Action<IBusRegistrationConfigurator>? registerConsumers = null) where TBuilder : IHostApplicationBuilder
+  public static TBuilder AddMessaging<TBuilder>(this TBuilder builder, Action<IBusRegistrationConfigurator>? configureBus = null) where TBuilder : IHostApplicationBuilder
   {
     builder.Services.AddMassTransit(configure =>
     {
-      registerConsumers?.Invoke(configure);
+      configureBus?.Invoke(configure);
       configure.ApplyHealthCheckOptions();
       configure.SetKebabCaseEndpointNameFormatter();
       configure.UsingRabbitMq((ctx, cfg) =>
