@@ -1,5 +1,14 @@
+using System.Globalization;
+
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
 using Npgsql;
 
+using TaskFlow.Coordinator.Bootstrap;
+using TaskFlow.Persistence;
+using TaskFlow.ServiceDefaults;
 using TaskFlow.ServiceDefaults.Options;
 
 using Testcontainers.PostgreSql;
@@ -61,6 +70,28 @@ public sealed class InfraFixture : IAsyncLifetime
     await command.ExecuteNonQueryAsync(ct);
 
     return new NpgsqlConnectionStringBuilder(connectionString) { Database = dbName }.ConnectionString;
+  }
+
+  public async Task<IHost> BuildHostAsync(Action<IServiceCollection>? configureServices = null, CancellationToken ct = default)
+  {
+    var rabbit = CreateRabbitMqOptions();
+    var builder = Host.CreateApplicationBuilder();
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+    {
+      ["Postgres:ConnectionString"] = await CreateDatabaseAsync(ct),
+      ["RabbitMq:Host"] = rabbit.Host,
+      ["RabbitMq:Port"] = rabbit.Port.ToString(CultureInfo.InvariantCulture),
+      ["RabbitMq:Username"] = rabbit.Username,
+      ["RabbitMq:Password"] = rabbit.Password,
+    });
+
+    builder.AddServiceDefaults();
+    builder.AddPostgres();
+    builder.AddMessaging(c => c.AddJobSaga());
+    builder.Services.AddSingleton(TimeProvider.System);
+    configureServices?.Invoke(builder.Services);
+
+    return builder.Build();
   }
 }
 

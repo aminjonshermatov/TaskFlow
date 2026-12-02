@@ -1,20 +1,14 @@
-using System.Globalization;
-
 using MassTransit;
 using MassTransit.EntityFrameworkCoreIntegration;
 
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 using TaskFlow.Contracts.Jobs;
-using TaskFlow.Coordinator.Bootstrap;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.IntegrationTests.Fixtures;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
-using TaskFlow.ServiceDefaults;
 
 namespace TaskFlow.IntegrationTests.Coordinator.Sagas;
 
@@ -29,7 +23,7 @@ public sealed class JobSagaInboxTests(InfraFixture infra)
     var jobId = Guid.CreateVersion7();
     var messageId = Guid.CreateVersion7();
 
-    using var host = await BuildHostAsync(Ct);
+    using var host = await infra.BuildHostAsync(ct: Ct);
     await SeedScheduledJobAsync(host.Services, jobId, Ct);
 
     var bus = host.Services.GetRequiredService<IBus>();
@@ -61,7 +55,7 @@ public sealed class JobSagaInboxTests(InfraFixture infra)
     var jobId = Guid.CreateVersion7();
     var messageId = Guid.CreateVersion7();
 
-    using var host = await BuildHostAsync(Ct);
+    using var host = await infra.BuildHostAsync(ct: Ct);
     await SeedScheduledJobAsync(host.Services, jobId, Ct);
 
     var bus = host.Services.GetRequiredService<IBus>();
@@ -98,27 +92,6 @@ public sealed class JobSagaInboxTests(InfraFixture infra)
       .Where(i => i.MessageId == messageId)
       .ToListAsync(ct));
     Assert.NotNull(inbox.Consumed);
-  }
-
-  private async Task<IHost> BuildHostAsync(CancellationToken ct)
-  {
-    var rabbit = infra.CreateRabbitMqOptions();
-    var builder = Host.CreateApplicationBuilder();
-    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-    {
-      ["Postgres:ConnectionString"] = await infra.CreateDatabaseAsync(ct),
-      ["RabbitMq:Host"] = rabbit.Host,
-      ["RabbitMq:Port"] = rabbit.Port.ToString(CultureInfo.InvariantCulture),
-      ["RabbitMq:Username"] = rabbit.Username,
-      ["RabbitMq:Password"] = rabbit.Password,
-    });
-
-    builder.AddServiceDefaults();
-    builder.AddPostgres();
-    builder.AddMessaging(c => c.AddJobSaga());
-    builder.Services.AddSingleton(TimeProvider.System);
-
-    return builder.Build();
   }
 
   private static async Task SeedScheduledJobAsync(IServiceProvider services, Guid jobId, CancellationToken ct)
