@@ -1,6 +1,6 @@
-# TaskFlow — спецификация (v1.4)
+# TaskFlow — спецификация (v1.5)
 
-> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
+> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
 > Цель проекта — изучить C#/.NET (переход с C++) на реалистичной распределённой системе, местами «как в проде». С v1.2 стек брокера и доступа к данным совпадает с рабочим: RabbitMQ + MassTransit + EF Core.
 
 ---
@@ -15,7 +15,7 @@ TaskFlow — распределённый планировщик shell-зада�
 |---|---|
 | F1 | Создать job: `command`, `start_at` (по умолчанию «сейчас»), `timeout`, `retry` |
 | F2 | Отложенный запуск по `start_at` (точность ≈ 1 с) |
-| F3 | Выполнение `bash -c` в отдельном процессе внутри пода воркера, с таймаутом |
+| F3 | Выполнение `bash -c` в отдельном процессе внутри пода воркера, с таймаутом; все процессы попытки — в своей cgroup v2 и гарантированно убиваются; с M2 — в песочнице bwrap (§6.3) |
 | F4 | Политика ретраев **на уровне job** (`max_attempts`, `retry_on` — любой набор из `lost`, `failed`, `timed_out`, `backoff`) |
 | F5 | Если воркер умер посреди job-а, это обнаруживается автоматически, и job ретраится или помечается `lost` |
 | F6 | Отмена job-а (cancel), и ожидающего, и уже запущенного |
@@ -27,7 +27,7 @@ TaskFlow — распределённый планировщик shell-зада�
 
 ### 1.2. Не входит в MVP (backlog)
 
-**DAG задач — главное направление после MVP (§15)** · скачивание ресурсов перед стартом · лимиты CPU/памяти (cgroups v2) · несколько job-ов одновременно на воркере · cron/повторяющиеся job-ы · приоритеты · аутентификация (Keycloak/OIDC) · архив логов в MinIO/S3 · автоскейлинг воркеров (KEDA) · lease попытки в saga (обнаружение «зависшего» воркера при живом соединении).
+**DAG задач — главное направление после MVP (§15)** · скачивание ресурсов перед стартом · лимиты CPU/памяти (cgroup попытки уже есть с v1.5, останется выставить `memory.max`/`cpu.max`) · несколько job-ов одновременно на воркере · cron/повторяющиеся job-ы · приоритеты · аутентификация (Keycloak/OIDC) · архив логов в MinIO/S3 · автоскейлинг воркеров (KEDA) · lease попытки в saga (обнаружение «зависшего» воркера при живом соединении).
 
 ### 1.3. Нефункциональные требования
 
@@ -85,6 +85,7 @@ flowchart LR
 4. **Отложенный старт и backoff — колонка `due_at` + Dispatcher** (поллинг Postgres + `SKIP LOCKED` + NOTIFY), без планировщика MassTransit.
 5. **Доступ к данным — EF Core** (+ сырой SQL там, где нужен `SKIP LOCKED` или `ON CONFLICT`), миграции — EF Core migrations.
 6. **Воркер общается только с RabbitMQ.** gRPC удалён, координаторы stateless.
+7. **Процессы попытки — в своей cgroup v2**: остановка — SIGTERM всем → grace → `cgroup.kill`, конец — когда cgroup опустела; сирот не остаётся. С M2 команда идёт в песочнице **bwrap** (файлы, процессы; сеть общая с подом).
 
 ---
 
@@ -177,7 +178,7 @@ sequenceDiagram
 | Сеть до воркера пропала, процесс жив | RabbitMQ замечает по heartbeat (10–15 с) и возвращает `RunJob` в очередь — дальше как выше. Воркер, потеряв соединение, сам убивает процесс (self-fencing): ack по старому каналу уже невозможен |
 | Соединение живо, но код воркера завис | Ловится только `consumer_timeout` очереди `run-job` (выше максимального таймаута job-а). Известное ограничение MVP; дальше — lease попытки в saga |
 | Команда завершилась с exit ≠ 0 | `JobFinished(failed)`; saga: если `retry_on` содержит `failed` и попытки остались → `retrying` с backoff, иначе `failed` |
-| Таймаут | SIGTERM → 10 с grace → SIGKILL всего дерева процессов; `JobFinished(timed_out)`; saga: если `retry_on` содержит `timed_out` и попытки остались → `retrying` с backoff, иначе `timed_out`. Процесс убит до публикации события, поэтому новая попытка не пересекается со старой |
+| Таймаут | SIGTERM всем процессам cgroup попытки → 10 с grace → `cgroup.kill` → ждём, пока cgroup опустеет (§6.3); `JobFinished(timed_out)`; saga: если `retry_on` содержит `timed_out` и попытки остались → `retrying` с backoff, иначе `timed_out`. Процесс убит до публикации события, поэтому новая попытка не пересекается со старой |
 | Два координатора одновременно обрабатывают события одного job-а | Пессимистичная блокировка строки saga (`SELECT … FOR UPDATE`) — второй ждёт; Dispatcher такие строки пропускает (`SKIP LOCKED`) |
 | Воркер получает SIGTERM (rolling update) | Перестаёт брать новые сообщения; ждёт текущий job до `ShutdownJobWait` (25 с), затем убивает процесс и публикует `JobFinished(failed, error = worker_shutdown)` |
 | Все воркеры мертвы | `RunJob` копится в очереди, job-ы в `queued`. Система восстанавливается сама, когда поднимается воркер; ловится алертом (§9) |
@@ -391,9 +392,10 @@ Worker (generic host + MassTransit)
  ├─ HeartbeatService     Publish WorkerHeartbeat каждые 5 с
  ├─ ConnectionWatcher    потеря соединения с RabbitMQ → отменить текущий job (self-fencing)
  └─ JobExecution
-     ├─ ProcessRunner    /bin/bash -c, свой workdir, своё дерево процессов
+     ├─ ProcessRunner    /bin/bash -c, свой workdir, своя cgroup; с M2 — внутри bwrap
      ├─ LogPump          stdout/stderr → Channel<LogLine> → батчи → RabbitMQ Stream (RabbitMQ.Stream.Client)
-     └─ Signals          P/Invoke kill(pid, SIGTERM) → grace → Process.Kill(entireProcessTree: true)
+     ├─ JobCgroup        cgroup v2 попытки: создать, поместить процесс, перечислить, cgroup.kill, ждать populated 0, удалить
+     └─ Signals          P/Invoke kill(pid, SIGTERM) всем процессам cgroup → grace → cgroup.kill
 ```
 
 `WorkerId` = имя пода (`Environment.MachineName`), а не константа из env.
@@ -420,9 +422,30 @@ Consume(RunJob job):
 
 - Отдельный workdir `/var/lib/taskflow/jobs/<jobId>/<attempt>` (emptyDir в k8s), удаляется после завершения.
 - Чистое окружение: только `PATH`, `HOME=workdir`, `TASKFLOW_JOB_ID`, `TASKFLOW_ATTEMPT`. Пара `(TASKFLOW_JOB_ID, TASKFLOW_ATTEMPT)` — idempotency/fencing-ключ для внешних систем (§6.4).
-- Контейнер воркера запускается non-root, rootfs read-only, кроме workdir и `/tmp`.
-- Убиваем всё дерево процессов (`entireProcessTree`), чтобы `bash -c "sleep 999 &"` не оставлял сирот.
-- Post-MVP: cgroup v2 на каждый job (`memory.max`, `cpu.max`) или `nsjail`/`bubblewrap`; скачивание ресурсов в workdir с проверкой checksum.
+- Контейнер воркера: сам воркер — non-root, rootfs read-only, кроме workdir и `/tmp`. Права, которые нужны для cgroup и bwrap, — ниже, в «Требованиях к окружению».
+
+**cgroup v2 на попытку (M1)** — сдерживание, без лимитов (ADR-14):
+- Воркер работает в делегированном поддереве cgroup v2. Сам воркер — в листе `<поддерево>/worker`, попытки — в `<поддерево>/jobs/<jobId>-<attempt>` (правило «no internal processes»: когда позже включатся контроллеры, в родительской cgroup не должно быть процессов).
+- Процесс попадает в cgroup **до** того, как начнёт что-либо порождать: воркер запускает маленькую обёртку (`sh`), она пишет свой PID в `cgroup.procs` cgroup попытки и делает `exec` в команду (`/bin/bash -c`; с M2 — `bwrap … /bin/bash -c`). Запись PID «снаружи» после `Process.Start` — гонка: bash успевает породить детей в старой cgroup.
+- Остановка (таймаут, cancel, shutdown, self-fencing): SIGTERM каждому процессу из `cgroup.procs` → grace (§13) → запись `1` в `cgroup.kill`. Процессы, появившиеся между перечислением и `cgroup.kill`, убивает `cgroup.kill`.
+- Попытка закончена, когда `cgroup.events` показывает `populated 0`: живых процессов нет, поэтому pipe-ы stdout/stderr закрыты и чтение логов получает EOF. Сироты вида `bash -c "sleep 999 &"` (переподвешены к init, `Process.Kill(entireProcessTree)` их не находит) тоже остаются в cgroup и тоже убиваются.
+- После завершения cgroup попытки удаляется (`rmdir`). При старте воркер убивает и удаляет оставшиеся cgroup-ы попыток от предыдущего запуска.
+- Нет делегированной cgroup v2 (не Linux, cgroup v1, read-only cgroupfs, нет прав) → воркер **падает на старте** с понятной ошибкой и не берёт job-ы. Fallback-а на process group или `entireProcessTree` нет: гарантия «сирот не остаётся» действует всегда.
+
+**Песочница bwrap (M2):**
+- Команда запускается как `bwrap … /bin/bash -c <command>` внутри cgroup попытки.
+- Файлы: корень — read-only (`--ro-bind / /`), на запись — только workdir; свой `/tmp` (`--tmpfs`), свои `/dev` и `/proc`; токен service account (`/var/run/secrets`) скрыт.
+- Процессы: `--unshare-pid` (job не видит воркер и его `/proc/<pid>/environ`), `--die-with-parent`.
+- Сеть: **общая с подом** (`--unshare-net` не используется): job-ам нужны `curl`, `git clone`, внешние API. Ограничивать сеть — NetworkPolicy в k8s (post-MVP).
+- В образ воркера добавляется пакет `bubblewrap`.
+
+**Требования к окружению воркера** (compose, k8s, CI, локальный запуск):
+- Linux, cgroup v2, ядро ≥ 5.14 (`cgroup.kill`); делегированное поддерево cgroup, доступное воркеру на запись.
+- С M2 — user namespaces для bwrap (их по умолчанию блокируют seccomp в Docker/k8s и AppArmor в Ubuntu 24.04+) и `/proc` без маскировки (`--proc` внутри контейнера иначе не монтируется).
+- Локально (из Rider или терминала): запуск через `systemd-run --user --scope -p Delegate=yes …`.
+- Точные настройки compose и k8s (securityContext, seccomp, cgroupns, procMount) — открытый вопрос §16, проверяются экспериментом в M1 (compose) и M6 (k8s). Цель — минимальные права; `privileged` — только как временная мера.
+
+**Post-MVP:** лимиты `memory.max`/`cpu.max` на cgroup попытки; скачивание ресурсов в workdir с проверкой checksum.
 
 ### 6.4. At-most-once и at-least-once: когда возможен двойной запуск
 
@@ -545,6 +568,8 @@ Idempotency-Key: 6f1c2a1e-8a52-4d3b-9a0e-2b7f0c9d4e11
 | **Всё в compose** | `docker compose --profile full up --scale worker=3 --scale coordinator=2` (+ Caddy/nginx перед координаторами) | Быстрая проверка нескольких инстансов |
 | **k3d** | `make k3d-up && make deploy` | Rolling update, chaos-тесты, Ingress, кластер RabbitMQ |
 
+Воркер вне контейнера запускается в делегированной cgroup: `systemd-run --user --scope -p Delegate=yes dotnet run --project src/TaskFlow.Worker` (иначе он падает на старте, §6.3).
+
 RabbitMQ в compose: образ `rabbitmq:4-management` с включёнными плагинами `rabbitmq_stream` и `rabbitmq_prometheus`; порты 5672 (AMQP), 5552 (stream), 15672 (management UI), 15692 (метрики).
 
 ### 10.2. Kubernetes (k3d)
@@ -553,7 +578,7 @@ RabbitMQ в compose: образ `rabbitmq:4-management` с включённым�
 deploy/k8s/
   base/                 # kustomize
     coordinator/        Deployment (replicas 2), Service, ConfigMap, probes
-    worker/             Deployment (replicas 3), terminationGracePeriodSeconds: 60, emptyDir
+    worker/             Deployment (replicas 3), terminationGracePeriodSeconds: 60, emptyDir, права для cgroup/bwrap (§6.3)
     migrator/           Job (Argo CD PreSync hook)
     ui/                 Deployment (nginx), Service
     ingress.yaml        Traefik (встроен в k3s)
@@ -599,6 +624,7 @@ TaskFlow/
 
 - **Unit:** `JobStateMachine` через **MassTransit test harness** (`AddMassTransitTestHarness`, in-memory: отправил событие → проверил состояние и отправленные сообщения), правила ретраев, батчинг логов, валидация API. Время подменяем через `FakeTimeProvider`.
 - **Integration (Testcontainers):** Postgres + RabbitMQ в контейнерах. Dispatcher с двумя конкурентными инстансами (каждый job разбужен ровно один раз); saga при повторной доставке событий (inbox); воркер: timeout, cancel, правило `Redelivered`.
+- **Процессы воркера** (`ProcessRunner`, cgroup, bwrap): только Linux с делегированной cgroup v2, реальные `bash`-процессы; на других ОС и без делегирования — пропуск с явной причиной. В CI (`ubuntu-latest`) — запуск через `systemd-run --user --scope -p Delegate=yes` или в контейнере с нужными правами (проверить в M1, §16).
 - **E2E/chaos (в k3d, вручную или скриптом):** см. §12.
 
 ### 10.5. Процесс разработки: git и CI/CD
@@ -736,6 +762,19 @@ flowchart LR
 - **Почему:** job никогда не зависает из-за порядка доставки; логика терминальных переходов одна для двух состояний.
 - **Цена:** статус `running` иногда пропускается (в SSE и истории); `WorkerId` берётся из `JobFinished`; `started_at` попытки при опоздавшем `JobStarted` не заполняется (§16).
 
+### ADR-14. Процессы попытки — в cgroup v2, песочница — bwrap (v1.5)
+- **Проблема:** до v1.5 §6.3 полагался на `Process.Kill(entireProcessTree: true)`. На Linux он ищет потомков по `ppid` в `/proc`, а `bash -c "sleep 999 &"` оставляет фоновый процесс, переподвешенный к init: дерево его не находит, процесс живёт дальше и держит открытыми pipe-ы stdout/stderr (чтение логов не получает EOF). SIGTERM, отправленный только bash-у, тоже не доходит до его детей. Кроме того, job видел файлы и процессы воркера.
+- **Рассматривали:**
+  - `entireProcessTree` — не находит сирот, обход `/proc` идёт с гонками;
+  - process group (`setsid` + `kill(-pgid)`) — находит сирот, но job выходит из группы своим `setsid`; узнать, что «все умерли», нельзя;
+  - cgroup v2 с fallback-ом на process group при отсутствии делегирования — два пути кода и два набора тестов, а гарантия становится «обычно»;
+  - `--unshare-pid` у bwrap как единственный механизм остановки (смерть init PID-namespace убивает всех) — не даёт ни признака «все умерли», ни будущих лимитов;
+  - bwrap сразу в M1 — большая задача, `ProcessRunner` и песочницу сложнее проверять по отдельности;
+  - сеть job-а: без сети (`--unshare-net`) ломает большинство полезных job-ов; флаг на job меняет API, контракт, модель и UI.
+- **Решение:** cgroup v2 на попытку — только сдерживание, без лимитов (M1): обёртка помещает себя в cgroup до `exec`; остановка — SIGTERM всем процессам cgroup → grace → `cgroup.kill`; конец — `populated 0`. Нет делегированной cgroup — воркер падает на старте. Песочница bwrap (файлы, процессы, `--die-with-parent`; сеть общая с подом) — отдельной задачей в M2; для `ProcessRunner` это только префикс `argv`.
+- **Почему:** ядро гарантирует, что в cgroup попадают все потомки и выйти из неё без прав на cgroupfs нельзя; `cgroup.kill` атомарен; `populated 0` — честный признак конца попытки. Та же cgroup потом даёт `memory.max`/`cpu.max` без новых механизмов.
+- **Цена:** воркер работает только на Linux с cgroup v2 и делегированным поддеревом (ядро ≥ 5.14); локально — через `systemd-run`; контейнеру нужны дополнительные права (запись в cgroupfs; с M2 — user namespaces и немаскированный `/proc`), точная минимальная конфигурация пока не проверена (§16); тесты процессов требуют делегирования и в CI. Это Linux-инфраструктура, а не C#, — задача #33 заметно растёт.
+
 ---
 
 ## 12. План работ и критерии готовности
@@ -743,8 +782,8 @@ flowchart LR
 | Веха | Содержание | Готово, когда… |
 |---|---|---|
 | **M0. Фундамент** | `src/` + CPM + `Directory.Build.props`; удалён gRPC; контракты сообщений; compose: RabbitMQ (stream, prometheus), otel-lgtm; `TaskFlow.Persistence` + EF Core-миграции; Migrator применяет миграции и создаёт stream; `ServiceDefaults`; тестовые проекты; **CI** и защита `master` | `docker compose up` поднимает всё; схема в Postgres создана миграциями EF Core; в management UI виден stream `taskflow.job-logs`; интеграционный тест на это проходит; PR не мержится без зелёного CI |
-| **M1. Happy path** | `JobStateMachine` (saga, EF Core, inbox/outbox); `POST/GET /api/jobs` с `Idempotency-Key`; Dispatcher (`due_at`); воркер выполняет `bash -c` с таймаутом; **публикация образов в GHCR** (`publish.yml`) | `echo hi` доходит до `succeeded`, `WorkerId` и `ExitCode = 0` заполнены (порядок переходов, включая `JobFinished` раньше `JobStarted`, проверяют unit-тесты saga); job со `startAt` через 10 с стартует через 10 ± 1 с; 10 параллельных `POST` с одним ключом → ровно один job; `sleep 60` с timeout 5 → `timed_out` за ≤ 16 с; merge в `master` публикует образы `:master` и `:sha-*` |
-| **M2. Надёжность** | Правило `Redelivered` → `AttemptLost`; ретраи per-job с backoff через `retrying` + `due_at`; `job_attempts`; self-fencing при потере соединения; graceful shutdown; `consumer_timeout` для `run-job` | `kill -9` воркера посреди job-а с `max_attempts=2` → job доделывает другой воркер; с `max_attempts=1` → `lost`, команда **не** запускается повторно; отрезанный от RabbitMQ воркер убивает процесс |
+| **M1. Happy path** | `JobStateMachine` (saga, EF Core, inbox/outbox); `POST/GET /api/jobs` с `Idempotency-Key`; Dispatcher (`due_at`); воркер выполняет `bash -c` с таймаутом в cgroup попытки (§6.3); **публикация образов в GHCR** (`publish.yml`) | `echo hi` доходит до `succeeded`, `WorkerId` и `ExitCode = 0` заполнены (порядок переходов, включая `JobFinished` раньше `JobStarted`, проверяют unit-тесты saga); job со `startAt` через 10 с стартует через 10 ± 1 с; 10 параллельных `POST` с одним ключом → ровно один job; `sleep 60` с timeout 5 → `timed_out` за ≤ 16 с; после `bash -c "sleep 999 &"` и после таймаута в cgroup попытки не осталось процессов, сама cgroup удалена; merge в `master` публикует образы `:master` и `:sha-*` |
+| **M2. Надёжность** | Правило `Redelivered` → `AttemptLost`; ретраи per-job с backoff через `retrying` + `due_at`; `job_attempts`; self-fencing при потере соединения; graceful shutdown; `consumer_timeout` для `run-job`; песочница **bwrap** (§6.3) | `kill -9` воркера посреди job-а с `max_attempts=2` → job доделывает другой воркер; с `max_attempts=1` → `lost`, команда **не** запускается повторно; отрезанный от RabbitMQ воркер убивает процесс; в job-е `ps aux` показывает только его процессы, запись вне workdir и `/tmp` запрещена, `curl` наружу работает |
 | **M3. Cancel + логи + воркеры** | `CancelJobRequested` → `CancelJob` (fanout); логи через RabbitMQ Stream; SSE логов и событий; heartbeat-ы и `/api/workers` | Cancel запущенного job-а убивает процесс за ≤ 2 с; строки логов появляются в `curl -N` за < 1 с; новое SSE-подключение получает историю логов |
 | **M4. Angular UI** | 4 страницы, сгенерированный клиент | Весь сценарий M1–M3 можно пройти мышкой |
 | **M5. Observability** | Сквозной трейс (MassTransit + свой `ActivitySource`); метрики и алерты из §9; дашборд | В Tempo один трейс от POST до финального статуса; на дашборде schedule lag p95, throughput, длины очередей |
@@ -764,7 +803,8 @@ flowchart LR
 | Heartbeat соединения RabbitMQ | 10–15 с | Время обнаружения пропавшей сети до воркера |
 | `x-consumer-timeout` очереди `run-job` | 25 ч | Выше максимального таймаута job-а (24 ч) + grace; ловит зависший код воркера |
 | `PrefetchCount` / `ConcurrentMessageLimit` на `run-job` | 1 / 1 | Один job на воркер в MVP |
-| Kill grace (SIGTERM → SIGKILL) | 10 с | |
+| Kill grace (SIGTERM → `cgroup.kill`) | 10 с | |
+| Ожидание `populated 0` после `cgroup.kill` | 5 с | Процесс в D-состоянии (непрерываемое ожидание I/O) может умирать долго; по истечении — предупреждение в лог, результат публикуется, cgroup удаляет уборка при следующем старте воркера |
 | Worker heartbeat / «живой», если | 5 с / 15 с | |
 | `ShutdownJobWait` / `terminationGracePeriodSeconds` | 25 с / 60 с | |
 | Хранение stream логов | 24 ч / 1 GiB | Дальше — архив (post-MVP) |
@@ -783,6 +823,7 @@ flowchart LR
 | `record`, pattern matching, switch expressions | Контракты, обработка результата процесса | `std::variant` + `std::visit` |
 | `IDisposable`/`IAsyncDisposable`, `using` | `DbContext`, транзакции, stream-клиенты, процессы | RAII |
 | P/Invoke (`[LibraryImport]`) | `kill(pid, SIGTERM)` | прямой вызов libc |
+| Файловый ввод-вывод, `FileSystemWatcher`/опрос | cgroupfs: `cgroup.procs`, `cgroup.kill`, `cgroup.events` | `open`/`write`/`inotify` |
 | `Span<T>`/`Memory<T>` | Разбор потока stdout на строки без лишних аллокаций | `std::span` |
 | Source generators (STJ, `LibraryImport`) | Сериализация, interop | constexpr/шаблонная кодогенерация |
 | `TimeProvider` / `FakeTimeProvider` | Тестируемость таймаутов | инъекция часов |
@@ -914,6 +955,7 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 6. Сделать ли `Idempotency-Key` обязательным для `POST /api/jobs` (`400` без него) или оставить необязательным?
 7. Поддержка MassTransit v8 (open source) заканчивается в конце 2026 года: переходить на коммерческую v9 или на другой фреймворк, когда это станет актуально?
 8. Заполнять ли `job_attempts.started_at` из опоздавшего `JobStarted(n)` (пришёл после `JobFinished(n)`, ADR-13) без смены статуса? (MVP: нет — `started_at` остаётся пустым.)
+9. Как дать контейнеру воркера делегированную cgroup v2 (M1) и user namespaces + немаскированный `/proc` для bwrap (M2) с минимальными правами — в compose, в k8s (securityContext, seccomp-профиль, cgroupns, `procMount`, `hostUsers: false`) и в CI? Проверить экспериментом в M1 (compose, CI) и M6 (k8s); `privileged` — только как временная мера.
 
 ---
 
@@ -921,7 +963,8 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 
 | Версия | Дата | Изменения |
 |---|---|---|
-| **v1.4** | 2026-11-30 | События попытки могут прийти не по порядку: `JobFinished(n)` применяется в `queued` так же, как в `running`; `JobStarted(n)` — только в `queued`; DoD M1 проверяет итоговый `succeeded`, а не цепочку переходов (§3.1, §3.3, §5.2, §12, §16, ADR-13) |
+| **v1.5** | 2026-12-02 | Процессы попытки — в своей cgroup v2: SIGTERM всем процессам cgroup → grace → `cgroup.kill`, конец — `populated 0`; без делегированной cgroup воркер падает на старте; `entireProcessTree` не находит сирот, переподвешенных к init. С M2 — песочница bwrap (файлы, процессы; сеть общая с подом). Права контейнера — открытый вопрос (§1.1 F3, §1.2, §2.2, §3.3, §6.1, §6.3, §10.1, §10.2, §10.4, §12, §13, §14, §16, ADR-14) |
+| v1.4 | 2026-11-30 | События попытки могут прийти не по порядку: `JobFinished(n)` применяется в `queued` так же, как в `running`; `JobStarted(n)` — только в `queued`; DoD M1 проверяет итоговый `succeeded`, а не цепочку переходов (§3.1, §3.3, §5.2, §12, §16, ADR-13) |
 | v1.3 | 2026-11-19 | Флаги `RetryOn`: `None`, `Lost`, `Failed`, `TimedOut` — каждая причина неудачи ретраится только по своему флагу; в API — `lost` / `failed` / `timed_out`, умолчание `["lost"]` (§1.1 F4, §3.1, §3.3, §5.1, §5.2, §7, ADR-12) |
 | v1.2 | 2026-11-19 | Брокер — RabbitMQ + MassTransit v8 вместо NATS JetStream; состояние job-а — saga MassTransit на EF Core с inbox/outbox; попытка = сообщение, повторная доставка не выполняется; отложенный старт и backoff через `due_at`; логи job-ов — RabbitMQ Stream; доступ к данным — EF Core вместо Dapper + DbUp; DAG через `RunStateMachine` (§1–§7, §9–§15, ADR-1, ADR-3, ADR-4, ADR-5, ADR-6, ADR-10, ADR-11) |
 | v1.1.1 | 2026-11-18 | Основная ветка — `master` (а не `main`): §10.2, §10.5, ADR-8, §12; тег образа dev-сборок — `:master` |
