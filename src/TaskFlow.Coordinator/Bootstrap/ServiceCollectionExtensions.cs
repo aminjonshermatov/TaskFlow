@@ -27,11 +27,16 @@ internal static class ServiceCollectionExtensions
     public IServiceCollection AddJobDispatcher()
     {
       services.AddHostedService<JobDispatcher>();
+      services.AddHostedService<JobsDueListener>();
+      services.AddSingleton<WakeSignal>();
       services.AddScoped<IDueJobDispatcher, DueJobDispatcher>();
 
       services
         .AddOptions<DispatcherOptions>()
         .BindConfiguration(DispatcherOptions.SectionName)
+        .Validate(
+          options => options.JobsDueListenerInitialDelay <= options.JobsDueListenerMaxDelay,
+          "Must be InitialDelay <= MaxDelay")
         .ValidateOnStart();
       services.AddSingleton<IValidateOptions<DispatcherOptions>, ValidateDispatcherOptions>();
 
