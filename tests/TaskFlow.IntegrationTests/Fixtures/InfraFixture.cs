@@ -1,5 +1,7 @@
 using System.Globalization;
 
+using MassTransit;
+
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -89,6 +91,7 @@ public sealed class InfraFixture : IAsyncLifetime
     builder.AddPostgres();
     builder.AddMessaging(c => c.AddJobSaga());
     builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.AddOptions<MassTransitHostOptions>().Configure(ops => ops.WaitUntilStarted = true);
     configureServices?.Invoke(builder.Services);
 
     return builder.Build();

@@ -1,5 +1,6 @@
 using MassTransit;
 using MassTransit.EntityFrameworkCoreIntegration;
+using MassTransit.Internals;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +34,8 @@ public sealed class JobSagaInboxTests(InfraFixture infra)
     using var bothHandle = bus.ConnectReceiveObserver(bothReceived);
 
     await host.StartAsync(Ct);
+    var busControl = host.Services.GetRequiredService<IBusControl>();
+    Assert.Equal(BusHealthStatus.Healthy, await busControl.WaitForHealthStatus(BusHealthStatus.Healthy, TimeSpan.FromSeconds(10)).OrCanceled(Ct));
     try
     {
       await bus.Publish(new JobDue(jobId), ctx => ctx.MessageId = messageId, Ct);
@@ -63,6 +66,8 @@ public sealed class JobSagaInboxTests(InfraFixture infra)
     using var bothHandle = bus.ConnectReceiveObserver(bothReceived);
 
     await host.StartAsync(Ct);
+    var busControl = host.Services.GetRequiredService<IBusControl>();
+    Assert.Equal(BusHealthStatus.Healthy, await busControl.WaitForHealthStatus(BusHealthStatus.Healthy, TimeSpan.FromSeconds(10)).OrCanceled(Ct));
     try
     {
       await bus.Publish(new JobDue(jobId), ctx => ctx.MessageId = messageId, Ct);
