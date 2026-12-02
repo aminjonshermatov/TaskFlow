@@ -1,5 +1,9 @@
 using MassTransit;
 
+using Microsoft.Extensions.Options;
+
+using TaskFlow.Coordinator.Dispatching;
+using TaskFlow.Coordinator.Options;
 using TaskFlow.Coordinator.Sagas;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
@@ -16,6 +20,20 @@ internal static class ServiceCollectionExtensions
     public IServiceCollection AddDbContextHealthCheck()
     {
       services.AddHealthChecks().AddDbContextCheck<TaskFlowDbContext>("postgres", tags: [HealthTags.Ready]);
+
+      return services;
+    }
+
+    public IServiceCollection AddJobDispatcher()
+    {
+      services.AddHostedService<JobDispatcher>();
+      services.AddScoped<IDueJobDispatcher, DueJobDispatcher>();
+
+      services
+        .AddOptions<DispatcherOptions>()
+        .BindConfiguration(DispatcherOptions.SectionName)
+        .ValidateOnStart();
+      services.AddSingleton<IValidateOptions<DispatcherOptions>, ValidateDispatcherOptions>();
 
       return services;
     }

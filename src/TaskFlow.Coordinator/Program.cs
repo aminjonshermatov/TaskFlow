@@ -14,6 +14,8 @@ builder.AddMessaging(c => c.AddJobSaga());
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<JobService>();
 
+builder.Services.AddJobDispatcher();
+
 var app = builder.Build();
 
 app.MapGet("/ping", () => "pong");
