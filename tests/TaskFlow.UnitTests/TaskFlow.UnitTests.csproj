@@ -18,6 +18,7 @@
     <ProjectReference Include="..\..\src\TaskFlow.Contracts\TaskFlow.Contracts.csproj" />
     <ProjectReference Include="..\..\src\TaskFlow.Migrator\TaskFlow.Migrator.csproj" />
     <ProjectReference Include="..\..\src\TaskFlow.Coordinator\TaskFlow.Coordinator.csproj" />
+    <ProjectReference Include="..\..\src\TaskFlow.Worker\TaskFlow.Worker.csproj" />
   </ItemGroup>
 
 </Project>
