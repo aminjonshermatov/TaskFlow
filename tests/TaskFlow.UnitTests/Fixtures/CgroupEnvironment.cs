@@ -12,7 +12,9 @@ internal static class CgroupEnvironment
     $"Needs a delegated cgroup v2 ({ProbeFailure.Value}). " +
     "Run: systemd-run --user --scope -p Delegate=yes dotnet test";
 
-  public static string OwnCgroupPath => IsAvailable ? ReadOwnCgroupPath()! : throw new InvalidOperationException(SkipReason);
+  private static readonly Lazy<string?> OwnPath = new(ReadOwnCgroupPath);
+
+  public static string OwnCgroupPath => IsAvailable ? OwnPath.Value! : throw new InvalidOperationException(SkipReason);
 
   private static string? Probe()
   {
