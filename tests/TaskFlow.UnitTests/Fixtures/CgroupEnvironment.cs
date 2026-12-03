@@ -12,6 +12,23 @@ internal static class CgroupEnvironment
     $"Needs a delegated cgroup v2 ({ProbeFailure.Value}). " +
     "Run: systemd-run --user --scope -p Delegate=yes dotnet test";
 
+  private const string RequireVariable = "TASKFLOW_REQUIRE_CGROUP";
+
+  public static void SkipUnlessAvailable()
+  {
+    if (IsAvailable)
+    {
+      return;
+    }
+
+    if (Environment.GetEnvironmentVariable(RequireVariable) == "1")
+    {
+      Assert.Fail($"{RequireVariable}=1, but: {SkipReason}");
+    }
+
+    Assert.Skip(SkipReason);
+  }
+
   private static readonly Lazy<string?> OwnPath = new(ReadOwnCgroupPath);
 
   public static string OwnCgroupPath => IsAvailable ? OwnPath.Value! : throw new InvalidOperationException(SkipReason);

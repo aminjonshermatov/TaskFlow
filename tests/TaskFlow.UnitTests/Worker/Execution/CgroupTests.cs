@@ -19,7 +19,7 @@ public sealed class CgroupTests : IAsyncLifetime
 
   public ValueTask InitializeAsync()
   {
-    Assert.SkipUnless(CgroupEnvironment.IsAvailable, CgroupEnvironment.SkipReason);
+    CgroupEnvironment.SkipUnlessAvailable();
     _root = CgroupTestRoot.Create();
     return ValueTask.CompletedTask;
   }
@@ -183,7 +183,7 @@ public sealed class CgroupMoveSelfTests
   [Fact]
   public async Task MoveSelfToWorkerLeaf()
   {
-    Assert.SkipUnless(CgroupEnvironment.IsAvailable, CgroupEnvironment.SkipReason);
+    CgroupEnvironment.SkipUnlessAvailable();
     var ct = TestContext.Current.CancellationToken;
     string original = CgroupEnvironment.OwnCgroupPath;
     await using var root = CgroupTestRoot.Create();

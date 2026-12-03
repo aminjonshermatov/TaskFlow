@@ -23,7 +23,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
 
   public ValueTask InitializeAsync()
   {
-    Assert.SkipUnless(CgroupEnvironment.IsAvailable, CgroupEnvironment.SkipReason);
+    CgroupEnvironment.SkipUnlessAvailable();
     _cgroupRoot = CgroupTestRoot.Create();
     return ValueTask.CompletedTask;
   }

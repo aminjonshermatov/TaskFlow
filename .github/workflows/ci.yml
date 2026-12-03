@@ -44,12 +44,21 @@ jobs:
         run: dotnet ef migrations has-pending-model-changes --project src/TaskFlow.Persistence --no-build --configuration Release
 
       - name: Unit Tests
-        run: >-
-          dotnet test --project tests/TaskFlow.UnitTests --no-build -c Release
-          --results-directory TestResults
-          --report-xunit-trx --report-xunit-trx-filename unit.trx
-          --report-xunit-html --report-xunit-html-filename unit.html
-          --report-ctrf --report-ctrf-filename unit.ctrf.json
+        env:
+          TASKFLOW_REQUIRE_CGROUP: "1"
+        shell: bash
+        run: |
+          cg=/sys/fs/cgroup/taskflow-ci
+          sudo mkdir -p "$cg"
+          sudo chown -R "$(id -u):$(id -g)" "$cg"
+          echo $$ | sudo tee "$cg/cgroup.procs" > /dev/null
+          echo "Running in cgroup: $(cut -d: -f3 /proc/self/cgroup)"
+
+          dotnet test --project tests/TaskFlow.UnitTests --no-build -c Release \
+            --results-directory TestResults \
+            --report-xunit-trx --report-xunit-trx-filename unit.trx \
+            --report-xunit-html --report-xunit-html-filename unit.html \
+            --report-ctrf --report-ctrf-filename unit.ctrf.json
 
       - name: Integration Tests
         run: >-
