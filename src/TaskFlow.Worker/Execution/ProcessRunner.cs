@@ -24,6 +24,13 @@ internal sealed partial class ProcessRunner(
     IOutputSink output,
     CancellationToken ct)
   {
+    ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(request.Timeout, TimeSpan.Zero);
+
+    if (ct.IsCancellationRequested)
+    {
+      return Canceled();
+    }
+
     if (!File.Exists(_options.Shell))
     {
       return Failed($"Shell '{_options.Shell}' not found.");
@@ -86,29 +93,101 @@ internal sealed partial class ProcessRunner(
 
     process.StandardInput.Close();
 
-    Task stdout = PumpAsync(process.StandardOutput, OutputStream.Stdout, output, ct);
-    Task stderr = PumpAsync(process.StandardError, OutputStream.Stderr, output, ct);
+    using var pumpCts = new CancellationTokenSource();
+    Task pumps = Task.WhenAll(
+      PumpAsync(process.StandardOutput, OutputStream.Stdout, output, pumpCts.Token),
+      PumpAsync(process.StandardError, OutputStream.Stderr, output, pumpCts.Token));
 
-    await process.WaitForExitAsync(ct);
-    int exitCode = process.ExitCode;
+    using var timeoutCts = new CancellationTokenSource(request.Timeout, timeProvider);
+    using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
 
-    await cgroup.KillAsync(ct);
-    if (!await cgroup.WaitUntilEmptyAsync(_options.CgroupDrainTimeout, ct))
+    int? exitCode = null;
+    JobResult? stopReason = null;
+    try
     {
-      LogNotDrained(request.JobId, request.Attempt, _options.CgroupDrainTimeout);
+      await process.WaitForExitAsync(stopCts.Token);
+      exitCode = process.ExitCode;
+    }
+    catch (OperationCanceledException) when (stopCts.IsCancellationRequested)
+    {
+      stopReason = timeoutCts.IsCancellationRequested ? JobResult.TimedOut : JobResult.Canceled;
+      LogStopping(request.JobId, request.Attempt, stopReason.Value);
+      await TerminateAsync(request, cgroup);
+    }
+
+    await FinishAsync(request, process, cgroup, pumps, pumpCts);
+
+    if (exitCode is { } code)
+    {
+      LogExited(request.JobId, request.Attempt, code);
+      return new ProcessRunResult(code == 0 ? JobResult.Succeeded : JobResult.Failed, code, Error: null);
+    }
+
+    return stopReason == JobResult.TimedOut
+      ? new ProcessRunResult(JobResult.TimedOut, ExitCode: null, $"Timed out after {request.Timeout}.")
+      : Canceled();
+  }
+
+  private async Task TerminateAsync(ProcessRunRequest request, JobCgroup cgroup)
+  {
+    try
+    {
+      foreach (int pid in await cgroup.ReadProcessIdsAsync(CancellationToken.None))
+      {
+        try
+        {
+          Signals.Terminate(pid);
+        }
+        catch (Win32Exception e)
+        {
+          LogSignalFailed(e, request.JobId, request.Attempt, pid);
+        }
+      }
+    }
+    catch (IOException e)
+    {
+      LogSignalFailed(e, request.JobId, request.Attempt, pid: 0);
+    }
+
+    if (!await cgroup.WaitUntilEmptyAsync(_options.KillGrace, CancellationToken.None))
+    {
+      LogGraceExpired(request.JobId, request.Attempt, _options.KillGrace);
+    }
+  }
+
+  private async Task FinishAsync(
+    ProcessRunRequest request,
+    Process process,
+    JobCgroup cgroup,
+    Task pumps,
+    CancellationTokenSource pumpCts)
+  {
+    TimeSpan drain = _options.CgroupDrainTimeout;
+
+    try
+    {
+      await cgroup.KillAsync(CancellationToken.None);
+    }
+    catch (IOException e)
+    {
+      LogCleanupFailed(e, cgroup.Path);
+    }
+
+    if (!await cgroup.WaitUntilEmptyAsync(drain, CancellationToken.None))
+    {
+      LogNotDrained(request.JobId, request.Attempt, drain);
     }
 
     try
     {
-      await Task.WhenAll(stdout, stderr).WaitAsync(_options.CgroupDrainTimeout, timeProvider, ct);
+      await process.WaitForExitAsync(CancellationToken.None).WaitAsync(drain, timeProvider);
+      await pumps.WaitAsync(drain, timeProvider);
     }
     catch (TimeoutException)
     {
       LogOutputNotClosed(request.JobId, request.Attempt);
+      await pumpCts.CancelAsync();
     }
-
-    LogExited(request.JobId, request.Attempt, exitCode);
-    return new ProcessRunResult(exitCode == 0 ? JobResult.Succeeded : JobResult.Failed, exitCode, Error: null);
   }
 
   private ProcessStartInfo CreateStartInfo(ProcessRunRequest request, string workdir, JobCgroup cgroup)
@@ -164,6 +243,11 @@ internal sealed partial class ProcessRunner(
     }
     catch (Exception e) when (e is ObjectDisposedException or IOException)
     {
+      // Pipe closed under us (Process disposed after a drain timeout).
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+      // Abandoned by FinishAsync.
     }
   }
 
@@ -203,6 +287,11 @@ internal sealed partial class ProcessRunner(
     return new ProcessRunResult(JobResult.Failed, ExitCode: null, error);
   }
 
+  private static ProcessRunResult Canceled()
+  {
+    return new ProcessRunResult(JobResult.Canceled, ExitCode: null, "Canceled.");
+  }
+
   [LoggerMessage(1, LogLevel.Information, "Job {JobId} attempt {Attempt} started, pid {Pid}.")]
   private partial void LogStarted(Guid jobId, int attempt, int pid);
 
@@ -217,4 +306,13 @@ internal sealed partial class ProcessRunner(
 
   [LoggerMessage(5, LogLevel.Warning, "Cannot clean up {Path}.")]
   private partial void LogCleanupFailed(Exception exception, string path);
+
+  [LoggerMessage(6, LogLevel.Information, "Job {JobId} attempt {Attempt}: stopping ({Reason}), SIGTERM to all processes.")]
+  private partial void LogStopping(Guid jobId, int attempt, JobResult reason);
+
+  [LoggerMessage(7, LogLevel.Warning, "Job {JobId} attempt {Attempt}: cannot send SIGTERM to pid {Pid}.")]
+  private partial void LogSignalFailed(Exception exception, Guid jobId, int attempt, int pid);
+
+  [LoggerMessage(8, LogLevel.Information, "Job {JobId} attempt {Attempt}: still running after {Grace} grace, killing.")]
+  private partial void LogGraceExpired(Guid jobId, int attempt, TimeSpan grace);
 }

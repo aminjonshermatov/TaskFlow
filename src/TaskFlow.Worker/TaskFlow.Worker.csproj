@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <UserSecretsId>fb87f2ed-0288-4732-8e25-56df13d52966</UserSecretsId>
+    <!-- [LibraryImport] (kill(2) for SIGTERM) generates unsafe marshalling code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

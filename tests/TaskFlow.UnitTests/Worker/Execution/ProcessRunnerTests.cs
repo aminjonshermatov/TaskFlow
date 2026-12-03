@@ -200,6 +200,112 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task TimeoutStopsWithSigtermWithoutWaitingForGrace()
+  {
+    // DoD: "sleep 60" with a 5 s timeout → TimedOut in ~5 s. bash execs sleep, SIGTERM kills it at once.
+    var runner = CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(10));
+    var stopwatch = Stopwatch.StartNew();
+
+    var result = await runner.RunAsync(NewRequest("sleep 60", TimeSpan.FromSeconds(5)), new CollectingOutputSink(), Ct);
+
+    Assert.Equal(JobResult.TimedOut, result.Result);
+    Assert.Null(result.ExitCode);
+    Assert.NotNull(result.Error);
+    Assert.InRange(stopwatch.Elapsed, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(7));
+  }
+
+  [Fact]
+  public async Task SigtermReachesChildrenOfShell()
+  {
+    // "; true" stops bash from exec-ing sleep: sleep is a child, and bash does not forward SIGTERM.
+    // Only signalling every process of the cgroup avoids waiting for the grace here.
+    var runner = CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(10));
+    var stopwatch = Stopwatch.StartNew();
+
+    var result = await runner.RunAsync(NewRequest("sleep 60; true", TimeSpan.FromSeconds(1)), new CollectingOutputSink(), Ct);
+
+    Assert.Equal(JobResult.TimedOut, result.Result);
+    Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(4), $"Took {stopwatch.Elapsed}.");
+  }
+
+  [Fact]
+  public async Task IgnoredSigtermIsKilledAfterGrace()
+  {
+    // trap '' TERM is inherited across exec: sleep ignores SIGTERM too.
+    var runner = CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(2));
+    var stopwatch = Stopwatch.StartNew();
+
+    var result = await runner.RunAsync(
+      NewRequest("trap '' TERM; sleep 60", TimeSpan.FromSeconds(1)), new CollectingOutputSink(), Ct);
+
+    Assert.Equal(JobResult.TimedOut, result.Result);
+    Assert.InRange(stopwatch.Elapsed, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(6));
+  }
+
+  [Fact]
+  public async Task JobCanHandleSigtermGracefully()
+  {
+    var sink = new CollectingOutputSink();
+
+    var result = await RunAsync(
+      "trap 'echo cleaning up; exit 0' TERM; sleep 60 & wait",
+      sink,
+      TimeSpan.FromSeconds(1));
+
+    // Still TimedOut: the job exited because we asked it to, not on its own.
+    Assert.Equal(JobResult.TimedOut, result.Result);
+    Assert.Equal(["cleaning up"], sink.Stdout);
+  }
+
+  [Fact]
+  public async Task TimeoutKillsOrphans()
+  {
+    var sink = new CollectingOutputSink();
+
+    var result = await RunAsync("trap '' TERM; sleep 999 & echo $!; sleep 60", sink, TimeSpan.FromSeconds(1));
+
+    Assert.Equal(JobResult.TimedOut, result.Result);
+    int orphan = int.Parse(Assert.Single(sink.Stdout), CultureInfo.InvariantCulture);
+    Assert.False(Directory.Exists($"/proc/{orphan}"), $"Orphan {orphan} is still alive.");
+    Assert.Empty(Directory.EnumerateDirectories(Path.Combine(CgroupRoot.Path, "jobs")));
+  }
+
+  [Fact]
+  public async Task ExternalCancellationIsCanceledNotThrown()
+  {
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(1));
+    var stopwatch = Stopwatch.StartNew();
+
+    var result = await CreateRunner().RunAsync(NewRequest("sleep 60"), new CollectingOutputSink(), cts.Token);
+
+    Assert.Equal(JobResult.Canceled, result.Result);
+    Assert.Null(result.ExitCode);
+    Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(4), $"Took {stopwatch.Elapsed}.");
+  }
+
+  [Fact]
+  public async Task AlreadyCanceledTokenDoesNotStartTheCommand()
+  {
+    var sink = new CollectingOutputSink();
+    var request = NewRequest("echo started");
+
+    var result = await CreateRunner().RunAsync(request, sink, new CancellationToken(canceled: true));
+
+    Assert.Equal(JobResult.Canceled, result.Result);
+    Assert.Empty(sink.Stdout);
+    Assert.False(Directory.Exists(WorkdirOf(request)));
+  }
+
+  [Fact]
+  public async Task CommandFinishingBeforeTimeoutIsNotAffected()
+  {
+    var result = await RunAsync("sleep 0.2; exit 4", timeout: TimeSpan.FromSeconds(5));
+
+    Assert.Equal(new ProcessRunResult(JobResult.Failed, 4, null), result);
+  }
+
+  [Fact]
   public async Task HugeSingleLineIsTruncated()
   {
     var sink = new CollectingOutputSink();
@@ -231,14 +337,16 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     }
   }
 
-  private Task<ProcessRunResult> RunAsync(string command, IOutputSink? sink = null)
+  /// <summary>Runs with a short grace (1 s) so tests that ignore SIGTERM stay fast.</summary>
+  private Task<ProcessRunResult> RunAsync(string command, IOutputSink? sink = null, TimeSpan? timeout = null)
   {
-    return CreateRunner().RunAsync(NewRequest(command), sink ?? new CollectingOutputSink(), Ct);
+    return CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(1))
+      .RunAsync(NewRequest(command, timeout), sink ?? new CollectingOutputSink(), Ct);
   }
 
-  private static ProcessRunRequest NewRequest(string command)
+  private static ProcessRunRequest NewRequest(string command, TimeSpan? timeout = null)
   {
-    return new ProcessRunRequest(Guid.CreateVersion7(), Attempt: 1, command, DefaultTimeout);
+    return new ProcessRunRequest(Guid.CreateVersion7(), Attempt: 1, command, timeout ?? DefaultTimeout);
   }
 
   private string WorkdirOf(ProcessRunRequest request)
