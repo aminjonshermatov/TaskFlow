@@ -183,7 +183,53 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     Assert.Contains("workdir", result.Error, StringComparison.Ordinal);
   }
 
+  [Fact]
+  public async Task LotsOfOutputDoesNotHang()
+  {
+    var sink = new CountingOutputSink();
+    var stopwatch = Stopwatch.StartNew();
+
+    // 10 MiB of "y\n" on stdout and 1 MiB on stderr: far beyond the 64 KiB pipe buffer.
+    // 2>/dev/null hides "yes: Broken pipe" once head closes the pipe.
+    var result = await RunAsync("yes 2>/dev/null | head -c 10M; yes e 2>/dev/null | head -c 1M >&2", sink);
+
+    Assert.Equal(JobResult.Succeeded, result.Result);
+    Assert.Equal(5 * 1024 * 1024, sink.StdoutLines);
+    Assert.Equal(512 * 1024, sink.StderrLines);
+    Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(30), $"Took {stopwatch.Elapsed}.");
+  }
+
+  [Fact]
+  public async Task HugeSingleLineIsTruncated()
+  {
+    var sink = new CollectingOutputSink();
+
+    var result = await RunAsync("head -c 10M /dev/zero | tr '\\0' x; echo; echo after", sink);
+
+    Assert.Equal(JobResult.Succeeded, result.Result);
+    Assert.Equal(
+      [new string('x', new ProcessRunnerOptions().MaxLineBytes) + LineReader.TruncatedMarker, "after"],
+      sink.Stdout);
+  }
+
   private CgroupTestRoot CgroupRoot => _cgroupRoot ?? throw new InvalidOperationException("Not initialized.");
+
+  /// <summary>Counts instead of storing: millions of lines would not fit comfortably in memory.</summary>
+  private sealed class CountingOutputSink : IOutputSink
+  {
+    private int _stdout;
+    private int _stderr;
+
+    public int StdoutLines => Volatile.Read(ref _stdout);
+
+    public int StderrLines => Volatile.Read(ref _stderr);
+
+    public ValueTask WriteLineAsync(OutputStream stream, string line, CancellationToken ct)
+    {
+      Interlocked.Increment(ref stream == OutputStream.Stdout ? ref _stdout : ref _stderr);
+      return ValueTask.CompletedTask;
+    }
+  }
 
   private Task<ProcessRunResult> RunAsync(string command, IOutputSink? sink = null)
   {

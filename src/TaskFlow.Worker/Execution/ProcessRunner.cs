@@ -148,7 +148,7 @@ internal sealed partial class ProcessRunner(
     Directory.CreateDirectory(workdir);
   }
 
-  private static async Task PumpAsync(
+  private async Task PumpAsync(
     StreamReader reader,
     OutputStream stream,
     IOutputSink output,
@@ -156,10 +156,11 @@ internal sealed partial class ProcessRunner(
   {
     try
     {
-      while (await reader.ReadLineAsync(ct) is { } line)
-      {
-        await output.WriteLineAsync(stream, line, ct);
-      }
+      await LineReader.ReadLinesAsync(
+        reader.BaseStream,
+        _options.MaxLineBytes,
+        (line, token) => output.WriteLineAsync(stream, line, token),
+        ct);
     }
     catch (Exception e) when (e is ObjectDisposedException or IOException)
     {
