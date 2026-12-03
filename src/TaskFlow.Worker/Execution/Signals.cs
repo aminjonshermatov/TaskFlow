@@ -11,6 +11,7 @@ internal static partial class Signals
 
   public static bool Terminate(int pid)
   {
+    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pid);
     if (Kill(pid, SigTerm) == 0)
     {
       return true;

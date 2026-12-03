@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace TaskFlow.Worker.Execution.Cgroups;
 
 internal sealed class JobCgroup(string path, TimeProvider timeProvider)
@@ -17,7 +19,7 @@ internal sealed class JobCgroup(string path, TimeProvider timeProvider)
     var pids = new List<int>(lines.Length);
     foreach (string line in lines)
     {
-      if (int.TryParse(line, out int pid))
+      if (int.TryParse(line, NumberStyles.None, CultureInfo.InvariantCulture, out int pid) && pid > 0)
       {
         pids.Add(pid);
       }

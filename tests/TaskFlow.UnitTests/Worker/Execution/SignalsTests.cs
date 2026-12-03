@@ -29,4 +29,12 @@ public sealed class SignalsTests
 
     Assert.False(sent);
   }
+
+  [Theory]
+  [InlineData(0)]
+  [InlineData(-1)]
+  public void TerminateRejectsProcessGroupPids(int pid)
+  {
+    Assert.Throws<ArgumentOutOfRangeException>(() => Signals.Terminate(pid));
+  }
 }
