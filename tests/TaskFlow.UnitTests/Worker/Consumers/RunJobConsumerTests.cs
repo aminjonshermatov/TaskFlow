@@ -1,0 +1,129 @@
+using MassTransit;
+using MassTransit.Testing;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+
+using TaskFlow.Contracts.Jobs;
+using TaskFlow.UnitTests.Fixtures;
+using TaskFlow.Worker.Consumers;
+using TaskFlow.Worker.Execution;
+using TaskFlow.Worker.Protocol;
+
+namespace TaskFlow.UnitTests.Worker.Consumers;
+
+public sealed class RunJobConsumerTests
+{
+  private const string WorkerId = "worker-1";
+  private const string Command = "echo hello";
+  private const int TimeoutSeconds = 30;
+  private const int Attempt = 3;
+
+  private static readonly TimeSpan RunDuration = TimeSpan.FromSeconds(7);
+
+  private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+  [Fact]
+  public async Task Publishes_JobStarted_then_JobFinished_for_the_same_attempt_and_worker()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    await using var provider = BuildProvider(runner, out var time);
+    var harness = await provider.StartTestHarness();
+    runner.Harness = harness;
+    var startedAt = time.GetUtcNow();
+    var jobId = Guid.CreateVersion7();
+
+    await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
+
+    var started = Assert.Single(Published<JobStarted>(harness));
+    var finished = Assert.Single(Published<JobFinished>(harness));
+
+    Assert.Equal(new JobStarted(jobId, Attempt, WorkerId, startedAt), started);
+    Assert.Equal(
+      new JobFinished(jobId, Attempt, WorkerId, JobResult.Succeeded, ExitCode: 0, Error: null, startedAt + RunDuration),
+      finished);
+
+    Assert.True(runner.JobStartedPublishedBeforeRun, "JobStarted must be published before the process starts.");
+  }
+
+  [Fact]
+  public async Task Passes_RunJob_to_the_runner()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    await using var provider = BuildProvider(runner, out _);
+    var harness = await provider.StartTestHarness();
+    runner.Harness = harness;
+    var jobId = Guid.CreateVersion7();
+
+    await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
+
+    var request = Assert.Single(runner.Requests);
+    Assert.Equal(new ProcessRunRequest(jobId, Attempt, Command, TimeSpan.FromSeconds(TimeoutSeconds)), request);
+  }
+
+  [Theory]
+  [InlineData(JobResult.Failed, 2, null)]
+  [InlineData(JobResult.TimedOut, null, "Timed out after 00:00:30.")]
+  [InlineData(JobResult.Failed, null, "Cannot start '/bin/sh': No such file or directory")]
+  public async Task Reports_the_runner_result_in_JobFinished(JobResult result, int? exitCode, string? error)
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(result, exitCode, error));
+    await using var provider = BuildProvider(runner, out _);
+    var harness = await provider.StartTestHarness();
+    runner.Harness = harness;
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    var finished = Assert.Single(Published<JobFinished>(harness));
+    Assert.Equal(result, finished.Result);
+    Assert.Equal(exitCode, finished.ExitCode);
+    Assert.Equal(error, finished.Error);
+  }
+
+  private static ServiceProvider BuildProvider(FakeProcessRunner runner, out FakeTimeProvider time)
+  {
+    time = new FakeTimeProvider();
+    runner.Time = time;
+    return new ServiceCollection()
+      .AddMassTransitTestHarness(cfg => cfg.AddConsumer<RunJobConsumer>())
+      .AddSingleton<IProcessRunner>(runner)
+      .AddSingleton<IOutputSink>(new CollectingOutputSink())
+      .AddSingleton(new WorkerIdentity(WorkerId))
+      .AddSingleton<TimeProvider>(time)
+      .BuildServiceProvider(validateScopes: true);
+  }
+
+  private static async Task ConsumeAsync(ITestHarness harness, RunJob message)
+  {
+    var messageId = NewId.NextGuid();
+    await harness.Bus.Publish(message, ctx => ctx.MessageId = messageId, Ct);
+
+    var consumer = harness.GetConsumerHarness<RunJobConsumer>();
+    Assert.True(await consumer.Consumed.Any<RunJob>(x => x.Context.MessageId == messageId, Ct));
+  }
+
+  private static List<T> Published<T>(ITestHarness harness)
+    where T : class =>
+    [.. harness.Published.Select<T>(Ct).Select(x => x.Context.Message)];
+
+  private sealed class FakeProcessRunner(ProcessRunResult result) : IProcessRunner
+  {
+    private readonly List<ProcessRunRequest> _requests = [];
+
+    public ITestHarness? Harness { get; set; }
+
+    public FakeTimeProvider? Time { get; set; }
+
+    public IReadOnlyList<ProcessRunRequest> Requests => _requests;
+
+    public bool JobStartedPublishedBeforeRun { get; private set; }
+
+    public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct)
+    {
+      _requests.Add(request);
+      JobStartedPublishedBeforeRun = Harness?.Published.Select<JobStarted>(ct).Any() ?? false;
+      Time?.Advance(RunDuration);
+      return Task.FromResult(result);
+    }
+  }
+}
