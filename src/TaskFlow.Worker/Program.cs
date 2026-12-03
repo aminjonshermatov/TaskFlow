@@ -1,14 +1,14 @@
 using TaskFlow.ServiceDefaults;
+using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Execution;
-using TaskFlow.Worker.Hosting;
+using TaskFlow.Worker.Protocol;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.AddServiceDefaults();
-builder.AddMessaging();
+builder.AddMessaging(c => c.AddConsumer<RunJobConsumer>());
 
 builder.Services.AddProcessExecution();
-
-builder.Services.AddHostedService<WorkerHostedService>();
+builder.Services.AddSingleton(new WorkerIdentity(Id: Environment.MachineName));
 
 var app = builder.Build();
 app.MapDefaultEndpoints();
