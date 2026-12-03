@@ -85,7 +85,7 @@ public sealed class RunJobConsumerTests
     time = new FakeTimeProvider();
     runner.Time = time;
     return new ServiceCollection()
-      .AddMassTransitTestHarness(cfg => cfg.AddConsumer<RunJobConsumer>())
+      .AddMassTransitTestHarness(cfg => cfg.AddConsumer<RunJobConsumer, RunJobConsumerDefinition>())
       .AddSingleton<IProcessRunner>(runner)
       .AddSingleton<IOutputSink>(new CollectingOutputSink())
       .AddSingleton(new WorkerIdentity(WorkerId))
