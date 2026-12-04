@@ -27,7 +27,7 @@ Projects live in `src/` and the solution is `TaskFlow.slnx`. Until M0 is done, `
 - `src/TaskFlow.Worker` — consumes `RunJob` from the `run-job` queue, runs `bash -c`, writes logs to the RabbitMQ stream, publishes events
 - `src/TaskFlow.Contracts` — message records (no MassTransit dependency), stream name, `JsonSerializerContext` for `LogBatch`
 - `src/TaskFlow.Persistence` — `TaskFlowDbContext`, entities, EF Core configurations and migrations (incl. MassTransit inbox/outbox tables)
-- `src/TaskFlow.Migrator` — applies EF Core migrations + creates the `taskflow.job-logs` stream
+- `src/TaskFlow.Migrator` — applies EF Core migrations, creates the `taskflow.job-logs` stream and the `run-job` queue (quorum; the saga sends with `bind=false`, spec ADR-15)
 - `src/TaskFlow.ServiceDefaults` — OpenTelemetry + health checks shared by services
 - `tests/` — xUnit unit tests (MassTransit test harness); integration tests with Testcontainers (Postgres, RabbitMQ)
 - `ui/taskflow-ui` — Angular
