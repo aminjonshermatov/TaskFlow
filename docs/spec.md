@@ -1,6 +1,6 @@
-# TaskFlow — спецификация (v1.5)
+# TaskFlow — спецификация (v1.6)
 
-> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
+> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
 > Цель проекта — изучить C#/.NET (переход с C++) на реалистичной распределённой системе, местами «как в проде». С v1.2 стек брокера и доступа к данным совпадает с рабочим: RabbitMQ + MassTransit + EF Core.
 
 ---
@@ -72,7 +72,7 @@ flowchart LR
 |---|---|---|
 | **Coordinator** | REST API и SSE; **Dispatcher** будит job-ы, у которых наступил `due_at` (старт и backoff ретраев); **JobStateMachine** — saga MassTransit, единственный владелец состояния job-а | N реплик; Dispatcher безопасен благодаря `SKIP LOCKED`, saga — общая очередь `job-state` + пессимистичная блокировка строки |
 | **Worker** | Получает `RunJob` из очереди, выполняет процесс, пишет логи в RabbitMQ Stream, публикует события, шлёт heartbeat | M реплик; не знает о координаторах и не ходит в БД |
-| **Migrator** | EF Core-миграции **и** создание RabbitMQ Stream для логов | Одноразовый Job перед деплоем |
+| **Migrator** | EF Core-миграции, RabbitMQ Stream для логов и очередь `run-job` (§4.1) | Одноразовый Job перед деплоем |
 | **PostgreSQL** | Источник истины: строки saga (= job-ы), попытки, воркеры, таблицы outbox/inbox MassTransit | 1 инстанс (в k8s — CloudNativePG, post-MVP) |
 | **RabbitMQ** | Очереди команд и событий (через MassTransit), stream логов job-ов (напрямую) | 1 узел в dev, кластер из 3 в k3d |
 | **Angular UI** | Формы, списки, live-логи | Статика за nginx |
@@ -189,11 +189,11 @@ sequenceDiagram
 
 ### 4.1. Очереди и exchange-и
 
-Exchange-и и очереди MassTransit создаёт сам при старте сервисов (имена — kebab-case через `KebabCaseEndpointNameFormatter`). Отдельно создаётся только stream логов (Migrator).
+Exchange-и и очереди MassTransit создаёт сам при старте сервисов (имена — kebab-case через `KebabCaseEndpointNameFormatter`). Отдельно (Migrator) создаются stream логов и очередь `run-job`: exchange `run-job` (fanout) → quorum-очередь `run-job` с теми же аргументами, что объявляет endpoint воркера. Saga шлёт `RunJob` на `queue:run-job?bind=false` — объявляет только exchange (ADR-15). Аргументы очереди (`x-consumer-timeout`) — в `TaskFlow.Contracts`, одни для Migrator и воркера: при расхождении брокер отвечает `PRECONDITION_FAILED`.
 
 | Очередь / stream | Тип | Кто слушает | Что приходит | Настройки |
 |---|---|---|---|---|
-| `run-job` | quorum | воркеры (competing consumers) | `RunJob` | `PrefetchCount = 1`, `ConcurrentMessageLimit = 1`; `x-consumer-timeout` выше максимального таймаута job-а (§13); **без** retry/redelivery MassTransit (§6.2) |
+| `run-job` | quorum | воркеры (competing consumers) | `RunJob` | `PrefetchCount = 1`, `ConcurrentMessageLimit = 1`; `x-consumer-timeout` выше максимального таймаута job-а (§13); **без** retry/redelivery MassTransit (§6.2); объявляет Migrator, saga шлёт с `bind=false` (ADR-15) |
 | `job-state` | quorum | saga во всех координаторах | `JobDue`, `JobStarted`, `JobFinished`, `AttemptLost`, `CancelJobRequested` | retry только на конфликт блокировки/БД; inbox + outbox на EF Core |
 | `worker-heartbeat` | quorum | координаторы (competing) | `WorkerHeartbeat` | пишет в таблицу `workers` |
 | `worker-control-{workerId}` | временная, auto-delete | конкретный воркер | `CancelJob` (fanout всем воркерам) | создаётся на каждый экземпляр воркера |
@@ -443,7 +443,8 @@ Consume(RunJob job):
 - Linux, cgroup v2, ядро ≥ 5.14 (`cgroup.kill`); делегированное поддерево cgroup, доступное воркеру на запись.
 - С M2 — user namespaces для bwrap (их по умолчанию блокируют seccomp в Docker/k8s и AppArmor в Ubuntu 24.04+) и `/proc` без маскировки (`--proc` внутри контейнера иначе не монтируется).
 - Локально (из Rider или терминала): запуск через `systemd-run --user --scope -p Delegate=yes …`.
-- Точные настройки compose и k8s (securityContext, seccomp, cgroupns, procMount) — открытый вопрос §16, проверяются экспериментом в M1 (compose) и M6 (k8s). Цель — минимальные права; `privileged` — только как временная мера.
+- **Compose (M1, проверено на Docker 29.8):** `cgroup: private` + `security_opt: [writable-cgroups=true]`. Docker монтирует cgroupfs на запись и отдаёт корень cgroup namespace пользователю контейнера, поэтому воркер работает non-root (`USER $APP_UID`), без `privileged`, без дополнительных capabilities, с seccomp/AppArmor по умолчанию, без entrypoint-а от root. `cgroup: private` указывается явно: с namespace хоста `writable-cgroups` открыл бы дерево cgroup хоста. По умолчанию cgroupfs в контейнере read-only, а `SYS_ADMIN` для remount не хватает без `apparmor=unconfined` — такой вариант отвергнут.
+- Настройки k8s (securityContext, seccomp, cgroupns, procMount) и CI, а также права для bwrap (M2) — открытый вопрос §16, проверяются экспериментом в M2 (bwrap) и M6 (k8s). Цель — минимальные права; `privileged` — только как временная мера.
 
 **Post-MVP:** лимиты `memory.max`/`cpu.max` на cgroup попытки; скачивание ресурсов в workdir с проверкой checksum.
 
@@ -568,7 +569,7 @@ Idempotency-Key: 6f1c2a1e-8a52-4d3b-9a0e-2b7f0c9d4e11
 | **Всё в compose** | `docker compose --profile full up --scale worker=3 --scale coordinator=2` (+ Caddy/nginx перед координаторами) | Быстрая проверка нескольких инстансов |
 | **k3d** | `make k3d-up && make deploy` | Rolling update, chaos-тесты, Ingress, кластер RabbitMQ |
 
-Воркер вне контейнера запускается в делегированной cgroup: `systemd-run --user --scope -p Delegate=yes dotnet run --project src/TaskFlow.Worker` (иначе он падает на старте, §6.3).
+Воркеру в compose нужна делегированная cgroup v2: `cgroup: private` + `writable-cgroups=true` (§6.3), права описаны в `compose.yaml`. Воркер вне контейнера запускается в делегированной cgroup: `systemd-run --user --scope -p Delegate=yes dotnet run --project src/TaskFlow.Worker` (иначе он падает на старте, §6.3).
 
 RabbitMQ в compose: образ `rabbitmq:4-management` с включёнными плагинами `rabbitmq_stream` и `rabbitmq_prometheus`; порты 5672 (AMQP), 5552 (stream), 15672 (management UI), 15692 (метрики).
 
@@ -608,7 +609,7 @@ TaskFlow/
     TaskFlow.Contracts/     сообщения MassTransit, LogBatch, имена очередей/stream
     TaskFlow.Persistence/   TaskFlowDbContext, сущности, конфигурации EF Core, миграции
     TaskFlow.ServiceDefaults/
-    TaskFlow.Migrator/      применяет миграции EF Core + создаёт stream логов
+    TaskFlow.Migrator/      применяет миграции EF Core + создаёт stream логов и очередь run-job
   ui/taskflow-ui/
   tests/
     TaskFlow.UnitTests/           xUnit, FakeTimeProvider, MassTransit test harness
@@ -775,6 +776,16 @@ flowchart LR
 - **Почему:** ядро гарантирует, что в cgroup попадают все потомки и выйти из неё без прав на cgroupfs нельзя; `cgroup.kill` атомарен; `populated 0` — честный признак конца попытки. Та же cgroup потом даёт `memory.max`/`cpu.max` без новых механизмов.
 - **Цена:** воркер работает только на Linux с cgroup v2 и делегированным поддеревом (ядро ≥ 5.14); локально — через `systemd-run`; контейнеру нужны дополнительные права (запись в cgroupfs; с M2 — user namespaces и немаскированный `/proc`), точная минимальная конфигурация пока не проверена (§16); тесты процессов требуют делегирования и в CI. Это Linux-инфраструктура, а не C#, — задача #33 заметно растёт.
 
+### ADR-15. Очередь `run-job` объявляет Migrator, saga шлёт с `bind=false` (v1.6)
+- **Проблема:** MassTransit при `Send` на `queue:run-job` объявляет очередь сам, без аргументов, и брокер считает её `classic`. Воркер объявляет `run-job` как quorum (§4.1). RabbitMQ отвечает `PRECONDITION_FAILED` и закрывает канал; вместе с ним координатор теряет consumer-а `job-state`, job-ы застревают в `queued`. В MassTransit 8.5 у send-адреса нет параметра для типа или аргументов очереди, а send-topology настраивает только error/dead-letter-очереди.
+- **Рассматривали:**
+  - только `?bind=false` в адресе saga — одна строка, но пока на брокере ни разу не стартовал воркер, у exchange `run-job` нет биндинга и `RunJob` молча теряется;
+  - `Publish` вместо `Send` — тот же риск потери, и команда превращается в событие (§4.2: «отправляет только saga»);
+  - тип очереди по умолчанию `quorum` для vhost — ломает временные auto-delete-очереди (`worker-control-*`, `coordinator-ui-*`), которые не могут быть quorum.
+- **Решение:** Migrator объявляет exchange `run-job` (fanout) → quorum-очередь `run-job` с `x-consumer-timeout`, так же, как endpoint воркера; saga шлёт на `queue:run-job?bind=false` и объявляет только exchange. Аргументы очереди — в `TaskFlow.Contracts` (`RunJobQueue`), одни для Migrator и воркера.
+- **Почему:** `RunJob`, отправленный до первого старта воркера, ждёт в очереди; тип и аргументы очереди задаются в одном месте до старта сервисов — так же, как stream логов.
+- **Цена:** топология `run-job` описана в двух местах (Migrator и `RunJobConsumerDefinition`), их расхождение — 406 на старте воркера (нужен интеграционный тест на совместимость); координатор зависит от того, что Migrator уже отработал (в k8s он идёт `PreSync`-хуком, в compose — `depends_on`); существующую classic-очередь `run-job` нужно удалить вручную.
+
 ---
 
 ## 12. План работ и критерии готовности
@@ -782,8 +793,8 @@ flowchart LR
 | Веха | Содержание | Готово, когда… |
 |---|---|---|
 | **M0. Фундамент** | `src/` + CPM + `Directory.Build.props`; удалён gRPC; контракты сообщений; compose: RabbitMQ (stream, prometheus), otel-lgtm; `TaskFlow.Persistence` + EF Core-миграции; Migrator применяет миграции и создаёт stream; `ServiceDefaults`; тестовые проекты; **CI** и защита `master` | `docker compose up` поднимает всё; схема в Postgres создана миграциями EF Core; в management UI виден stream `taskflow.job-logs`; интеграционный тест на это проходит; PR не мержится без зелёного CI |
-| **M1. Happy path** | `JobStateMachine` (saga, EF Core, inbox/outbox); `POST/GET /api/jobs` с `Idempotency-Key`; Dispatcher (`due_at`); воркер выполняет `bash -c` с таймаутом в cgroup попытки (§6.3); **публикация образов в GHCR** (`publish.yml`) | `echo hi` доходит до `succeeded`, `WorkerId` и `ExitCode = 0` заполнены (порядок переходов, включая `JobFinished` раньше `JobStarted`, проверяют unit-тесты saga); job со `startAt` через 10 с стартует через 10 ± 1 с; 10 параллельных `POST` с одним ключом → ровно один job; `sleep 60` с timeout 5 → `timed_out` за ≤ 16 с; после `bash -c "sleep 999 &"` и после таймаута в cgroup попытки не осталось процессов, сама cgroup удалена; merge в `master` публикует образы `:master` и `:sha-*` |
-| **M2. Надёжность** | Правило `Redelivered` → `AttemptLost`; ретраи per-job с backoff через `retrying` + `due_at`; `job_attempts`; self-fencing при потере соединения; graceful shutdown; `consumer_timeout` для `run-job`; песочница **bwrap** (§6.3) | `kill -9` воркера посреди job-а с `max_attempts=2` → job доделывает другой воркер; с `max_attempts=1` → `lost`, команда **не** запускается повторно; отрезанный от RabbitMQ воркер убивает процесс; в job-е `ps aux` показывает только его процессы, запись вне workdir и `/tmp` запрещена, `curl` наружу работает |
+| **M1. Happy path** | `JobStateMachine` (saga, EF Core, inbox/outbox); `POST/GET /api/jobs` с `Idempotency-Key`; Dispatcher (`due_at`); воркер выполняет `bash -c` с таймаутом в cgroup попытки (§6.3); очередь `run-job` (quorum, `x-consumer-timeout`) объявляет Migrator; **публикация образов в GHCR** (`publish.yml`) | `echo hi` доходит до `succeeded`, `WorkerId` и `ExitCode = 0` заполнены (порядок переходов, включая `JobFinished` раньше `JobStarted`, проверяют unit-тесты saga); job со `startAt` через 10 с стартует через 10 ± 1 с; 10 параллельных `POST` с одним ключом → ровно один job; `sleep 60` с timeout 5 → `timed_out` за ≤ 16 с; после `bash -c "sleep 999 &"` и после таймаута в cgroup попытки не осталось процессов, сама cgroup удалена; merge в `master` публикует образы `:master` и `:sha-*` |
+| **M2. Надёжность** | Правило `Redelivered` → `AttemptLost`; ретраи per-job с backoff через `retrying` + `due_at`; `job_attempts`; self-fencing при потере соединения; graceful shutdown; песочница **bwrap** (§6.3) | `kill -9` воркера посреди job-а с `max_attempts=2` → job доделывает другой воркер; с `max_attempts=1` → `lost`, команда **не** запускается повторно; отрезанный от RabbitMQ воркер убивает процесс; в job-е `ps aux` показывает только его процессы, запись вне workdir и `/tmp` запрещена, `curl` наружу работает |
 | **M3. Cancel + логи + воркеры** | `CancelJobRequested` → `CancelJob` (fanout); логи через RabbitMQ Stream; SSE логов и событий; heartbeat-ы и `/api/workers` | Cancel запущенного job-а убивает процесс за ≤ 2 с; строки логов появляются в `curl -N` за < 1 с; новое SSE-подключение получает историю логов |
 | **M4. Angular UI** | 4 страницы, сгенерированный клиент | Весь сценарий M1–M3 можно пройти мышкой |
 | **M5. Observability** | Сквозной трейс (MassTransit + свой `ActivitySource`); метрики и алерты из §9; дашборд | В Tempo один трейс от POST до финального статуса; на дашборде schedule lag p95, throughput, длины очередей |
@@ -955,7 +966,7 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 6. Сделать ли `Idempotency-Key` обязательным для `POST /api/jobs` (`400` без него) или оставить необязательным?
 7. Поддержка MassTransit v8 (open source) заканчивается в конце 2026 года: переходить на коммерческую v9 или на другой фреймворк, когда это станет актуально?
 8. Заполнять ли `job_attempts.started_at` из опоздавшего `JobStarted(n)` (пришёл после `JobFinished(n)`, ADR-13) без смены статуса? (MVP: нет — `started_at` остаётся пустым.)
-9. Как дать контейнеру воркера делегированную cgroup v2 (M1) и user namespaces + немаскированный `/proc` для bwrap (M2) с минимальными правами — в compose, в k8s (securityContext, seccomp-профиль, cgroupns, `procMount`, `hostUsers: false`) и в CI? Проверить экспериментом в M1 (compose, CI) и M6 (k8s); `privileged` — только как временная мера.
+9. Как дать контейнеру воркера делегированную cgroup v2 (M1) и user namespaces + немаскированный `/proc` для bwrap (M2) с минимальными правами — в k8s (securityContext, seccomp-профиль, cgroupns, `procMount`, `hostUsers: false`) и в CI? Проверить экспериментом в M2 (bwrap) и M6 (k8s); `privileged` — только как временная мера. **Compose, cgroup (v1.6):** `cgroup: private` + `writable-cgroups=true`, без `privileged` и capabilities (§6.3).
 
 ---
 
@@ -963,7 +974,8 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 
 | Версия | Дата | Изменения |
 |---|---|---|
-| **v1.5** | 2026-12-02 | Процессы попытки — в своей cgroup v2: SIGTERM всем процессам cgroup → grace → `cgroup.kill`, конец — `populated 0`; без делегированной cgroup воркер падает на старте; `entireProcessTree` не находит сирот, переподвешенных к init. С M2 — песочница bwrap (файлы, процессы; сеть общая с подом). Права контейнера — открытый вопрос (§1.1 F3, §1.2, §2.2, §3.3, §6.1, §6.3, §10.1, §10.2, §10.4, §12, §13, §14, §16, ADR-14) |
+| **v1.6** | 2026-12-04 | Очередь `run-job` (exchange → quorum-очередь с `x-consumer-timeout`) объявляет Migrator, saga шлёт с `bind=false`: иначе send-сторона MassTransit объявляет её classic и брокер закрывает канал (`PRECONDITION_FAILED`). `x-consumer-timeout` — в M1. Права воркера в compose: `cgroup: private` + `writable-cgroups=true`, non-root, без `privileged` и capabilities (§2.1, §4.1, §6.3, §10.1, §10.3, §12, §16, ADR-15) |
+| v1.5 | 2026-12-02 | Процессы попытки — в своей cgroup v2: SIGTERM всем процессам cgroup → grace → `cgroup.kill`, конец — `populated 0`; без делегированной cgroup воркер падает на старте; `entireProcessTree` не находит сирот, переподвешенных к init. С M2 — песочница bwrap (файлы, процессы; сеть общая с подом). Права контейнера — открытый вопрос (§1.1 F3, §1.2, §2.2, §3.3, §6.1, §6.3, §10.1, §10.2, §10.4, §12, §13, §14, §16, ADR-14) |
 | v1.4 | 2026-11-30 | События попытки могут прийти не по порядку: `JobFinished(n)` применяется в `queued` так же, как в `running`; `JobStarted(n)` — только в `queued`; DoD M1 проверяет итоговый `succeeded`, а не цепочку переходов (§3.1, §3.3, §5.2, §12, §16, ADR-13) |
 | v1.3 | 2026-11-19 | Флаги `RetryOn`: `None`, `Lost`, `Failed`, `TimedOut` — каждая причина неудачи ретраится только по своему флагу; в API — `lost` / `failed` / `timed_out`, умолчание `["lost"]` (§1.1 F4, §3.1, §3.3, §5.1, §5.2, §7, ADR-12) |
 | v1.2 | 2026-11-19 | Брокер — RabbitMQ + MassTransit v8 вместо NATS JetStream; состояние job-а — saga MassTransit на EF Core с inbox/outbox; попытка = сообщение, повторная доставка не выполняется; отложенный старт и backoff через `due_at`; логи job-ов — RabbitMQ Stream; доступ к данным — EF Core вместо Dapper + DbUp; DAG через `RunStateMachine` (§1–§7, §9–§15, ADR-1, ADR-3, ADR-4, ADR-5, ADR-6, ADR-10, ADR-11) |
