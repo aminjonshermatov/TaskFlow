@@ -13,8 +13,8 @@ internal static partial class MigratorLog
   [LoggerMessage(3, LogLevel.Information, "Migration finished successfully.")]
   public static partial void MigratedSuccessfully(this ILogger logger);
 
-  [LoggerMessage(4, LogLevel.Critical, "Could not create stream.")]
-  public static partial void CannotCreateStream(this ILogger logger, Exception ex);
+  [LoggerMessage(4, LogLevel.Critical, "Could not declare RabbitMQ topology.")]
+  public static partial void CannotDeclareTopology(this ILogger logger, Exception ex);
 
   [LoggerMessage(5, LogLevel.Critical, "Migrator did not finish within the total timeout of {TimeoutSeconds}s.")]
   public static partial void TotalTimeoutExceeded(this ILogger logger, Exception ex, int timeoutSeconds);

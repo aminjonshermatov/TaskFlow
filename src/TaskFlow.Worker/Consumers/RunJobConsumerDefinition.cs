@@ -6,8 +6,6 @@ namespace TaskFlow.Worker.Consumers;
 
 internal sealed class RunJobConsumerDefinition : ConsumerDefinition<RunJobConsumer>
 {
-  public static readonly TimeSpan ConsumerTimeout = TimeSpan.FromHours(25);
-
   public RunJobConsumerDefinition()
   {
     EndpointName = KebabCaseEndpointNameFormatter.Instance.Message<RunJob>();
@@ -24,7 +22,7 @@ internal sealed class RunJobConsumerDefinition : ConsumerDefinition<RunJobConsum
     if (endpointConfigurator is IRabbitMqReceiveEndpointConfigurator rabbit)
     {
       rabbit.SetQuorumQueue();
-      rabbit.SetQueueArgument("x-consumer-timeout", (long)ConsumerTimeout.TotalMilliseconds);
+      rabbit.SetQueueArgument("x-consumer-timeout", (long)RunJobQueue.ConsumerTimeout.TotalMilliseconds);
     }
   }
 }
