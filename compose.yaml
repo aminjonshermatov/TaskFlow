@@ -101,6 +101,17 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
     ports:
       - "8090-8099:8080"
+    # Delegated cgroup v2 for per-attempt cgroups (spec §6.3, §16 question 9).
+    # - cgroup: private — own cgroup namespace, so /sys/fs/cgroup is this container's subtree only.
+    #   It is Docker's default on cgroup v2, but must be explicit: with the host namespace the
+    #   option below would expose the host's cgroup tree.
+    # - writable-cgroups=true — mount cgroupfs read-write (default: read-only). Docker hands the
+    #   namespace root to the container user, so the non-root worker owns its subtree.
+    # No privileged, no extra capabilities, default seccomp/AppArmor. Needs Docker with the
+    # writable-cgroups option (verified on 29.8.0), cgroup v2 and Linux 5.14+ (cgroup.kill).
+    cgroup: private
+    security_opt:
+      - writable-cgroups=true
     restart: unless-stopped
     depends_on:
       rabbitmq:

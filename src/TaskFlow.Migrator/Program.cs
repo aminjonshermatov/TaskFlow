@@ -47,7 +47,7 @@ try
   var db = scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>();
 
   await DatabaseAndMessagingInitializer.MakeDatabaseMigrationsAsync(db, backoffOptions, timeProvider, log, cts.Token);
-  await DatabaseAndMessagingInitializer.ConfigureRabbitMqStreamAsync(rabbitMqOptions, backoffOptions, timeProvider, log,
+  await DatabaseAndMessagingInitializer.ConfigureRabbitMqAsync(rabbitMqOptions, backoffOptions, timeProvider, log,
     cts.Token);
   return 0;
 }
@@ -56,9 +56,9 @@ catch (OperationCanceledException operationCanceledException) when (cts.IsCancel
   log.TotalTimeoutExceeded(operationCanceledException, backoffOptions.TotalTimeoutSeconds);
   return 1;
 }
-catch (CannotCreateStreamException streamException)
+catch (CannotDeclareTopologyException topologyException)
 {
-  log.CannotCreateStream(streamException);
+  log.CannotDeclareTopology(topologyException);
   return 1;
 }
 catch (TimeoutException timeoutException)

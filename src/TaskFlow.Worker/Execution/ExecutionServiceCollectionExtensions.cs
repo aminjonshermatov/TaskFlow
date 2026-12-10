@@ -18,6 +18,7 @@ internal static class ExecutionServiceCollectionExtensions
       services.AddSingleton<IValidateOptions<ProcessRunnerOptions>, ValidateProcessRunnerOptions>();
 
       services.AddSingleton<CgroupSubtree>();
+      services.AddHostedService<CgroupStartupCheck>();
       services.AddSingleton<IProcessRunner, ProcessRunner>();
       services.AddSingleton<IOutputSink, LoggerOutputSink>();
       services.TryAddSingleton(TimeProvider.System);

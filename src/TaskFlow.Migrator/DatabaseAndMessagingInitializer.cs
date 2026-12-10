@@ -1,9 +1,12 @@
+using MassTransit;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Logs;
 using TaskFlow.Persistence;
 using TaskFlow.ServiceDefaults.Options;
@@ -39,7 +42,7 @@ internal static class DatabaseAndMessagingInitializer
     logger.MigratedSuccessfully();
   }
 
-  public static async Task ConfigureRabbitMqStreamAsync(
+  public static async Task ConfigureRabbitMqAsync(
     RabbitMqOptions rabbitMqOptions,
     BackoffOptions backoffOptions,
     TimeProvider timeProvider,
@@ -65,6 +68,12 @@ internal static class DatabaseAndMessagingInitializer
       ct
     );
 
+    await DeclareLogStreamAsync(connection, ct);
+    await DeclareRunJobQueueAsync(connection, ct);
+  }
+
+  private static async Task DeclareLogStreamAsync(IConnection connection, CancellationToken ct)
+  {
     try
     {
       await using var channel = await connection.CreateChannelAsync(null, ct);
@@ -88,8 +97,51 @@ internal static class DatabaseAndMessagingInitializer
     catch (OperationInterruptedException operationInterruptedException)
       when (operationInterruptedException.ShutdownReason is { ReplyCode: 406 } reason)
     {
-      throw new CannotCreateStreamException(
+      throw new CannotDeclareTopologyException(
         $"Stream '{JobLogStream.StreamName}' already exists with different arguments. Change retention via a RabbitMQ policy or delete the stream. Broker: {reason.ReplyText}.",
+        operationInterruptedException);
+    }
+  }
+
+  private static async Task DeclareRunJobQueueAsync(IConnection connection, CancellationToken ct)
+  {
+    var name = KebabCaseEndpointNameFormatter.Instance.Message<RunJob>();
+    try
+    {
+      await using var channel = await connection.CreateChannelAsync(null, ct);
+
+      var arguments = new Dictionary<string, object?>
+      {
+        { "x-queue-type", "quorum" },
+        { "x-consumer-timeout", (long)RunJobQueue.ConsumerTimeout.TotalMilliseconds }
+      };
+
+      await channel.ExchangeDeclareAsync(
+        exchange: name,
+        type: ExchangeType.Fanout,
+        durable: true,
+        autoDelete: false,
+        arguments: null,
+        cancellationToken: ct);
+      await channel.QueueDeclareAsync(
+        queue: name,
+        durable: true,
+        exclusive: false,
+        autoDelete: false,
+        arguments: arguments,
+        cancellationToken: ct);
+      await channel.QueueBindAsync(
+        queue: name,
+        exchange: name,
+        routingKey: string.Empty,
+        arguments: null,
+        cancellationToken: ct);
+    }
+    catch (OperationInterruptedException operationInterruptedException)
+      when (operationInterruptedException.ShutdownReason is { ReplyCode: 406 } reason)
+    {
+      throw new CannotDeclareTopologyException(
+        $"Queue '{name}' already exists with different arguments. Delete it (it must be empty) and rerun the migrator. Broker: {reason.ReplyText}.",
         operationInterruptedException);
     }
   }

@@ -8,7 +8,7 @@ namespace TaskFlow.Coordinator.Sagas;
 
 public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 {
-  private static readonly Uri RunJobUri = new($"queue:{KebabCaseEndpointNameFormatter.Instance.Message<RunJob>()}");
+  private static readonly Uri RunJobUri = new($"queue:{KebabCaseEndpointNameFormatter.Instance.Message<RunJob>()}?bind=false");
 
   private readonly State _scheduled; public State Scheduled => _scheduled;
   private readonly State _queued; public State Queued => _queued;

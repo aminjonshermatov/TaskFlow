@@ -1,8 +1,11 @@
 using System.Text.Json.Nodes;
 
+using MassTransit;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Logs;
 using TaskFlow.IntegrationTests.Fixtures;
 using TaskFlow.Migrator;
@@ -58,7 +61,7 @@ public sealed class MigratorTests(InfraFixture infraFixture)
       TimeProvider.System,
       NullLogger.Instance,
       ct);
-    await DatabaseAndMessagingInitializer.ConfigureRabbitMqStreamAsync(
+    await DatabaseAndMessagingInitializer.ConfigureRabbitMqAsync(
       infraFixture.CreateRabbitMqOptions(),
       backoffOptions,
       TimeProvider.System,
@@ -75,10 +78,29 @@ public sealed class MigratorTests(InfraFixture infraFixture)
     Assert.Superset(expected, await tablesQuery.ToHashSetAsync(ct));
 
     var execResult =
-      await infraFixture.RabbitMq.ExecAsync(["rabbitmqctl", "list_queues", "name", "type", "--formatter", "json"], ct);
+      await infraFixture.RabbitMq.ExecAsync(["rabbitmqctl", "list_queues", "name", "type", "arguments", "--formatter", "json"], ct);
     Assert.True(execResult.ExitCode == 0, execResult.Stderr);
     var queues = JsonNode.Parse(execResult.Stdout)?.AsArray() ?? [];
-    Assert.Contains(queues,
-      queue => queue?["name"]?.GetValue<string>() == JobLogStream.StreamName && queue?["type"]?.GetValue<string>() == "stream");
+    Assert.Contains(queues, queue =>
+      queue?["name"]?.GetValue<string>() == JobLogStream.StreamName && queue?["type"]?.GetValue<string>() == "stream");
+
+    var runJob = KebabCaseEndpointNameFormatter.Instance.Message<RunJob>();
+    var runJobQueue = queues.Single(q => q?["name"]?.GetValue<string>() == runJob);
+    Assert.NotNull(runJobQueue);
+    Assert.Equal("quorum", runJobQueue["type"]?.GetValue<string>());
+    long timeout = (runJobQueue?["arguments"]?.AsArray() ?? [])
+      .Select(a => a!.AsArray())
+      .Single(a => a[0]!.GetValue<string>() == "x-consumer-timeout")
+      [2]!.GetValue<long>();
+    Assert.Equal(RunJobQueue.ConsumerTimeout.TotalMilliseconds, timeout);
+
+    var bindingsResult = await infraFixture.RabbitMq.ExecAsync(
+      ["rabbitmqctl", "list_bindings", "source_name", "destination_name", "destination_kind", "--formatter", "json"], ct);
+    Assert.True(bindingsResult.ExitCode == 0, bindingsResult.Stderr);
+    var bindings = JsonNode.Parse(bindingsResult.Stdout)?.AsArray() ?? [];
+    Assert.Contains(bindings,
+      binding => binding?["source_name"]?.GetValue<string>() == runJob
+                 && binding?["destination_name"]?.GetValue<string>() == runJob
+                 && binding?["destination_kind"]?.GetValue<string>() == "queue");
   }
 }
