@@ -374,7 +374,10 @@ namespace TaskFlow.Persistence.Migrations
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_jobs_current_state_correlation_id");
 
-                    b.ToTable("jobs", (string)null);
+                    b.ToTable("jobs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_jobs_start_at_not_before_created_at", "start_at >= created_at");
+                        });
                 });
 
             modelBuilder.Entity("TaskFlow.Persistence.Entities.Worker", b =>
