@@ -12,7 +12,7 @@ public sealed record RetryHttpRequest(
 
 public sealed record SubmitJobHttpRequest(
   string Command,
-  DateTimeOffset StartAt,
+  DateTimeOffset? StartAt,
   int TimeoutSeconds,
   RetryHttpRequest? Retry)
 {

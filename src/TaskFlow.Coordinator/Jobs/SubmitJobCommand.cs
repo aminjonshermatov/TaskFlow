@@ -4,7 +4,7 @@ namespace TaskFlow.Coordinator.Jobs;
 
 public sealed record SubmitJobCommand(
   string Command,
-  DateTimeOffset StartAt,
+  DateTimeOffset? StartAt,
   int TimeoutSeconds,
   int MaxAttempts,
   RetryOn RetryOn,
