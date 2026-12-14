@@ -1,0 +1,46 @@
+using System.Globalization;
+
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+
+using Npgsql;
+
+namespace TaskFlow.Coordinator.Bootstrap;
+
+public sealed partial class DatabaseUnavailableExceptionHandler(
+  IProblemDetailsService problemDetailsService,
+  ILogger<DatabaseUnavailableExceptionHandler> logger) : IExceptionHandler
+{
+  public const int RetryAfterSeconds = 1;
+
+  public async ValueTask<bool> TryHandleAsync(
+    HttpContext httpContext,
+    Exception exception,
+    CancellationToken cancellationToken)
+  {
+    if (exception is not NpgsqlException { IsTransient: true })
+    {
+      return false;
+    }
+
+    LogDatabaseUnavailable(logger, exception, httpContext.Request.Method, httpContext.Request.Path.Value);
+
+    httpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+    httpContext.Response.Headers.RetryAfter = RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+
+    return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+    {
+      HttpContext = httpContext,
+      Exception = exception,
+      ProblemDetails = new ProblemDetails
+      {
+        Status = StatusCodes.Status503ServiceUnavailable,
+        Title = "Database is unavailable.",
+        Detail = "Retrying with the same Idempotency-Key is safe.",
+      },
+    });
+  }
+
+  [LoggerMessage(Level = LogLevel.Warning, Message = "Database unavailable while handling {Method} {Path}")]
+  private static partial void LogDatabaseUnavailable(ILogger logger, Exception exception, string method, string? path);
+}

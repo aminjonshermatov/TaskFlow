@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,6 +8,8 @@ namespace TaskFlow.Coordinator.Jobs.Http;
 
 public static class JobEndpointRouteBuilderExtensions
 {
+  private const string GetJobRouteName = "GetJob";
+
   public static IEndpointRouteBuilder MapJobEndpoints(
       this IEndpointRouteBuilder endpoints)
   {
@@ -18,47 +21,60 @@ public static class JobEndpointRouteBuilderExtensions
         .WithName("SubmitJob");
 
     group.MapGet("/{jobId:guid}", GetByIdAsync)
-        .WithName("GetJob");
+        .WithName(GetJobRouteName);
 
     return endpoints;
   }
 
-  private static async Task<IResult> SubmitAsync(
-    [FromHeader(Name = "Idempotency-Key")] string? idempotencyId,
+  private static async Task<Results<CreatedAtRoute<JobHttpResponse>, Ok<JobHttpResponse>, ValidationProblem, ProblemHttpResult>> SubmitAsync(
+    [FromHeader(Name = IdempotencyHeaders.Key)] string? rawIdempotencyKey,
     SubmitJobHttpRequest request,
     JobService jobService,
+    HttpContext httpContext,
     CancellationToken cancellationToken)
   {
-    // TODO(step 6): TypedResults, Idempotent-Replayed header, ProblemDetails for 400/422, 503.
     IdempotencyKey? idempotencyKey = null;
-    if (idempotencyId is not null)
+    if (rawIdempotencyKey is not null)
     {
-      if (!IdempotencyKey.TryParse(idempotencyId, out var parsedKey, out var idempotencyError))
+      if (!IdempotencyKey.TryParse(rawIdempotencyKey, out var parsedKey, out var keyError))
       {
-        return Results.BadRequest(idempotencyError);
+        return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+        {
+          [IdempotencyHeaders.Key] = [keyError],
+        });
       }
       idempotencyKey = parsedKey;
     }
 
     if (!SubmitJobHttpRequest.TryParse(request, out var command, out var errors))
     {
-      return Results.ValidationProblem(errors);
+      return TypedResults.ValidationProblem(errors);
     }
 
     var requestHash = RequestFingerprint.Compute(request);
     var result = await jobService.SubmitAsync(idempotencyKey, requestHash, command, cancellationToken);
 
-    return result switch
+    switch (result)
     {
-      SubmitJobResult.Created created => Results.Created(
-          $"/api/jobs/{created.Job.CorrelationId}",
-          JobHttpResponse.FromDomain(created.Job)),
-      SubmitJobResult.Replayed replayed => Results.Ok(JobHttpResponse.FromDomain(replayed.Job)),
-      SubmitJobResult.FingerprintMismatch => Results.Problem(
+      case SubmitJobResult.Created created:
+        return TypedResults.CreatedAtRoute(
+          JobHttpResponse.FromDomain(created.Job),
+          GetJobRouteName,
+          new { jobId = created.Job.CorrelationId });
+
+      case SubmitJobResult.Replayed replayed:
+        httpContext.Response.Headers[IdempotencyHeaders.Replayed] = "true";
+        return TypedResults.Ok(JobHttpResponse.FromDomain(replayed.Job));
+
+      case SubmitJobResult.FingerprintMismatch:
+        return TypedResults.Problem(
           statusCode: StatusCodes.Status422UnprocessableEntity,
-          title: "Idempotency-Key was already used for a different request."),
-      _ => throw new InvalidOperationException($"Unexpected result: {result}"),
-    };
+          title: "Idempotency-Key was already used for a different request.",
+          detail: "Retry with the original request body, or use a new Idempotency-Key.");
+
+      default:
+        throw new InvalidOperationException($"Unexpected submit result: {result}");
+    }
   }
 
   private static async Task<IResult> GetByIdAsync(

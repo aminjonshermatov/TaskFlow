@@ -16,7 +16,13 @@ builder.Services.AddScoped<JobService>();
 
 builder.Services.AddJobDispatcher();
 
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<DatabaseUnavailableExceptionHandler>();
+
 var app = builder.Build();
+
+app.UseExceptionHandler();
+app.UseStatusCodePages();
 
 app.MapGet("/ping", () => "pong");
 
