@@ -12,7 +12,10 @@ public sealed class JobService(TaskFlowDbContext dbContext, TimeProvider timePro
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(command.TimeoutSeconds);
 
     var now = timeProvider.GetUtcNow();
-    var startAt = (command.StartAt ?? now).ToUniversalTime();
+    var startAt = command.StartAt >= now
+      ? command.StartAt.Value
+      : now.ToUniversalTime();
+
     var jobState = new JobState
     {
       CorrelationId = Guid.CreateVersion7(now),
