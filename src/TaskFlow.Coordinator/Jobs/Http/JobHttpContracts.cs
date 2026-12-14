@@ -49,7 +49,7 @@ public sealed record SubmitJobHttpRequest(
         retryOn = RetryOn.None;
         foreach (var retryString in request.Retry.RetryOn)
         {
-          var retry = ParseRetryOn(retryString);
+          var retry = RetryOnNames.Parse(retryString);
           if (retry is not null)
           {
             if ((retryOn & retry).Value == retry)
@@ -84,21 +84,18 @@ public sealed record SubmitJobHttpRequest(
       BackoffSeconds: request.Retry?.BackoffSeconds ?? 0);
     return true;
   }
-
-
-  private static RetryOn? ParseRetryOn(string s) => s switch
-  {
-    "lost" => RetryOn.Lost,
-    "failed" => RetryOn.Failed,
-    "timed_out" => RetryOn.TimedOut,
-    _ => null
-  };
 }
+
+public sealed record RetryHttpResponse(
+  int MaxAttempts,
+  string[] RetryOn,
+  int BackoffSeconds);
 
 public sealed record JobHttpResponse(
     Guid Id,
     string Command,
     int TimeoutSeconds,
+    RetryHttpResponse Retry,
     string Status,
     string? WorkerId,
     int? ExitCode,
@@ -111,6 +108,10 @@ public sealed record JobHttpResponse(
           job.CorrelationId,
           job.Command,
           job.TimeoutSeconds,
+          new RetryHttpResponse(
+              MaxAttempts: job.MaxAttempts,
+              RetryOn: RetryOnNames.ToNames(job.RetryOn),
+              BackoffSeconds: job.BackoffSeconds),
           job.CurrentState,
           job.WorkerId,
           job.ExitCode,
