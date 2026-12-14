@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 using TaskFlow.Persistence;
@@ -23,18 +24,41 @@ public static class JobEndpointRouteBuilderExtensions
   }
 
   private static async Task<IResult> SubmitAsync(
-      SubmitJobHttpRequest request,
-      JobService jobService,
-      CancellationToken cancellationToken)
+    [FromHeader(Name = "Idempotency-Key")] string? idempotencyId,
+    SubmitJobHttpRequest request,
+    JobService jobService,
+    CancellationToken cancellationToken)
   {
-    if (SubmitJobHttpRequest.TryParse(request, out var command, out var error))
+    // TODO(step 6): TypedResults, Idempotent-Replayed header, ProblemDetails for 400/422, 503.
+    IdempotencyKey? idempotencyKey = null;
+    if (idempotencyId is not null)
     {
-      var job = await jobService.SubmitAsync(command, cancellationToken);
-      return Results.Created(
-        $"/api/jobs/{job.CorrelationId}",
-        JobHttpResponse.FromDomain(job));
+      if (!IdempotencyKey.TryParse(idempotencyId, out var parsedKey, out var idempotencyError))
+      {
+        return Results.BadRequest(idempotencyError);
+      }
+      idempotencyKey = parsedKey;
     }
-    return Results.ValidationProblem(error);
+
+    if (!SubmitJobHttpRequest.TryParse(request, out var command, out var errors))
+    {
+      return Results.ValidationProblem(errors);
+    }
+
+    var requestHash = RequestFingerprint.Compute(request);
+    var result = await jobService.SubmitAsync(idempotencyKey, requestHash, command, cancellationToken);
+
+    return result switch
+    {
+      SubmitJobResult.Created created => Results.Created(
+          $"/api/jobs/{created.Job.CorrelationId}",
+          JobHttpResponse.FromDomain(created.Job)),
+      SubmitJobResult.Replayed replayed => Results.Ok(JobHttpResponse.FromDomain(replayed.Job)),
+      SubmitJobResult.FingerprintMismatch => Results.Problem(
+          statusCode: StatusCodes.Status422UnprocessableEntity,
+          title: "Idempotency-Key was already used for a different request."),
+      _ => throw new InvalidOperationException($"Unexpected result: {result}"),
+    };
   }
 
   private static async Task<IResult> GetByIdAsync(
