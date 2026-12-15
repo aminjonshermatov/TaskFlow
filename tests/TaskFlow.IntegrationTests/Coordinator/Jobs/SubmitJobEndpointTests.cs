@@ -300,4 +300,15 @@ public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : ICl
     Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
   }
+
+  [Fact]
+  public async Task NumberSentAsString_Is400()
+  {
+    var key = Guid.CreateVersion7().ToString();
+
+    using var response = await PostAsync("""{"command":"echo hi","timeoutSeconds":"10"}""", key);
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    Assert.Equal(0, await CountJobsAsync(key));
+  }
 }

@@ -17,7 +17,8 @@ public static class JobEndpointRouteBuilderExtensions
   {
     var group = endpoints
         .MapGroup("/api/jobs")
-        .WithTags("Jobs");
+        .WithTags("Jobs")
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
     group.MapPost("", SubmitAsync)
         .WithName("SubmitJob");

@@ -34,6 +34,29 @@ public sealed class GetJobsEndpointTests(CoordinatorFixture coordinator) : IClas
     Assert.Null(page.NextAfter);
   }
 
+  [Fact]
+  public async Task JobCountDivisibleByLimit_LastFullPageHasNoNextCursor()
+  {
+    await JobSeed.InsertAsync(coordinator.Factory.Services, Enumerable.Repeat(JobStatus.Lost, 100), Ct);
+
+    var first = await GetPageAsync($"/api/jobs?status={JobStatus.Lost}&limit=50");
+    Assert.Equal(50, first.Items.Count);
+    Assert.NotNull(first.NextAfter);
+
+    var second = await GetPageAsync($"/api/jobs?status={JobStatus.Lost}&limit=50&after={first.NextAfter}");
+    Assert.Equal(50, second.Items.Count);
+    Assert.Null(second.NextAfter);
+  }
+
+  private async Task<JobPageHttpResponse> GetPageAsync(string url)
+  {
+    using var response = await Client.GetAsync(url, Ct);
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    var page = await response.Content.ReadFromJsonAsync<JobPageHttpResponse>(Ct);
+    Assert.NotNull(page);
+    return page;
+  }
+
   [Theory]
   [InlineData("status=bogus", "status")]
   [InlineData("limit=0", "limit")]

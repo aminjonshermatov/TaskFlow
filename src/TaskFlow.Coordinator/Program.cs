@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 using Scalar.AspNetCore;
 
 using TaskFlow.Coordinator.Bootstrap;
@@ -25,7 +27,9 @@ builder.Services.Configure<ExceptionHandlerOptions>(options =>
     ? badRequest.StatusCode
     : StatusCodes.Status500InternalServerError);
 
-builder.Services.AddOpenApi();
+builder.Services.ConfigureHttpJsonOptions(options =>
+  options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict);
+builder.Services.AddTaskFlowOpenApi();
 
 var app = builder.Build();
 
