@@ -11,7 +11,10 @@ internal sealed class JobStateConfiguration : IEntityTypeConfiguration<JobState>
 {
   public void Configure(EntityTypeBuilder<JobState> builder)
   {
-    builder.ToTable("jobs");
+    // start_at is clamped to the creation time on submit (spec §7): a job never starts "in the past".
+    builder.ToTable("jobs", table => table.HasCheckConstraint(
+        "ck_jobs_start_at_not_before_created_at",
+        "start_at >= created_at"));
 
     builder.HasKey(jobState => jobState.CorrelationId);
     builder.HasIndex(jobState => jobState.DueAt).HasFilter("due_at is not null");

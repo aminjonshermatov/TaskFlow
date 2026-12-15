@@ -1,3 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
+
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Persistence.Entities;
 
 namespace TaskFlow.Coordinator.Jobs.Http;
@@ -9,14 +12,87 @@ public sealed record RetryHttpRequest(
 
 public sealed record SubmitJobHttpRequest(
   string Command,
-  DateTimeOffset StartAt,
+  DateTimeOffset? StartAt,
   int TimeoutSeconds,
-  RetryHttpRequest? Retry);
+  RetryHttpRequest? Retry)
+{
+  public static bool TryToCommand(
+    SubmitJobHttpRequest request,
+    [NotNullWhen(true)] out SubmitJobCommand? command,
+    [NotNullWhen(false)] out Dictionary<string, string[]>? errors)
+  {
+    errors = [];
+    if (string.IsNullOrWhiteSpace(request.Command))
+    {
+      errors["Command"] = ["Command must not be empty."];
+    }
+
+    if (request.TimeoutSeconds <= 0)
+    {
+      errors["TimeoutSeconds"] = ["Timeout must be positive."];
+    }
+
+    RetryOn? retryOn = null;
+    if (request.Retry is not null)
+    {
+      if (request.Retry.MaxAttempts <= 0)
+      {
+        errors["Retry.MaxAttempts"] = ["Max attempts must be positive."];
+      }
+      if (request.Retry.BackoffSeconds < 0)
+      {
+        errors["Retry.BackoffSeconds"] = ["Backoff must be non-negative."];
+      }
+
+      if (request.Retry.RetryOn is not null)
+      {
+        var flags = RetryOn.None;
+        foreach (var retryString in request.Retry.RetryOn)
+        {
+          if (RetryOnNames.Parse(retryString) is not { } flag)
+          {
+            errors["Retry.RetryOn"] = [$"Invalid: {retryString}"];
+            break;
+          }
+          if (flags.HasFlag(flag))
+          {
+            errors["Retry.RetryOn"] = [$"Duplicate: {retryString}"];
+            break;
+          }
+          flags |= flag;
+        }
+        retryOn = flags;
+      }
+    }
+
+    if (errors.Count > 0)
+    {
+      command = null;
+      return false;
+    }
+
+    errors = null;
+    command = new SubmitJobCommand(
+      Command: request.Command,
+      StartAt: request.StartAt,
+      TimeoutSeconds: request.TimeoutSeconds,
+      MaxAttempts: request.Retry?.MaxAttempts ?? 1,
+      RetryOn: retryOn ?? RetryOn.Lost,
+      BackoffSeconds: request.Retry?.BackoffSeconds ?? 0);
+    return true;
+  }
+}
+
+public sealed record RetryHttpResponse(
+  int MaxAttempts,
+  string[] RetryOn,
+  int BackoffSeconds);
 
 public sealed record JobHttpResponse(
     Guid Id,
     string Command,
     int TimeoutSeconds,
+    RetryHttpResponse Retry,
     string Status,
     string? WorkerId,
     int? ExitCode,
@@ -29,6 +105,10 @@ public sealed record JobHttpResponse(
           job.CorrelationId,
           job.Command,
           job.TimeoutSeconds,
+          new RetryHttpResponse(
+              MaxAttempts: job.MaxAttempts,
+              RetryOn: RetryOnNames.ToNames(job.RetryOn),
+              BackoffSeconds: job.BackoffSeconds),
           job.CurrentState,
           job.WorkerId,
           job.ExitCode,

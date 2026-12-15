@@ -1,12 +1,15 @@
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
-using TaskFlow.Contracts.Jobs;
 using TaskFlow.Persistence;
 
 namespace TaskFlow.Coordinator.Jobs.Http;
 
 public static class JobEndpointRouteBuilderExtensions
 {
+  private const string GetJobRouteName = "GetJob";
+
   public static IEndpointRouteBuilder MapJobEndpoints(
       this IEndpointRouteBuilder endpoints)
   {
@@ -18,90 +21,68 @@ public static class JobEndpointRouteBuilderExtensions
         .WithName("SubmitJob");
 
     group.MapGet("/{jobId:guid}", GetByIdAsync)
-        .WithName("GetJob");
+        .WithName(GetJobRouteName);
 
     return endpoints;
   }
 
-  private static async Task<IResult> SubmitAsync(
-      SubmitJobHttpRequest request,
-      JobService jobService,
-      CancellationToken cancellationToken)
+  private static async Task<Results<CreatedAtRoute<JobHttpResponse>, Ok<JobHttpResponse>, ValidationProblem, ProblemHttpResult>> SubmitAsync(
+    [FromHeader(Name = IdempotencyHeaders.Key)] string? rawIdempotencyKey,
+    SubmitJobHttpRequest request,
+    JobService jobService,
+    HttpContext httpContext,
+    CancellationToken cancellationToken)
   {
-    var errors = new Dictionary<string, string[]>();
-
-    if (string.IsNullOrWhiteSpace(request.Command))
+    IdempotencyKey? idempotencyKey = null;
+    if (rawIdempotencyKey is not null)
     {
-      errors["Command"] = ["Command must not be empty."];
-    }
-
-    if (request.TimeoutSeconds <= 0)
-    {
-      errors["TimeoutSeconds"] = ["Max duration must be positive."];
-    }
-
-    RetryOn? retryOn = null;
-    if (request.Retry is not null)
-    {
-      if (request.Retry.MaxAttempts <= 0)
+      if (httpContext.Request.Headers[IdempotencyHeaders.Key].Count > 1)
       {
-        errors["Retry.MaxAttempts"] = ["Max attempts must be positive."];
+        return IdempotencyKeyProblem("Idempotency-Key must be sent exactly once.");
       }
-      if (request.Retry.BackoffSeconds < 0)
+      if (!IdempotencyKey.TryParse(rawIdempotencyKey, out var parsedKey, out var keyError))
       {
-        errors["Retry.BackoffSeconds"] = ["Backoff must be non-negative."];
+        return IdempotencyKeyProblem(keyError);
       }
-
-      if (request.Retry.RetryOn is not null)
-      {
-        retryOn = RetryOn.None;
-        foreach (var retryString in request.Retry.RetryOn)
-        {
-          var retry = ParseRetryOn(retryString);
-          if (retry is not null)
-          {
-            if ((retryOn & retry).Value == retry)
-            {
-              errors["Retry.RetryOn"] = [$"Duplicate: {retryString}"];
-              break;
-            }
-            retryOn |= retry.Value;
-          }
-          else
-          {
-            errors["Retry.RetryOn"] = [$"Invalid: {retryString}"];
-            break;
-          }
-        }
-      }
+      idempotencyKey = parsedKey;
     }
 
-    if (errors.Count > 0)
+    if (!SubmitJobHttpRequest.TryToCommand(request, out var command, out var errors))
     {
-      return Results.ValidationProblem(errors);
+      return TypedResults.ValidationProblem(errors);
     }
 
-    var command = new SubmitJobCommand(
-      request.Command,
-      request.StartAt,
-      request.TimeoutSeconds,
-      request.Retry?.MaxAttempts ?? 1,
-      retryOn ?? RetryOn.Lost,
-      request.Retry?.BackoffSeconds ?? 0);
-    var job = await jobService.SubmitAsync(command, cancellationToken);
+    var requestHash = RequestFingerprint.Compute(request);
+    var result = await jobService.SubmitAsync(idempotencyKey, requestHash, command, cancellationToken);
 
-    return Results.Created(
-        $"/api/jobs/{job.CorrelationId}",
-        JobHttpResponse.FromDomain(job));
+    switch (result)
+    {
+      case SubmitJobResult.Created created:
+        return TypedResults.CreatedAtRoute(
+          JobHttpResponse.FromDomain(created.Job),
+          GetJobRouteName,
+          new { jobId = created.Job.CorrelationId });
+
+      case SubmitJobResult.Replayed replayed:
+        httpContext.Response.Headers[IdempotencyHeaders.Replayed] = "true";
+        return TypedResults.Ok(JobHttpResponse.FromDomain(replayed.Job));
+
+      case SubmitJobResult.FingerprintMismatch:
+        return TypedResults.Problem(
+          statusCode: StatusCodes.Status422UnprocessableEntity,
+          title: "Idempotency-Key was already used for a different request.",
+          detail: "Retry with the original request body, or use a new Idempotency-Key.");
+
+      default:
+        throw new InvalidOperationException($"Unexpected submit result: {result}");
+    }
   }
 
-  private static RetryOn? ParseRetryOn(string s) => s switch
-  {
-    "lost" => RetryOn.Lost,
-    "failed" => RetryOn.Failed,
-    "timed_out" => RetryOn.TimedOut,
-    _ => null
-  };
+  private static ValidationProblem IdempotencyKeyProblem(string error) =>
+    TypedResults.ValidationProblem(new Dictionary<string, string[]>
+    {
+      [IdempotencyHeaders.Key] = [error],
+    });
 
   private static async Task<IResult> GetByIdAsync(
       Guid jobId,
