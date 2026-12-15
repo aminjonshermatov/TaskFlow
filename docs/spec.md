@@ -1,6 +1,6 @@
-# TaskFlow — спецификация (v1.6)
+# TaskFlow — спецификация (v1.7)
 
-> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
+> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
 > Цель проекта — изучить C#/.NET (переход с C++) на реалистичной распределённой системе, местами «как в проде». С v1.2 стек брокера и доступа к данным совпадает с рабочим: RabbitMQ + MassTransit + EF Core.
 
 ---
@@ -170,6 +170,7 @@ sequenceDiagram
 | Сценарий | Что происходит |
 |---|---|
 | Клиент не дождался ответа на `POST` и повторил его | Тот же `Idempotency-Key` → `ON CONFLICT` → возвращается существующий job (`200`), второй не создаётся |
+| Соединение с Postgres оборвалось после COMMIT вставки, клиент получил `503` | Job уже создан. Повтор с тем же ключом → `200` с этим job-ом; без ключа повтор создаст второй job — ради этого ключ и нужен (§1.3, §5.3) |
 | Координатор упал во время транзакции Dispatcher-а или saga | Транзакция откатилась: ни состояние, ни сообщения из outbox не записаны. Событие не ack-нуто → повторная доставка, другой координатор обработает |
 | Координатор упал после COMMIT, но до доставки outbox | Сообщения лежат в outbox-таблице, их доставит outbox-сервис любого координатора |
 | Событие доставлено повторно | Inbox MassTransit отсекает по `MessageId`; плюс saga игнорирует события с устаревшим `attempt` |
@@ -285,7 +286,7 @@ public enum RetryOn
 
 | Таблица | Что | Ключи и индексы |
 |---|---|---|
-| `jobs` | строка saga = job | PK `correlation_id`; частичный индекс `due_at where due_at is not null`; уникальный частичный `idempotency_key where idempotency_key is not null`; `(current_state, correlation_id desc)` для списков |
+| `jobs` | строка saga = job | PK `correlation_id`; частичный индекс `due_at where due_at is not null`; уникальный частичный `idempotency_key where idempotency_key is not null`; `(current_state, correlation_id desc)` для списков; CHECK `ck_jobs_start_at_not_before_created_at`: `start_at >= created_at` (§5.3, ADR-16) |
 | `job_attempts` | история попыток: `job_id`, `attempt`, `worker_id`, `started_at`, `finished_at`, `result`, `exit_code` | PK `(job_id, attempt)` |
 | `workers` | heartbeat-ы: `id`, `host`, `running_job_id`, `last_seen_at` | PK `id`; «живой» = `last_seen_at > now() - 15 s` |
 | `inbox_state`, `outbox_message`, `outbox_state` | таблицы MassTransit (`AddInboxStateEntity`, `AddOutboxMessageEntity`, `AddOutboxStateEntity`) | создаются той же миграцией |
@@ -322,18 +323,20 @@ Saga-репозиторий MassTransit: EF Core, **пессимистичная
 
 Ключ генерирует клиент (UI — `crypto.randomUUID()` один раз на отправку формы; `curl`/скрипты — свой UUID). Генерировать его на прокси бессмысленно: повтор — это новый HTTP-запрос. Ключ необязателен.
 
-API вставляет строку saga напрямую (`state = scheduled`, `DueAt = StartAt`): для создания job-а событие не нужно, его разбудит Dispatcher. Два шага — обычный путь (новый ключ) — один запрос, повтор — два:
+API вставляет строку saga напрямую (`state = scheduled`, `DueAt = StartAt`): для создания job-а событие не нужно, его разбудит Dispatcher. `StartAt = max(startAt ?? now, now)`: не переданный или прошедший `startAt` означает «сейчас» (ADR-16). Два шага — обычный путь (новый ключ) — один запрос, повтор — два:
 
 ```sql
 -- шаг 1 (EF Core: Database.SqlQuery<Guid>($"…"))
 insert into jobs (correlation_id, current_state, idempotency_key, request_hash, command, start_at, due_at, …)
 values (@Id, 'scheduled', @Key, @Hash, @Command, @StartAt, @StartAt, …)
 on conflict (idempotency_key) where idempotency_key is not null do nothing
-returning correlation_id;
+returning correlation_id as "Value";
 
 -- шаг 2, только если шаг 1 вернул 0 строк (EF Core: LINQ, AsNoTracking)
-select correlation_id, request_hash from jobs where idempotency_key = @Key;
+select * from jobs where idempotency_key = @Key;
 ```
+
+Шаг 2 читает строку целиком: ответ `200` отдаёт **текущее** состояние job-а (§7), а не только `correlation_id`. Шаг 1 нельзя композировать (`First`/`Single` оборачивают SQL в подзапрос, а `INSERT` в подзапросе Postgres не допускает) — результат материализуется как есть (`ToListAsync`).
 
 Почему не в один запрос:
 - `RETURNING` при `ON CONFLICT DO NOTHING` возвращает **0 строк**, а не существующую запись.
@@ -342,7 +345,16 @@ select correlation_id, request_hash from jobs where idempotency_key = @Key;
 
 Альтернатива на чистом EF Core — `SaveChangesAsync` и перехват `DbUpdateException` с `PostgresException.SqlState == "23505"`; подходит, но проще ошибиться в обработке.
 
-**Отпечаток запроса (`request_hash`).** SHA-256 от канонической формы **разобранного** запроса (DTO → JSON через source-gen контекст → `SHA256.HashData`). ⚠ Хэшируем запрос **как пришёл, до подстановки значений по умолчанию**: если `startAt` не передан, хэшируется `null`, а не `now()`.
+**Отпечаток запроса (`request_hash`).** SHA-256 от канонической формы **разобранного** запроса (DTO → JSON через source-gen контекст → `SHA256.HashData`). ⚠ Хэшируем запрос **как пришёл, до подстановки значений по умолчанию и до приведения `startAt` к `now`**: если `startAt` не передан, хэшируется `null`, а не `now()`. Каноническая форма:
+- `startAt` — в UTC: один момент в `Z` и в `+03:00` даёт один отпечаток;
+- `retryOn` — отсортирован (ординально): порядок флагов не важен;
+- `command` — как есть, без trim;
+- `retry: null` ≠ `retry: {}` ≠ явные умолчания; `retryOn: null` ≠ `retryOn: []`;
+- первым полем — версия формата (`version: 1`). Отпечатки хранятся бессрочно, поэтому формат **не меняется**: изменение — только новой версией, иначе повторы старых запросов получат `422`. Unit-тест фиксирует отпечаток эталонного запроса.
+
+Считается всегда, даже без ключа. Сравнение — по содержимому байтов (`CryptographicOperations.FixedTimeEquals`).
+
+**Время.** `created_at`, `updated_at` и `start_at` усекаются до микросекунд **до** вставки (точность `timestamptz`): тело `201` совпадает с тем, что потом отдают `GET` и повтор `200`. В `timestamptz` пишется только UTC (Npgsql не принимает `DateTimeOffset` с ненулевым смещением).
 
 **Конкурентные повторы.** Второй запрос с тем же ключом ждёт на уникальном индексе, затем идёт по ветке «повтор» → `200`. `409 Conflict` не нужен.
 
@@ -489,20 +501,24 @@ Idempotency-Key: 6f1c2a1e-8a52-4d3b-9a0e-2b7f0c9d4e11
 }
 ```
 
-`retryOn` — массив без повторов из `"lost"`, `"failed"`, `"timed_out"` (флаги `RetryOn`, §5.1); `[]` = `None`. Если `retry` не указан — `maxAttempts = 1`, `retryOn = ["lost"]` (at-most-once, §1.3). Неизвестное значение → `400` ValidationProblem. В ответах `GET` поле отдаётся в том же виде.
+`retryOn` — массив без повторов из `"lost"`, `"failed"`, `"timed_out"` (флаги `RetryOn`, §5.1); `[]` = `None`. Если `retry` не указан — `maxAttempts = 1`, `retryOn = ["lost"]` (at-most-once, §1.3). Неизвестное значение → `400` ValidationProblem. В ответах `POST` и `GET` поле `retry` отдаётся в том же виде, с подставленными умолчаниями; `retryOn` — в порядке флагов (`lost`, `failed`, `timed_out`).
+
+`startAt` необязателен: не передан или в прошлом — job стартует сразу, в ответе `startAt = createdAt` (ADR-16).
 
 Ответы `POST /api/jobs`:
 
 | Ситуация | Ответ |
 |---|---|
-| Новый ключ (или ключа нет) | `201 Created` + `Location: /api/jobs/{id}`, в теле — job |
+| Новый ключ (или ключа нет) | `201 Created` + `Location` на `/api/jobs/{id}` (абсолютный URL — так формирует `CreatedAtRoute`), в теле — job |
 | Тот же ключ, тот же отпечаток | `200 OK` + `Idempotent-Replayed: true`, в теле — **текущее** состояние job-а. Клиент обрабатывает `200` и `201` одинаково |
 | Тот же ключ, другой отпечаток | `422` ProblemDetails: «ключ уже использован для другого запроса» |
-| Ключ некорректен (пустой, > 128 символов, непечатные символы) | `400` |
-| Тело невалидно | `400` ValidationProblem; в БД ничего не попало — можно исправить тело и повторить с тем же ключом |
-| Postgres недоступен | `503`; ничего не сохранено — повтор с тем же ключом безопасен |
+| Ключ некорректен: пустой, > 128 символов, не видимый ASCII (`0x21–0x7E`: без пробелов, управляющих и не-ASCII символов), заголовок передан больше одного раза | `400` ValidationProblem, ошибка под ключом `Idempotency-Key` |
+| Тело невалидно (в том числе битый JSON) | `400` ValidationProblem / ProblemDetails; в БД ничего не попало — можно исправить тело и повторить с тем же ключом |
+| Postgres недоступен | `503` ProblemDetails + `Retry-After: 1`. Повтор с тем же ключом безопасен: если вставка всё-таки закоммитилась до обрыва, повтор получит `200` (§3.3) |
 
-Порядок проверок: формат ключа → валидация тела → `INSERT` → при конфликте сравнение отпечатков. Для SSE — встроенный `TypedResults.ServerSentEvents` из ASP.NET Core 10 + `IAsyncEnumerable`.
+Порядок проверок: формат ключа → валидация тела → `INSERT` → при конфликте сравнение отпечатков.
+
+**Ошибки — ProblemDetails** (`AddProblemDetails` + `IExceptionHandler`). «Postgres недоступен» = транзиентный `NpgsqlException` (`IsTransient`), в том числе обёрнутый стратегией выполнения EF Core в `InvalidOperationException`; это `503` для любого endpoint-а. Остальные ошибки БД (например, нарушение CHECK) — `500`: это баг, а не недоступность. `BadHttpRequestException` (битый JSON) отдаёт свой код (`400`) и в Development. Для SSE — встроенный `TypedResults.ServerSentEvents` из ASP.NET Core 10 + `IAsyncEnumerable`.
 
 **Live-логи.** SSE-подключение открывает consumer RabbitMQ Stream (`RabbitMQ.Stream.Client`) с offset по времени старта попытки, фильтрует пачки по `JobId` и отдаёт их клиенту; consumer закрывается вместе с подключением.
 
@@ -786,6 +802,16 @@ flowchart LR
 - **Почему:** `RunJob`, отправленный до первого старта воркера, ждёт в очереди; тип и аргументы очереди задаются в одном месте до старта сервисов — так же, как stream логов.
 - **Цена:** топология `run-job` описана в двух местах (Migrator и `RunJobConsumerDefinition`), их расхождение — 406 на старте воркера (нужен интеграционный тест на совместимость); координатор зависит от того, что Migrator уже отработал (в k8s он идёт `PreSync`-хуком, в compose — `depends_on`); существующую classic-очередь `run-job` нужно удалить вручную.
 
+### ADR-16. `startAt` в прошлом приводится к времени создания (v1.7)
+- **Проблема:** что делать с `startAt` раньше «сейчас». Отказ кажется естественным, но ломает идемпотентность: клиент шлёт `startAt = now + 5 s`, ответ теряется, через 10 с повторяет **тот же** запрос — валидация тела идёт до `INSERT` (§7) и отвечает `400` на запрос, который уже выполнен, вместо `200`.
+- **Рассматривали:**
+  - `400` на `startAt < now` — ломает повторы (выше) и срабатывает на расхождении часов клиента и сервера («запустить сейчас» из UI превращается в `400`);
+  - `400` с допуском (`startAt < now − 1 мин`) — та же проблема, только реже;
+  - проверять время только для нового ключа (сначала искать существующий job) — отступление от порядка проверок §7 и лишний запрос на каждый `POST` с ключом;
+  - хранить как есть — `start_at` в прошлом без смысла, Dispatcher и так будит job сразу.
+- **Решение:** `start_at = due_at = max(startAt ?? now, now)`; отпечаток считается от запроса как пришёл (§5.3), поэтому повтор совпадает. Инвариант закреплён в БД: CHECK `start_at >= created_at` (§5.1).
+- **Цена:** клиент не узнаёт, что его `startAt` проигнорирован (видно только по `startAt = createdAt` в ответе); вставка в обход сервиса с прошлым `start_at` упадёт на CHECK (`23514`).
+
 ---
 
 ## 12. План работ и критерии готовности
@@ -974,7 +1000,8 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 
 | Версия | Дата | Изменения |
 |---|---|---|
-| **v1.6** | 2026-12-04 | Очередь `run-job` (exchange → quorum-очередь с `x-consumer-timeout`) объявляет Migrator, saga шлёт с `bind=false`: иначе send-сторона MassTransit объявляет её classic и брокер закрывает канал (`PRECONDITION_FAILED`). `x-consumer-timeout` — в M1. Права воркера в compose: `cgroup: private` + `writable-cgroups=true`, non-root, без `privileged` и capabilities (§2.1, §4.1, §6.3, §10.1, §10.3, §12, §16, ADR-15) |
+| **v1.7** | 2026-12-15 | `POST /api/jobs`: `startAt` необязателен, прошедший приводится к времени создания, CHECK `start_at >= created_at`; шаг 2 при конфликте читает строку целиком (текущее состояние); каноническая форма отпечатка (UTC, сортированный `retryOn`, версия формата); время усекается до микросекунд; `retry` в ответах `POST`; формат ключа — видимый ASCII, повторный заголовок → `400`; `503` + `Retry-After` для транзиентных ошибок Npgsql, в том числе обёрнутых EF Core; `Location` может быть абсолютным; сценарий «обрыв после COMMIT» (§3.3, §5.1, §5.3, §7, ADR-16) |
+| v1.6 | 2026-12-04 | Очередь `run-job` (exchange → quorum-очередь с `x-consumer-timeout`) объявляет Migrator, saga шлёт с `bind=false`: иначе send-сторона MassTransit объявляет её classic и брокер закрывает канал (`PRECONDITION_FAILED`). `x-consumer-timeout` — в M1. Права воркера в compose: `cgroup: private` + `writable-cgroups=true`, non-root, без `privileged` и capabilities (§2.1, §4.1, §6.3, §10.1, §10.3, §12, §16, ADR-15) |
 | v1.5 | 2026-12-02 | Процессы попытки — в своей cgroup v2: SIGTERM всем процессам cgroup → grace → `cgroup.kill`, конец — `populated 0`; без делегированной cgroup воркер падает на старте; `entireProcessTree` не находит сирот, переподвешенных к init. С M2 — песочница bwrap (файлы, процессы; сеть общая с подом). Права контейнера — открытый вопрос (§1.1 F3, §1.2, §2.2, §3.3, §6.1, §6.3, §10.1, §10.2, §10.4, §12, §13, §14, §16, ADR-14) |
 | v1.4 | 2026-11-30 | События попытки могут прийти не по порядку: `JobFinished(n)` применяется в `queued` так же, как в `running`; `JobStarted(n)` — только в `queued`; DoD M1 проверяет итоговый `succeeded`, а не цепочку переходов (§3.1, §3.3, §5.2, §12, §16, ADR-13) |
 | v1.3 | 2026-11-19 | Флаги `RetryOn`: `None`, `Lost`, `Failed`, `TimedOut` — каждая причина неудачи ретраится только по своему флагу; в API — `lost` / `failed` / `timed_out`, умолчание `["lost"]` (§1.1 F4, §3.1, §3.3, §5.1, §5.2, §7, ADR-12) |
