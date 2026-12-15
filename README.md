@@ -28,11 +28,42 @@ docker compose --profile full up --scale worker=3      # всё в контей�
 
 | Что | Где |
 |---|---|
-| API | http://localhost:8080 (OpenAPI: `/openapi/v1.json`) |
+| API | http://localhost:8080–8084: порт хоста выбирается из диапазона, текущий — `docker compose port coordinator 8080` (OpenAPI: `/openapi/v1.json`) |
 | Grafana | http://localhost:3000 |
 | RabbitMQ management | http://localhost:15672 |
 
 > Compose-файл приводится к этому виду в рамках этапа M0.
+
+## Приёмка M1
+
+Сценарий [`tests/e2e/m1_acceptance.py`](tests/e2e/m1_acceptance.py) проверяет критерии готовности M1 (spec §12) на системе, поднятой в compose.
+
+Нужно: Linux с cgroup v2 и Docker с опцией `writable-cgroups` (проверено на 29.8; иначе воркер падает на старте, spec §6.3), Python 3.12+ (только стандартная библиотека).
+
+```bash
+docker compose --profile full down -v                        # чистое состояние
+docker compose --profile full up -d --build --scale worker=3
+tests/e2e/m1_acceptance.py
+```
+
+| # | Проверка |
+|---|---|
+| 1 | `echo hi` → `succeeded`; у попытки `exitCode = 0`, заполнены `workerId` и `finishedAt` |
+| 2 | `startAt = now + 10 s` → `startedAt` попытки в пределах ±1 с от `startAt` |
+| 3 | 10 параллельных `POST` с одним `Idempotency-Key` → один `201`, девять `200` с `Idempotent-Replayed: true`, один `id`, одна строка в `jobs` |
+| 4 | `sleep 60` с `timeoutSeconds = 5` → `timed_out` не позже 16 с после создания |
+| 5 | После `sleep 999 & echo started` и job-а из п. 4 в контейнере воркера нет процессов попытки (по `TASKFLOW_JOB_ID`) и удалена её cgroup |
+
+Скрипт находит координатор сам (`docker compose port coordinator 8080`) и ждёт `/healthz/ready`, поэтому его можно запускать сразу после `up -d`. Код выхода `0` — все проверки прошли, `1` — хотя бы одна упала (причина — в выводе под строкой `FAIL`). Прогон занимает ~20 с.
+
+| Параметр | По умолчанию | |
+|---|---|---|
+| `--base-url` | порт из `docker compose port` | URL координатора; проверки 3 и 5 всё равно смотрят в compose этого репозитория |
+| `--ready-timeout` | 120 | секунд на публикацию порта и `/healthz/ready` |
+| `--job-timeout` | 60 | секунд на завершение job-а |
+| `--request-timeout` | 5 | секунд на HTTP-запрос |
+
+Если job застрял: очередь `run-job` и её consumer-ы в RabbitMQ management, таблицы `jobs` / `job_attempts` / `outbox_message` в Postgres, логи сервисов в Grafana (Loki).
 
 ## Структура (после M0)
 
