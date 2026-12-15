@@ -125,3 +125,7 @@ public sealed record JobHttpResponse(
 
   public static JobHttpResponse FromDomain(JobState job) => Compiled.Value(job);
 }
+
+public sealed record JobPageHttpResponse(
+  IReadOnlyList<JobHttpResponse> Items,
+  Guid? NextAfter);

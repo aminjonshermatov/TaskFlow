@@ -9,6 +9,8 @@ namespace TaskFlow.Coordinator.Jobs.Http;
 public static class JobEndpointRouteBuilderExtensions
 {
   private const string GetJobRouteName = "GetJob";
+  private const int DefaultPageSize = 50;
+  private const int MaxPageSize = 200;
 
   public static IEndpointRouteBuilder MapJobEndpoints(
       this IEndpointRouteBuilder endpoints)
@@ -19,6 +21,9 @@ public static class JobEndpointRouteBuilderExtensions
 
     group.MapPost("", SubmitAsync)
         .WithName("SubmitJob");
+
+    group.MapGet("", ListAsync)
+        .WithName("ListJobs");
 
     group.MapGet("/{jobId:guid}", GetByIdAsync)
         .WithName(GetJobRouteName);
@@ -31,7 +36,7 @@ public static class JobEndpointRouteBuilderExtensions
     SubmitJobHttpRequest request,
     JobService jobService,
     HttpContext httpContext,
-    CancellationToken cancellationToken)
+    CancellationToken ct)
   {
     IdempotencyKey? idempotencyKey = null;
     if (rawIdempotencyKey is not null)
@@ -53,7 +58,7 @@ public static class JobEndpointRouteBuilderExtensions
     }
 
     var requestHash = RequestFingerprint.Compute(request);
-    var result = await jobService.SubmitAsync(idempotencyKey, requestHash, command, cancellationToken);
+    var result = await jobService.SubmitAsync(idempotencyKey, requestHash, command, ct);
 
     switch (result)
     {
@@ -84,16 +89,66 @@ public static class JobEndpointRouteBuilderExtensions
       [IdempotencyHeaders.Key] = [error],
     });
 
+  private static async Task<Results<Ok<JobPageHttpResponse>, ValidationProblem>> ListAsync(
+      string? status,
+      int? limit,
+      Guid? after,
+      TaskFlowDbContext dbContext,
+      CancellationToken ct)
+  {
+    var errors = new Dictionary<string, string[]>();
+    var statusFilter = string.IsNullOrEmpty(status) ? null : status;
+    if (statusFilter is not null && !JobStatus.All.Contains(statusFilter))
+    {
+      errors["status"] = [$"Unknown status '{statusFilter}'. Allowed: {string.Join(", ", JobStatus.All.Order(StringComparer.Ordinal))}."];
+    }
+
+    var pageSize = limit ?? DefaultPageSize;
+    if (pageSize is < 1 or > MaxPageSize)
+    {
+      errors["limit"] = [$"Limit must be between 1 and {MaxPageSize}."];
+    }
+
+    if (errors.Count > 0)
+    {
+      return TypedResults.ValidationProblem(errors);
+    }
+
+    var query = dbContext.Jobs.AsNoTracking();
+    if (statusFilter is not null)
+    {
+      query = query.Where(job => job.CurrentState == statusFilter);
+    }
+    if (after is { } cursor)
+    {
+      query = query.Where(job => job.CorrelationId.CompareTo(cursor) < 0);
+    }
+
+    var items = await query
+      .OrderByDescending(job => job.CorrelationId)
+      .Take(pageSize + 1)
+      .Select(JobHttpResponse.Projection)
+      .ToListAsync(ct);
+
+    if (items.Count <= pageSize)
+    {
+      return TypedResults.Ok(new JobPageHttpResponse(items, NextAfter: null));
+    }
+
+    items.RemoveAt(pageSize);
+    return TypedResults.Ok(new JobPageHttpResponse(items, NextAfter: items[^1].Id));
+  }
+
   private static async Task<Results<Ok<JobHttpResponse>, NotFound>> GetByIdAsync(
       Guid jobId,
       TaskFlowDbContext dbContext,
-      CancellationToken cancellationToken)
+      CancellationToken ct)
   {
     var response = await dbContext.Jobs
       .AsNoTracking()
       .Where(job => job.CorrelationId == jobId)
       .Select(JobHttpResponse.Projection)
-      .FirstOrDefaultAsync(cancellationToken);
+      .FirstOrDefaultAsync(ct);
 
     return response is null
         ? TypedResults.NotFound()

@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace TaskFlow.Coordinator.Jobs;
 
 internal static class JobStatus
@@ -11,4 +13,8 @@ internal static class JobStatus
   public const string Lost = "lost";
   public const string Retrying = "retrying";
   public const string Canceled = "canceled";
+
+  public static readonly FrozenSet<string> All = FrozenSet.Create(
+    StringComparer.Ordinal,
+    Scheduled, Queued, Running, Succeeded, Failed, TimedOut, Lost, Retrying, Canceled);
 }
