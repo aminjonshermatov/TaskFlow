@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Persistence.Entities;
@@ -102,21 +103,25 @@ public sealed record JobHttpResponse(
     DateTimeOffset? DueAt,
     DateTimeOffset? FinishedAt)
 {
-  public static JobHttpResponse FromDomain(JobState job) =>
-      new(
-          job.CorrelationId,
-          job.Command,
-          job.TimeoutSeconds,
-          new RetryHttpResponse(
-              MaxAttempts: job.MaxAttempts,
-              RetryOn: RetryOnNames.ToNames(job.RetryOn),
-              BackoffSeconds: job.BackoffSeconds),
-          job.CurrentAttempt,
-          job.CurrentState,
-          job.WorkerId,
-          job.ExitCode,
-          job.CreatedAt,
-          job.StartAt,
-          job.DueAt,
-          job.FinishedAt);
+  public static readonly Expression<Func<JobState, JobHttpResponse>> Projection =
+    job => new(
+      Id: job.CorrelationId,
+      Command: job.Command,
+      TimeoutSeconds: job.TimeoutSeconds,
+      Retry: new RetryHttpResponse(
+        MaxAttempts: job.MaxAttempts,
+        RetryOn: RetryOnNames.ToNames(job.RetryOn),
+        BackoffSeconds: job.BackoffSeconds),
+      CurrentAttempt: job.CurrentAttempt,
+      Status: job.CurrentState,
+      WorkerId: job.WorkerId,
+      ExitCode: job.ExitCode,
+      CreatedAt: job.CreatedAt,
+      StartAt: job.StartAt,
+      DueAt: job.DueAt,
+      FinishedAt: job.FinishedAt);
+
+  private static readonly Lazy<Func<JobState, JobHttpResponse>> Compiled = new(() => Projection.Compile());
+
+  public static JobHttpResponse FromDomain(JobState job) => Compiled.Value(job);
 }

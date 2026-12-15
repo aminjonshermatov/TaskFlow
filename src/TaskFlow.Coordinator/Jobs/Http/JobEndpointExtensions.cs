@@ -84,18 +84,19 @@ public static class JobEndpointRouteBuilderExtensions
       [IdempotencyHeaders.Key] = [error],
     });
 
-  private static async Task<IResult> GetByIdAsync(
+  private static async Task<Results<Ok<JobHttpResponse>, NotFound>> GetByIdAsync(
       Guid jobId,
       TaskFlowDbContext dbContext,
       CancellationToken cancellationToken)
   {
-    var job = await dbContext.Jobs
+    var response = await dbContext.Jobs
       .AsNoTracking()
       .Where(job => job.CorrelationId == jobId)
+      .Select(JobHttpResponse.Projection)
       .FirstOrDefaultAsync(cancellationToken);
 
-    return job is null
-        ? Results.NotFound()
-        : Results.Ok(JobHttpResponse.FromDomain(job));
+    return response is null
+        ? TypedResults.NotFound()
+        : TypedResults.Ok(response);
   }
 }

@@ -219,6 +219,14 @@ public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : ICl
   }
 
   [Fact]
+  public async Task GetUnknownId_Is404()
+  {
+    using var response = await Client.GetAsync($"/api/jobs/{Guid.CreateVersion7()}", Ct);
+
+    Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+  }
+
+  [Fact]
   public async Task Created_TimestampsMatchSubsequentGet()
   {
     using var created = await PostAsync("""{"command":"echo hi","timeoutSeconds":10}""");
