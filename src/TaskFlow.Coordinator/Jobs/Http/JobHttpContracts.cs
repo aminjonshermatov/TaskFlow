@@ -93,11 +93,13 @@ public sealed record JobHttpResponse(
     string Command,
     int TimeoutSeconds,
     RetryHttpResponse Retry,
+    int CurrentAttempt,
     string Status,
     string? WorkerId,
     int? ExitCode,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? StartAt,
+    DateTimeOffset StartAt,
+    DateTimeOffset? DueAt,
     DateTimeOffset? FinishedAt)
 {
   public static JobHttpResponse FromDomain(JobState job) =>
@@ -109,10 +111,12 @@ public sealed record JobHttpResponse(
               MaxAttempts: job.MaxAttempts,
               RetryOn: RetryOnNames.ToNames(job.RetryOn),
               BackoffSeconds: job.BackoffSeconds),
+          job.CurrentAttempt,
           job.CurrentState,
           job.WorkerId,
           job.ExitCode,
           job.CreatedAt,
           job.StartAt,
+          job.DueAt,
           job.FinishedAt);
 }
