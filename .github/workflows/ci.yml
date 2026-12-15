@@ -170,3 +170,12 @@ jobs:
           push: false
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  publish:
+    name: publish
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+    needs: [build-and-test, e2e, docker]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish.yml
