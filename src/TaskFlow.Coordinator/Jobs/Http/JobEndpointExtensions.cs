@@ -46,7 +46,7 @@ public static class JobEndpointRouteBuilderExtensions
       idempotencyKey = parsedKey;
     }
 
-    if (!SubmitJobHttpRequest.TryParse(request, out var command, out var errors))
+    if (!SubmitJobHttpRequest.TryToCommand(request, out var command, out var errors))
     {
       return TypedResults.ValidationProblem(errors);
     }

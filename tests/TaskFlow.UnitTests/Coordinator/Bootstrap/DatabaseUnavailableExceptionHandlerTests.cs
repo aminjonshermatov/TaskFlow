@@ -55,6 +55,27 @@ public sealed class DatabaseUnavailableExceptionHandlerTests
   }
 
   [Fact]
+  public async Task TransientNpgsqlExceptionWrappedByExecutionStrategy_Is503()
+  {
+    var (handler, context) = Create();
+    var exception = new InvalidOperationException(
+      "An exception has been raised that is likely due to a transient failure.",
+      new NpgsqlException("Failed to connect", new SocketException((int)SocketError.ConnectionRefused)));
+
+    Assert.True(await handler.TryHandleAsync(context, exception, Ct));
+    Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+  }
+
+  [Fact]
+  public async Task InvalidOperationWithNonTransientInner_IsNotHandled()
+  {
+    var (handler, context) = Create();
+    var exception = new InvalidOperationException("boom", new NpgsqlException("Protocol error"));
+
+    Assert.False(await handler.TryHandleAsync(context, exception, Ct));
+  }
+
+  [Fact]
   public async Task TimeoutNpgsqlException_Is503()
   {
     var (handler, context) = Create();

@@ -45,7 +45,7 @@ public sealed class JobHttpResponseTests
   [Fact]
   public void SubmitDefaultsAreReturnedAsIs()
   {
-    Assert.True(SubmitJobHttpRequest.TryParse(
+    Assert.True(SubmitJobHttpRequest.TryToCommand(
         new SubmitJobHttpRequest(Command: "echo hello", StartAt: null, TimeoutSeconds: 60, Retry: null),
         out var command,
         out _));

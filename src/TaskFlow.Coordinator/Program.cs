@@ -18,6 +18,10 @@ builder.Services.AddJobDispatcher();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DatabaseUnavailableExceptionHandler>();
+builder.Services.Configure<ExceptionHandlerOptions>(options =>
+  options.StatusCodeSelector = exception => exception is BadHttpRequestException badRequest
+    ? badRequest.StatusCode
+    : StatusCodes.Status500InternalServerError);
 
 var app = builder.Build();
 

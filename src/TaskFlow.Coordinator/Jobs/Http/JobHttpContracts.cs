@@ -16,7 +16,7 @@ public sealed record SubmitJobHttpRequest(
   int TimeoutSeconds,
   RetryHttpRequest? Retry)
 {
-  public static bool TryParse(
+  public static bool TryToCommand(
     SubmitJobHttpRequest request,
     [NotNullWhen(true)] out SubmitJobCommand? command,
     [NotNullWhen(false)] out Dictionary<string, string[]>? errors)

@@ -15,7 +15,7 @@ public sealed class SubmitJobHttpRequestTests
   {
     var request = ValidRequest(new RetryHttpRequest(MaxAttempts: 3, RetryOn: ["lost", "failed"], BackoffSeconds: 10));
 
-    Assert.True(SubmitJobHttpRequest.TryParse(request, out var command, out var errors));
+    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out var command, out var errors));
     Assert.Null(errors);
     Assert.Equal("echo hello", command.Command);
     Assert.Equal(StartAt, command.StartAt);
@@ -28,7 +28,7 @@ public sealed class SubmitJobHttpRequestTests
   [Fact]
   public void MissingRetryUsesAtMostOnceDefaults()
   {
-    Assert.True(SubmitJobHttpRequest.TryParse(ValidRequest(retry: null), out var command, out _));
+    Assert.True(SubmitJobHttpRequest.TryToCommand(ValidRequest(retry: null), out var command, out _));
     Assert.Equal(1, command.MaxAttempts);
     Assert.Equal(RetryOn.Lost, command.RetryOn);
     Assert.Equal(0, command.BackoffSeconds);
@@ -39,7 +39,7 @@ public sealed class SubmitJobHttpRequestTests
   {
     var request = ValidRequest(new RetryHttpRequest(MaxAttempts: null, RetryOn: null, BackoffSeconds: null));
 
-    Assert.True(SubmitJobHttpRequest.TryParse(request, out var command, out _));
+    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out var command, out _));
     Assert.Equal(1, command.MaxAttempts);
     Assert.Equal(RetryOn.Lost, command.RetryOn);
     Assert.Equal(0, command.BackoffSeconds);
@@ -50,7 +50,7 @@ public sealed class SubmitJobHttpRequestTests
   {
     var request = ValidRequest(new RetryHttpRequest(MaxAttempts: 3, RetryOn: [], BackoffSeconds: 0));
 
-    Assert.True(SubmitJobHttpRequest.TryParse(request, out var command, out _));
+    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out var command, out _));
     Assert.Equal(RetryOn.None, command.RetryOn);
   }
 
@@ -69,7 +69,7 @@ public sealed class SubmitJobHttpRequestTests
   {
     var request = ValidRequest(new RetryHttpRequest(MaxAttempts: 2, RetryOn: retryOn, BackoffSeconds: 0));
 
-    Assert.True(SubmitJobHttpRequest.TryParse(request, out var command, out _));
+    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out var command, out _));
     Assert.Equal(expected, command.RetryOn);
   }
 
@@ -132,7 +132,7 @@ public sealed class SubmitJobHttpRequestTests
   {
     var request = ValidRequest(new RetryHttpRequest(MaxAttempts: 2, RetryOn: null, BackoffSeconds: 0));
 
-    Assert.True(SubmitJobHttpRequest.TryParse(request, out _, out _));
+    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out _, out _));
   }
 
   [Fact]
@@ -144,7 +144,7 @@ public sealed class SubmitJobHttpRequestTests
         TimeoutSeconds: 0,
         Retry: new RetryHttpRequest(MaxAttempts: 0, RetryOn: ["nope"], BackoffSeconds: -1));
 
-    Assert.False(SubmitJobHttpRequest.TryParse(request, out var command, out var errors));
+    Assert.False(SubmitJobHttpRequest.TryToCommand(request, out var command, out var errors));
     Assert.Null(command);
     string[] expectedKeys = ["Command", "TimeoutSeconds", "Retry.MaxAttempts", "Retry.BackoffSeconds", "Retry.RetryOn"];
     Assert.Equivalent(expectedKeys, errors.Keys);
@@ -152,7 +152,7 @@ public sealed class SubmitJobHttpRequestTests
 
   private static void AssertSingleError(SubmitJobHttpRequest request, string expectedKey)
   {
-    Assert.False(SubmitJobHttpRequest.TryParse(request, out var command, out var errors));
+    Assert.False(SubmitJobHttpRequest.TryToCommand(request, out var command, out var errors));
     Assert.Null(command);
     var error = Assert.Single(errors);
     Assert.Equal(expectedKey, error.Key);

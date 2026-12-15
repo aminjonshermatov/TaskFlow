@@ -18,7 +18,7 @@ public sealed partial class DatabaseUnavailableExceptionHandler(
     Exception exception,
     CancellationToken cancellationToken)
   {
-    if (exception is not NpgsqlException { IsTransient: true })
+    if (!IsDatabaseUnavailable(exception))
     {
       return false;
     }
@@ -40,6 +40,13 @@ public sealed partial class DatabaseUnavailableExceptionHandler(
       },
     });
   }
+
+  private static bool IsDatabaseUnavailable(Exception exception) => exception switch
+  {
+    NpgsqlException { IsTransient: true } => true,
+    InvalidOperationException { InnerException: NpgsqlException { IsTransient: true } } => true,
+    _ => false,
+  };
 
   [LoggerMessage(Level = LogLevel.Warning, Message = "Database unavailable while handling {Method} {Path}")]
   private static partial void LogDatabaseUnavailable(ILogger logger, Exception exception, string method, string? path);
