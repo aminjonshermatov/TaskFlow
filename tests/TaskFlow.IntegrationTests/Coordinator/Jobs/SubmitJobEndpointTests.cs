@@ -1,0 +1,261 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+using TaskFlow.Coordinator.Jobs.Http;
+using TaskFlow.IntegrationTests.Fixtures;
+using TaskFlow.Persistence;
+
+namespace TaskFlow.IntegrationTests.Coordinator.Jobs;
+
+public sealed class CoordinatorFixture(InfraFixture infra) : IAsyncLifetime
+{
+  public CoordinatorFactory Factory { get; private set; } = null!;
+  public HttpClient Client { get; private set; } = null!;
+
+  public async ValueTask InitializeAsync()
+  {
+    Factory = await CoordinatorFactory.CreateAsync(infra, TestContext.Current.CancellationToken);
+    Client = Factory.CreateClient();
+  }
+
+  public async ValueTask DisposeAsync()
+  {
+    Client.Dispose();
+    await Factory.DisposeAsync();
+  }
+}
+
+[Collection(InfraCollectionDefinition.Name)]
+public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : IClassFixture<CoordinatorFixture>
+{
+  private const string ValidBody = """{"command":"echo hi","timeoutSeconds":10}""";
+
+  private CoordinatorFactory Factory => coordinator.Factory;
+  private HttpClient Client => coordinator.Client;
+
+  private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+  private Task<HttpResponseMessage> PostAsync(string body, string? idempotencyKey = null)
+  {
+    var request = new HttpRequestMessage(HttpMethod.Post, "/api/jobs")
+    {
+      Content = new StringContent(body, Encoding.UTF8, "application/json"),
+    };
+    if (idempotencyKey is not null)
+    {
+      request.Headers.Add(IdempotencyHeaders.Key, idempotencyKey);
+    }
+    return Client.SendAsync(request, Ct);
+  }
+
+  private static async Task<JobHttpResponse> ReadJobAsync(HttpResponseMessage response)
+  {
+    var job = await response.Content.ReadFromJsonAsync<JobHttpResponse>(Ct);
+    Assert.NotNull(job);
+    return job;
+  }
+
+  private static async Task<ValidationProblemDetails> ReadValidationProblemAsync(HttpResponseMessage response)
+  {
+    Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct);
+    Assert.NotNull(problem);
+    return problem;
+  }
+
+  private async Task<int> CountJobsAsync(string? idempotencyKey = null)
+  {
+    await using var scope = Factory.Services.CreateAsyncScope();
+    var jobs = scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Jobs;
+    return idempotencyKey is null
+      ? await jobs.CountAsync(Ct)
+      : await jobs.CountAsync(job => job.IdempotencyKey == idempotencyKey, Ct);
+  }
+
+  [Fact]
+  public async Task ConcurrentPostsWithSameKey_CreateExactlyOneJob()
+  {
+    const int Requests = 10;
+    var key = Guid.CreateVersion7().ToString();
+
+    var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var calls = Enumerable.Range(0, Requests)
+      .Select(_ => Task.Run(async () =>
+      {
+        await start.Task;
+        return await PostAsync(ValidBody, key);
+      }, Ct))
+      .ToList();
+    start.SetResult();
+    var responses = await Task.WhenAll(calls);
+
+    try
+    {
+      var created = Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+      Assert.False(created.Headers.Contains(IdempotencyHeaders.Replayed));
+
+      var replayed = responses.Where(r => r.StatusCode == HttpStatusCode.OK).ToList();
+      Assert.Equal(Requests - 1, replayed.Count);
+      Assert.All(replayed, r => Assert.Equal(["true"], r.Headers.GetValues(IdempotencyHeaders.Replayed)));
+
+      var ids = new HashSet<Guid>();
+      foreach (var response in responses)
+      {
+        ids.Add((await ReadJobAsync(response)).Id);
+      }
+      Assert.Single(ids);
+      Assert.Equal(1, await CountJobsAsync(key));
+    }
+    finally
+    {
+      foreach (var response in responses)
+      {
+        response.Dispose();
+      }
+    }
+  }
+
+  [Fact]
+  public async Task SameKeyDifferentBody_Is422AndKeepsOneJob()
+  {
+    var key = Guid.CreateVersion7().ToString();
+
+    using var first = await PostAsync(ValidBody, key);
+    using var second = await PostAsync("""{"command":"echo bye","timeoutSeconds":10}""", key);
+
+    Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+    Assert.Equal(HttpStatusCode.UnprocessableEntity, second.StatusCode);
+    Assert.Equal("application/problem+json", second.Content.Headers.ContentType?.MediaType);
+    Assert.Equal(1, await CountJobsAsync(key));
+  }
+
+  [Fact]
+  public async Task WithoutKey_SameBodyTwice_CreatesTwoJobs()
+  {
+    var before = await CountJobsAsync();
+
+    using var first = await PostAsync(ValidBody);
+    using var second = await PostAsync(ValidBody);
+
+    Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+    Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+    Assert.NotEqual((await ReadJobAsync(first)).Id, (await ReadJobAsync(second)).Id);
+    Assert.Equal(before + 2, await CountJobsAsync());
+  }
+
+  [Fact]
+  public async Task InvalidBodyWithKey_Is400_ThenFixedBodyWithSameKey_Is201()
+  {
+    var key = Guid.CreateVersion7().ToString();
+
+    using var invalid = await PostAsync(
+      """{"command":"echo hi","timeoutSeconds":0,"retry":{"retryOn":["nope"]}}""", key);
+
+    Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    var problem = await ReadValidationProblemAsync(invalid);
+    Assert.Contains("TimeoutSeconds", problem.Errors.Keys);
+    Assert.Contains("Retry.RetryOn", problem.Errors.Keys);
+    Assert.Equal(0, await CountJobsAsync(key));
+
+    using var fixedResponse = await PostAsync(ValidBody, key);
+
+    Assert.Equal(HttpStatusCode.Created, fixedResponse.StatusCode);
+    Assert.Equal(1, await CountJobsAsync(key));
+  }
+
+  [Fact]
+  public async Task Created_LocationPointsToTheJob()
+  {
+    using var created = await PostAsync(
+      """{"command":"echo hi","timeoutSeconds":10,"retry":{"maxAttempts":3,"retryOn":["failed","lost"],"backoffSeconds":5}}""");
+
+    Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    var job = await ReadJobAsync(created);
+    Assert.NotNull(created.Headers.Location);
+    Assert.Equal($"/api/jobs/{job.Id}", created.Headers.Location.AbsolutePath);
+    Assert.Equal(3, job.Retry.MaxAttempts);
+    Assert.Equal(["lost", "failed"], job.Retry.RetryOn);
+    Assert.Equal(5, job.Retry.BackoffSeconds);
+    Assert.Equal(job.CreatedAt, job.StartAt);
+
+    using var fetched = await Client.GetAsync(created.Headers.Location, Ct);
+
+    Assert.Equal(HttpStatusCode.OK, fetched.StatusCode);
+    Assert.Equal(job.Id, (await ReadJobAsync(fetched)).Id);
+  }
+
+  [Fact]
+  public async Task ReplayReturnsCurrentStateWithSameBody()
+  {
+    var key = Guid.CreateVersion7().ToString();
+
+    using var created = await PostAsync(ValidBody, key);
+    using var replayed = await PostAsync(ValidBody, key);
+
+    Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    Assert.Equal(HttpStatusCode.OK, replayed.StatusCode);
+    var original = await ReadJobAsync(created);
+    var replay = await ReadJobAsync(replayed);
+    Assert.Equal(original.Id, replay.Id);
+    Assert.Equal(original.Command, replay.Command);
+  }
+
+  [Fact]
+  public async Task EmptyKey_Is400()
+  {
+    var context = await Factory.Server.SendAsync(c =>
+    {
+      c.Request.Method = HttpMethods.Post;
+      c.Request.Path = "/api/jobs";
+      c.Request.ContentType = "application/json";
+      c.Request.Headers[IdempotencyHeaders.Key] = "";
+      c.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(ValidBody));
+    }, Ct);
+
+    Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+  }
+
+  [Theory]
+  [InlineData(" ")]
+  [InlineData("a b")]
+  [InlineData("ключ")]
+  public async Task MalformedKey_Is400(string key)
+  {
+    var request = new HttpRequestMessage(HttpMethod.Post, "/api/jobs")
+    {
+      Content = new StringContent(ValidBody, Encoding.UTF8, "application/json"),
+    };
+    Assert.True(request.Headers.TryAddWithoutValidation(IdempotencyHeaders.Key, key));
+
+    using var response = await Client.SendAsync(request, Ct);
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    var problem = await ReadValidationProblemAsync(response);
+    Assert.Contains(IdempotencyHeaders.Key, problem.Errors.Keys);
+  }
+
+  [Fact]
+  public async Task TooLongKey_Is400()
+  {
+    using var response = await PostAsync(ValidBody, new string('k', 129));
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    var problem = await ReadValidationProblemAsync(response);
+    Assert.Contains(IdempotencyHeaders.Key, problem.Errors.Keys);
+  }
+
+  [Fact]
+  public async Task MalformedJson_Is400ProblemDetails()
+  {
+    using var response = await PostAsync("""{"command": """);
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+  }
+}
