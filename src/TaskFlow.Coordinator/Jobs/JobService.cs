@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 
 using Microsoft.EntityFrameworkCore;
@@ -16,12 +17,13 @@ public sealed class JobService(TaskFlowDbContext dbContext, TimeProvider timePro
     CancellationToken cancellationToken)
   {
     ArgumentNullException.ThrowIfNull(requestHash);
+    ArgumentOutOfRangeException.ThrowIfNotEqual(requestHash.Length, SHA256.HashSizeInBytes, nameof(requestHash));
     ArgumentNullException.ThrowIfNull(command);
     ArgumentException.ThrowIfNullOrWhiteSpace(command.Command);
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(command.TimeoutSeconds);
 
-    var now = timeProvider.GetUtcNow();
-    var startAt = (command.StartAt >= now ? command.StartAt.Value : now).ToUniversalTime();
+    var now = TruncateToMicroseconds(timeProvider.GetUtcNow());
+    var startAt = TruncateToMicroseconds(command.StartAt >= now ? command.StartAt.Value : now).ToUniversalTime();
 
     var job = new JobState
     {
@@ -61,13 +63,21 @@ public sealed class JobService(TaskFlowDbContext dbContext, TimeProvider timePro
       return new SubmitJobResult.Created(job);
     }
 
+    if (idempotencyKey is not { } key)
+    {
+      throw new UnreachableException("A job without an idempotency key cannot conflict on insert.");
+    }
+
     var existing = await dbContext.Jobs
       .AsNoTracking()
-      .SingleAsync(j => j.IdempotencyKey == job.IdempotencyKey, cancellationToken);
+      .SingleAsync(j => j.IdempotencyKey == key.Value, cancellationToken);
 
     return existing.RequestHash is not null
         && CryptographicOperations.FixedTimeEquals(existing.RequestHash, requestHash)
       ? new SubmitJobResult.Replayed(existing)
       : new SubmitJobResult.FingerprintMismatch();
   }
+
+  private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value) =>
+    value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMicrosecond));
 }

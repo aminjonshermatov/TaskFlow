@@ -36,7 +36,7 @@ public sealed partial class DatabaseUnavailableExceptionHandler(
       {
         Status = StatusCodes.Status503ServiceUnavailable,
         Title = "Database is unavailable.",
-        Detail = "Retrying with the same Idempotency-Key is safe.",
+        Detail = "The database is temporarily unavailable. Retry later; for POST /api/jobs reuse the same Idempotency-Key.",
       },
     });
   }

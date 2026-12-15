@@ -30,6 +30,7 @@ public sealed class RequestFingerprintTests
     AssertSame(Request(Retry("lost", "failed")), Request(Retry("lost", "failed")));
   }
 
+  // Stored fingerprints must stay comparable: never update this value, add a new fingerprint version instead.
   [Fact]
   public void CanonicalFormIsStable()
   {

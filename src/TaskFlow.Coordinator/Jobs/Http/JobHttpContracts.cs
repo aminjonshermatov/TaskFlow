@@ -29,7 +29,7 @@ public sealed record SubmitJobHttpRequest(
 
     if (request.TimeoutSeconds <= 0)
     {
-      errors["TimeoutSeconds"] = ["Max duration must be positive."];
+      errors["TimeoutSeconds"] = ["Timeout must be positive."];
     }
 
     RetryOn? retryOn = null;
@@ -46,25 +46,22 @@ public sealed record SubmitJobHttpRequest(
 
       if (request.Retry.RetryOn is not null)
       {
-        retryOn = RetryOn.None;
+        var flags = RetryOn.None;
         foreach (var retryString in request.Retry.RetryOn)
         {
-          var retry = RetryOnNames.Parse(retryString);
-          if (retry is not null)
-          {
-            if ((retryOn & retry).Value == retry)
-            {
-              errors["Retry.RetryOn"] = [$"Duplicate: {retryString}"];
-              break;
-            }
-            retryOn |= retry.Value;
-          }
-          else
+          if (RetryOnNames.Parse(retryString) is not { } flag)
           {
             errors["Retry.RetryOn"] = [$"Invalid: {retryString}"];
             break;
           }
+          if (flags.HasFlag(flag))
+          {
+            errors["Retry.RetryOn"] = [$"Duplicate: {retryString}"];
+            break;
+          }
+          flags |= flag;
         }
+        retryOn = flags;
       }
     }
 

@@ -6,8 +6,6 @@ namespace TaskFlow.Coordinator.Jobs.Http;
 
 public static class RequestFingerprint
 {
-  public const int SizeInBytes = SHA256.HashSizeInBytes;
-
   public static byte[] Compute(SubmitJobHttpRequest request)
   {
     ArgumentNullException.ThrowIfNull(request);

@@ -36,12 +36,13 @@ public static class JobEndpointRouteBuilderExtensions
     IdempotencyKey? idempotencyKey = null;
     if (rawIdempotencyKey is not null)
     {
+      if (httpContext.Request.Headers[IdempotencyHeaders.Key].Count > 1)
+      {
+        return IdempotencyKeyProblem("Idempotency-Key must be sent exactly once.");
+      }
       if (!IdempotencyKey.TryParse(rawIdempotencyKey, out var parsedKey, out var keyError))
       {
-        return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-        {
-          [IdempotencyHeaders.Key] = [keyError],
-        });
+        return IdempotencyKeyProblem(keyError);
       }
       idempotencyKey = parsedKey;
     }
@@ -76,6 +77,12 @@ public static class JobEndpointRouteBuilderExtensions
         throw new InvalidOperationException($"Unexpected submit result: {result}");
     }
   }
+
+  private static ValidationProblem IdempotencyKeyProblem(string error) =>
+    TypedResults.ValidationProblem(new Dictionary<string, string[]>
+    {
+      [IdempotencyHeaders.Key] = [error],
+    });
 
   private static async Task<IResult> GetByIdAsync(
       Guid jobId,

@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Time.Testing;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Coordinator.Jobs;
@@ -16,6 +17,11 @@ namespace TaskFlow.IntegrationTests.Coordinator.Jobs;
 public sealed class JobServiceTests(InfraFixture infra)
 {
   private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+  private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 11, 17, 12, 0, 0, TimeSpan.Zero).AddTicks(1_234_567);
+  private static readonly DateTimeOffset NowInMicroseconds = Now.AddTicks(-7);
+
+  private readonly FakeTimeProvider _time = new(Now);
 
   private static readonly byte[] HashA = SHA256.HashData(Encoding.UTF8.GetBytes("request A"));
   private static readonly byte[] HashB = SHA256.HashData(Encoding.UTF8.GetBytes("request B"));
@@ -36,7 +42,11 @@ public sealed class JobServiceTests(InfraFixture infra)
 
   private async Task<IHost> StartHostAsync()
   {
-    var host = await infra.BuildHostAsync(services => services.AddScoped<JobService>(), Ct);
+    var host = await infra.BuildHostAsync(services =>
+    {
+      services.AddSingleton<TimeProvider>(_time);
+      services.AddScoped<JobService>();
+    }, Ct);
 
     await using var scope = host.Services.CreateAsyncScope();
     await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Database.MigrateAsync(Ct);
@@ -158,22 +168,63 @@ public sealed class JobServiceTests(InfraFixture infra)
   }
 
   [Fact]
-  public async Task StartAtInThePast_IsClampedToCreatedAt()
+  public async Task StartAtInThePast_IsClampedToNow()
   {
     using var host = await StartHostAsync();
 
-    var result = await SubmitAsync(host, null, HashA, Command(startAt: DateTimeOffset.UtcNow.AddDays(-1)));
+    var created = Assert.IsType<SubmitJobResult.Created>(
+      await SubmitAsync(host, null, HashA, Command(startAt: Now.AddDays(-1))));
 
-    var created = Assert.IsType<SubmitJobResult.Created>(result);
-    Assert.Equal(created.Job.CreatedAt, created.Job.StartAt);
-    Assert.Equal(created.Job.CreatedAt, created.Job.DueAt);
+    Assert.Equal(NowInMicroseconds, created.Job.CreatedAt);
+    Assert.Equal(NowInMicroseconds, created.Job.StartAt);
+    Assert.Equal(NowInMicroseconds, created.Job.DueAt);
+  }
+
+  [Fact]
+  public async Task MissingStartAt_IsNow()
+  {
+    using var host = await StartHostAsync();
+
+    var created = Assert.IsType<SubmitJobResult.Created>(await SubmitAsync(host, null, HashA, Command()));
+
+    Assert.Equal(NowInMicroseconds, created.Job.StartAt);
+  }
+
+  [Fact]
+  public async Task FutureStartAt_IsKept()
+  {
+    using var host = await StartHostAsync();
+    var startAt = NowInMicroseconds.AddMinutes(5);
+
+    var created = Assert.IsType<SubmitJobResult.Created>(await SubmitAsync(host, null, HashA, Command(startAt)));
+
+    Assert.Equal(startAt, created.Job.StartAt);
+    Assert.Equal(startAt, created.Job.DueAt);
+  }
+
+  [Fact]
+  public async Task CreatedJob_MatchesStoredRowExactly()
+  {
+    using var host = await StartHostAsync();
+    var startAt = Now.AddMinutes(5).AddTicks(3);
+
+    var created = Assert.IsType<SubmitJobResult.Created>(await SubmitAsync(host, null, HashA, Command(startAt)));
+
+    await using var scope = host.Services.CreateAsyncScope();
+    var stored = await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Jobs
+      .AsNoTracking()
+      .SingleAsync(job => job.CorrelationId == created.Job.CorrelationId, Ct);
+    Assert.Equal(stored.CreatedAt, created.Job.CreatedAt);
+    Assert.Equal(stored.UpdatedAt, created.Job.UpdatedAt);
+    Assert.Equal(stored.StartAt, created.Job.StartAt);
+    Assert.Equal(stored.DueAt, created.Job.DueAt);
   }
 
   [Fact]
   public async Task StartAtWithNonUtcOffset_IsStoredAsSameInstant()
   {
     using var host = await StartHostAsync();
-    var startAt = DateTimeOffset.UtcNow.AddHours(1).ToOffset(TimeSpan.FromHours(3));
+    var startAt = NowInMicroseconds.AddHours(1).ToOffset(TimeSpan.FromHours(3));
 
     var created = Assert.IsType<SubmitJobResult.Created>(
       await SubmitAsync(host, null, HashA, Command(startAt)));
@@ -182,6 +233,7 @@ public sealed class JobServiceTests(InfraFixture infra)
     var stored = await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Jobs
       .AsNoTracking()
       .SingleAsync(job => job.CorrelationId == created.Job.CorrelationId, Ct);
-    Assert.Equal(startAt.UtcDateTime, stored.StartAt.UtcDateTime, TimeSpan.FromMilliseconds(1));
+    Assert.Equal(startAt, stored.StartAt);
+    Assert.Equal(TimeSpan.Zero, stored.StartAt.Offset);
   }
 }

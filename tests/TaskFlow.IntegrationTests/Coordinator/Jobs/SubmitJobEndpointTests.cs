@@ -191,19 +191,61 @@ public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : ICl
   }
 
   [Fact]
-  public async Task ReplayReturnsCurrentStateWithSameBody()
+  public async Task Replay_ReturnsCurrentStateNotTheOriginalResponse()
   {
     var key = Guid.CreateVersion7().ToString();
 
     using var created = await PostAsync(ValidBody, key);
+    Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    var original = await ReadJobAsync(created);
+    Assert.Equal("scheduled", original.Status);
+
+    await using (var scope = Factory.Services.CreateAsyncScope())
+    {
+      await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Jobs
+        .Where(job => job.CorrelationId == original.Id)
+        .ExecuteUpdateAsync(setters => setters
+          .SetProperty(job => job.CurrentState, "running")
+          .SetProperty(job => job.WorkerId, "worker-1"), Ct);
+    }
+
     using var replayed = await PostAsync(ValidBody, key);
 
-    Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     Assert.Equal(HttpStatusCode.OK, replayed.StatusCode);
-    var original = await ReadJobAsync(created);
     var replay = await ReadJobAsync(replayed);
     Assert.Equal(original.Id, replay.Id);
-    Assert.Equal(original.Command, replay.Command);
+    Assert.Equal("running", replay.Status);
+    Assert.Equal("worker-1", replay.WorkerId);
+  }
+
+  [Fact]
+  public async Task Created_TimestampsMatchSubsequentGet()
+  {
+    using var created = await PostAsync("""{"command":"echo hi","timeoutSeconds":10}""");
+    var job = await ReadJobAsync(created);
+
+    using var fetched = await Client.GetAsync(created.Headers.Location, Ct);
+    var stored = await ReadJobAsync(fetched);
+
+    Assert.Equal(stored.CreatedAt, job.CreatedAt);
+    Assert.Equal(stored.StartAt, job.StartAt);
+  }
+
+  [Fact]
+  public async Task RepeatedKeyHeader_Is400()
+  {
+    var request = new HttpRequestMessage(HttpMethod.Post, "/api/jobs")
+    {
+      Content = new StringContent(ValidBody, Encoding.UTF8, "application/json"),
+    };
+    request.Headers.Add(IdempotencyHeaders.Key, ["key-a", "key-b"]);
+
+    using var response = await Client.SendAsync(request, Ct);
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    var problem = await ReadValidationProblemAsync(response);
+    Assert.Contains(IdempotencyHeaders.Key, problem.Errors.Keys);
+    Assert.Equal(0, await CountJobsAsync("key-a,key-b"));
   }
 
   [Fact]
