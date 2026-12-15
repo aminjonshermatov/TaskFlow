@@ -1,6 +1,6 @@
-# TaskFlow — спецификация (v1.7.1)
+# TaskFlow — спецификация (v1.8)
 
-> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; v1.7.1 — `GET /api/jobs`: курсор и ответ, ошибки, строгие числа в JSON; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
+> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; v1.7.1 — `GET /api/jobs`: курсор и ответ, ошибки, строгие числа в JSON; v1.8 — данные попытки только в `job_attempts`, с M1; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
 > Цель проекта — изучить C#/.NET (переход с C++) на реалистичной распределённой системе, местами «как в проде». С v1.2 стек брокера и доступа к данным совпадает с рабочим: RabbitMQ + MassTransit + EF Core.
 
 ---
@@ -126,8 +126,8 @@ stateDiagram-v2
 Терминальные статусы: `succeeded`, `failed`, `timed_out`, `canceled`, `lost`. Переходы описаны в одном месте — `JobStateMachine` (MassTransit `MassTransitStateMachine<JobState>`). Событие с `attempt` не равным текущей попытке игнорируется (fencing). Терминальные строки **не удаляются**: `SetCompletedWhenFinalized` не используем, история job-ов нужна.
 
 **События попытки могут прийти не по порядку (ADR-13).** Воркер публикует `JobStarted(n)` и `JobFinished(n)` подряд, но saga может обработать их в обратном порядке: очередь `job-state` читают все координаторы, блокировка строки (§3.3) упорядочивает обработку, но не по времени публикации, а ретрай на конфликт БД (§4.1) откладывает одно событие, пока проходит другое. Поэтому:
-- `JobFinished(n)` применяется одинаково в `queued` и `running` — те же ветки и тот же общий финальный блок (§15.9). Статус `running` в истории job-а в этом случае пропускается; `WorkerId` берётся из `JobFinished`;
-- `JobStarted(n)` применяется **только в `queued`** (→ `running`); во всех остальных состояниях игнорируется. Fencing по `attempt` здесь недостаточен: в `retrying` `CurrentAttempt` всё ещё равен `n`, и опоздавший `JobStarted(n)` иначе вернул бы job в `running`.
+- `JobFinished(n)` применяется одинаково в `queued` и `running` — те же ветки и тот же общий финальный блок (§15.9). Статус `running` в истории job-а в этом случае пропускается; `worker_id` попытки берётся из `JobFinished`;
+- `JobStarted(n)` **меняет статус только в `queued`** (→ `running`). В остальных состояниях статус не меняется. Fencing по `attempt` здесь недостаточен: в `retrying` `CurrentAttempt` всё ещё равен `n`, и опоздавший `JobStarted(n)` иначе вернул бы job в `running`. Опоздавший `JobStarted(n)` после `JobFinished(n)` при `n == CurrentAttempt` только дописывает `started_at` (и `worker_id`, если пуст) в строку попытки `n` (§5.2, ADR-17).
 
 ### 3.2. Счастливый путь
 
@@ -151,7 +151,7 @@ sequenceDiagram
     end
     PG-->>MQ: доставка outbox → JobDue
     MQ->>S: JobDue
-    S->>PG: state=queued, attempt=1, outbox: RunJob(1); COMMIT
+    S->>PG: state=queued, attempt=1, INSERT job_attempts(1), outbox: RunJob(1); COMMIT
     PG-->>MQ: доставка outbox → очередь run-job
     MQ->>W: RunJob(1), Redelivered = false
     W->>MQ: Publish JobStarted(1)
@@ -159,7 +159,7 @@ sequenceDiagram
     W->>MQ: Publish JobFinished(1, succeeded)
     W->>MQ: ack RunJob (после подтверждения публикации)
     MQ->>S: JobStarted, JobFinished
-    S->>PG: running → succeeded, job_attempts, outbox: JobStatusChanged; COMMIT
+    S->>PG: running → succeeded, UPDATE job_attempts(1), outbox: JobStatusChanged; COMMIT
     PG-->>MQ: JobStatusChanged (fanout на все координаторы)
     MQ-->>API: JobStatusChanged
     API-->>UI: SSE: job updated → UI перезапрашивает job
@@ -174,7 +174,7 @@ sequenceDiagram
 | Координатор упал во время транзакции Dispatcher-а или saga | Транзакция откатилась: ни состояние, ни сообщения из outbox не записаны. Событие не ack-нуто → повторная доставка, другой координатор обработает |
 | Координатор упал после COMMIT, но до доставки outbox | Сообщения лежат в outbox-таблице, их доставит outbox-сервис любого координатора |
 | Событие доставлено повторно | Inbox MassTransit отсекает по `MessageId`; плюс saga игнорирует события с устаревшим `attempt` |
-| `JobFinished(n)` обработан раньше `JobStarted(n)` (разные координаторы, ретрай на конфликт БД) | Saga применяет `JobFinished` прямо из `queued` (терминальный статус или `retrying`); опоздавший `JobStarted(n)` игнорируется — он применяется только в `queued` (§3.1, ADR-13) |
+| `JobFinished(n)` обработан раньше `JobStarted(n)` (разные координаторы, ретрай на конфликт БД) | Saga применяет `JobFinished` прямо из `queued` (терминальный статус или `retrying`); опоздавший `JobStarted(n)` статус не меняет (статус он меняет только в `queued`), а только дописывает `started_at` попытки (§3.1, ADR-13, ADR-17) |
 | Под воркера убит (`kill -9`, OOM) | ОС закрывает TCP → RabbitMQ сразу возвращает `RunJob(n)` в очередь → другой воркер получает его с `Redelivered = true`, **не запускает**, публикует `AttemptLost(n)` → saga: ретрай (`retrying`, `due_at = now + backoff`) или `lost` |
 | Сеть до воркера пропала, процесс жив | RabbitMQ замечает по heartbeat (10–15 с) и возвращает `RunJob` в очередь — дальше как выше. Воркер, потеряв соединение, сам убивает процесс (self-fencing): ack по старому каналу уже невозможен |
 | Соединение живо, но код воркера завис | Ловится только `consumer_timeout` очереди `run-job` (выше максимального таймаута job-а). Известное ограничение MVP; дальше — lease попытки в saga |
@@ -255,19 +255,32 @@ public sealed class JobState : SagaStateMachineInstance      // таблица j
 
     public int CurrentAttempt { get; set; }
     public DateTimeOffset? DueAt { get; set; }               // когда Dispatcher должен разбудить
-    public string? WorkerId { get; set; }
-    public int? ExitCode { get; set; }
-    public string? Error { get; set; }
     public DateTimeOffset? CancelRequestedAt { get; set; }
 
     public string? IdempotencyKey { get; set; }
     public byte[]? RequestHash { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
-    public DateTimeOffset? FinishedAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }          // переход в терминальный статус, часы saga
     public DateTimeOffset UpdatedAt { get; set; }
+
+    public List<JobAttempt> Attempts { get; set; } = [];     // saga загружает через Include (ниже)
+}
+
+public sealed class JobAttempt                               // таблица job_attempts, с M1 (ADR-17)
+{
+    public Guid JobId { get; set; }                          // PK (JobId, Attempt), FK → jobs
+    public int Attempt { get; set; }
+    public string? WorkerId { get; set; }                    // null, пока воркер не отозвался
+    public JobResult? Result { get; set; }
+    public int? ExitCode { get; set; }
+    public string? Error { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }           // часы воркера (JobStarted)
+    public DateTimeOffset? FinishedAt { get; set; }          // часы воркера (JobFinished)
 }
 ```
+
+Всё, что относится к попытке (воркер, время старта и конца по часам воркера, результат, код выхода, ошибка), хранится **только** в `job_attempts`. В `jobs` — состояние job-а целиком. `jobs.finished_at` и `job_attempts.finished_at` — разные моменты: первое — когда saga перевела job в терминальный статус (по её `TimeProvider`), второе — когда процесс закончился на воркере. Терминальный job может не иметь завершённой попытки (cancel из `scheduled` в M3, `lost` в M2).
 
 `RetryOn` живёт в `TaskFlow.Contracts.Jobs` (ADR-12):
 
@@ -287,37 +300,43 @@ public enum RetryOn
 | Таблица | Что | Ключи и индексы |
 |---|---|---|
 | `jobs` | строка saga = job | PK `correlation_id`; частичный индекс `due_at where due_at is not null`; уникальный частичный `idempotency_key where idempotency_key is not null`; `(current_state, correlation_id desc)` для списков; CHECK `ck_jobs_start_at_not_before_created_at`: `start_at >= created_at` (§5.3, ADR-16) |
-| `job_attempts` | история попыток: `job_id`, `attempt`, `worker_id`, `started_at`, `finished_at`, `result`, `exit_code` | PK `(job_id, attempt)` |
+| `job_attempts` | попытки (с M1, ADR-17): `job_id`, `attempt`, `worker_id`, `started_at`, `finished_at`, `result`, `exit_code`, `error`; строка создаётся на `JobDue` (§5.2), поэтому всё, кроме ключа, nullable | PK `(job_id, attempt)`; FK `job_id` → `jobs` (cascade) |
 | `workers` | heartbeat-ы: `id`, `host`, `running_job_id`, `last_seen_at` | PK `id`; «живой» = `last_seen_at > now() - 15 s` |
 | `inbox_state`, `outbox_message`, `outbox_state` | таблицы MassTransit (`AddInboxStateEntity`, `AddOutboxMessageEntity`, `AddOutboxStateEntity`) | создаются той же миграцией |
 
-Saga-репозиторий MassTransit: EF Core, **пессимистичная** конкурентность (`ConcurrencyMode.Pessimistic`) и Postgres-блокировки (`UsePostgres()`): по умолчанию MassTransit генерирует блокировки в стиле SQL Server.
+Saga-репозиторий MassTransit: EF Core, **пессимистичная** конкурентность (`ConcurrencyMode.Pessimistic`) и Postgres-блокировки (`UsePostgres()`): по умолчанию MassTransit генерирует блокировки в стиле SQL Server. Попытки загружаются вместе со строкой saga (`CustomizeQuery(q => q.Include(j => j.Attempts))`): без этого saga не видит уже записанную попытку и вставляет её второй раз (нарушение PK). Попыток не больше `MaxAttempts`, поэтому грузятся все. Блокировку берёт строка `jobs`, попытки меняются только под ней.
 
 ### 5.2. Как saga выдаёт попытки
 
 ```
-событие JobStarted(n):
-  state = queued и n == CurrentAttempt             → state = running, WorkerId
-  иначе                                            → игнорировать (устаревшее/дубль/опоздало после JobFinished)
+событие JobStarted(n):                             (attempt[n] — строка job_attempts попытки n)
+  n != CurrentAttempt                              → игнорировать (устаревшее)
+  state = queued                                   → attempt[n]: worker_id, started_at; state = running
+  терминальный статус (опоздал после JobFinished)   → attempt[n]: started_at ??= …, worker_id ??= …; статус не меняется
+  иначе (running — дубль; retrying, M2)            → игнорировать
 
 событие JobFinished(n, succeeded):                 (в queued и running одинаково, §3.1)
   n != CurrentAttempt                              → игнорировать
-  иначе                                            → succeeded
+  иначе                                            → attempt[n]: worker_id, result, exit_code, error, finished_at;
+                                                     FinishedAt = now; succeeded
 
 событие AttemptLost(n) или JobFinished(n, failed/timed_out):   (JobFinished — в queued и running)
   n != CurrentAttempt                              → игнорировать (устаревшее/дубль)
+  attempt[n]: result (+ для JobFinished: worker_id, exit_code, error, finished_at)
   RetryOn.HasFlag(причина) и n < MaxAttempts        → state = retrying, DueAt = now + backoff
-  иначе                                            → терминальный статус (lost / failed / timed_out)
+  иначе                                            → FinishedAt = now; терминальный статус (lost / failed / timed_out)
 
   причина: AttemptLost → Lost; JobFinished(failed) → Failed; JobFinished(timed_out) → TimedOut
 
 событие JobDue:
-  state = scheduled → CurrentAttempt = 1;   state = queued; Send RunJob(attempt 1)
-  state = retrying  → CurrentAttempt += 1;  state = queued; Send RunJob(attempt n+1)
+  state = scheduled → CurrentAttempt = 1;   INSERT attempt[1];   state = queued; Send RunJob(attempt 1)
+  state = retrying  → CurrentAttempt += 1;  INSERT attempt[n+1]; state = queued; Send RunJob(attempt n+1)
   иначе             → игнорировать (job отменён или уже идёт)
 ```
 
-Всё это — одна транзакция: строка saga + запись в `outbox_message` (+ `inbox_state` для входящего события). После COMMIT outbox-сервис отправляет `RunJob` в RabbitMQ. Отправить сообщение, «забыв» сохранить состояние, или наоборот — невозможно.
+Строка попытки создаётся, когда saga **выдаёт** попытку (`JobDue`): строка есть = попытка выдана. `worker_id` и `started_at` появляются позже, а при `AttemptLost` могут не появиться вовсе. Если строки текущей попытки нет (job перешёл в `queued` до миграции v1.8), saga создаёт её при первом событии попытки.
+
+Всё это — одна транзакция: строка saga + строки `job_attempts` + запись в `outbox_message` (+ `inbox_state` для входящего события). После COMMIT outbox-сервис отправляет `RunJob` в RabbitMQ. Отправить сообщение, «забыв» сохранить состояние, или наоборот — невозможно.
 
 ### 5.3. Создание с Idempotency-Key
 
@@ -479,7 +498,7 @@ Consume(RunJob job):
 |---|---|---|
 | POST | `/api/jobs` | Создать job (заголовок `Idempotency-Key` — необязательный) → см. таблицу ответов ниже |
 | GET | `/api/jobs?status=&limit=50&after=<id>` | Список, keyset-пагинация по UUIDv7 → `{ items, nextAfter }`, см. ниже |
-| GET | `/api/jobs/{id}` | Job + попытки (попытки — с M2, когда появится `job_attempts`); `404`, если нет |
+| GET | `/api/jobs/{id}` | Job + попытки (`attempts`); `404`, если нет |
 | POST | `/api/jobs/{id}/cancel` | `202 Accepted` (решение принимает saga); `409`, если job уже терминальный |
 | GET | `/api/jobs/{id}/logs/stream` | SSE: история из RabbitMQ Stream (до 24 ч) + live |
 | GET | `/api/events/stream` | SSE: `job-updated {jobId, status}` |
@@ -518,7 +537,9 @@ Idempotency-Key: 6f1c2a1e-8a52-4d3b-9a0e-2b7f0c9d4e11
 
 Порядок проверок: формат ключа → валидация тела → `INSERT` → при конфликте сравнение отпечатков.
 
-**Job в ответах** (`POST`, `GET /api/jobs/{id}`, элементы списка): `id`, `command`, `timeoutSeconds`, `retry`, `currentAttempt`, `status`, `workerId`, `exitCode`, `createdAt`, `startAt`, `dueAt`, `finishedAt`. `startAt` есть всегда (ADR-16); `workerId`, `exitCode`, `dueAt`, `finishedAt` — `null`, пока не заполнены. `status` — одно из `scheduled`, `queued`, `running`, `succeeded`, `failed`, `timed_out`, `lost`, `retrying`, `canceled` (§3.1).
+**Job в ответах** (`POST`, `GET /api/jobs/{id}`, элементы списка): `id`, `command`, `timeoutSeconds`, `retry`, `currentAttempt`, `status`, `createdAt`, `startAt`, `dueAt`, `finishedAt`. `startAt` есть всегда (ADR-16); `dueAt`, `finishedAt` — `null`, пока не заполнены; `finishedAt` — момент перехода в терминальный статус (§5.1). `status` — одно из `scheduled`, `queued`, `running`, `succeeded`, `failed`, `timed_out`, `lost`, `retrying`, `canceled` (§3.1).
+
+**Попытки** — только в `GET /api/jobs/{id}`: `attempts: [{ attempt, workerId, result, exitCode, error, startedAt, finishedAt }]`, по возрастанию `attempt`; всё, кроме `attempt`, может быть `null` (попытка выдана, воркер ещё не отозвался; опоздавший `JobStarted`, §3.1). `result` — `succeeded`, `failed`, `timed_out`, `canceled`, `lost` (как статусы). `startedAt`/`finishedAt` — по часам воркера. В элементах списка и в ответе `POST` поля `attempts` **нет** (не `null`, а отсутствует): список остаётся одним запросом к `jobs` по индексу, без join-а, а детали попыток UI берёт из карточки job-а. Понадобится в списке, например, `workerId` текущей попытки — его добавят отдельным полем через подзапрос в проекции.
 
 **Список `GET /api/jobs`** — keyset-пагинация по `id` (UUIDv7), новые сверху, без `OFFSET`:
 
@@ -565,7 +586,7 @@ Idempotency-Key: 6f1c2a1e-8a52-4d3b-9a0e-2b7f0c9d4e11
 | `taskflow.jobs.idempotent_replays{result=replayed\|mismatch}` | counter | API |
 | `taskflow.jobs.dispatched` | counter | Dispatcher |
 | `taskflow.jobs.finished{result}` | counter | saga |
-| `taskflow.job.schedule_lag` (start_at → started) | histogram, s | saga |
+| `taskflow.job.schedule_lag` (`jobs.start_at` → `job_attempts.started_at` первой попытки) | histogram, s | saga |
 | `taskflow.job.duration` | histogram, s | Worker |
 | `taskflow.job.attempts_lost` | counter | Worker (`Redelivered` → `AttemptLost`) |
 | `taskflow.worker.busy` | up-down counter | Worker |
@@ -577,7 +598,7 @@ Idempotency-Key: 6f1c2a1e-8a52-4d3b-9a0e-2b7f0c9d4e11
 | Метрика | Алерт, когда… | Что ловит |
 |---|---|---|
 | Возраст самого старого `queued` job-а | > 1–2 мин | Воркеров нет или они не успевают |
-| Число `running` job-ов, где `now > started_at + timeout + grace` | > 0 | Застрявшие job-ы (зависший воркер при живом соединении, пропавшее сообщение) |
+| Число `running` job-ов, где `now > started_at + timeout + grace` (`started_at` текущей попытки, join с `job_attempts`) | > 0 | Застрявшие job-ы (зависший воркер при живом соединении, пропавшее сообщение) |
 | Число живых воркеров (таблица `workers`) | = 0 при непустой `run-job` | Все воркеры мертвы |
 | Сообщения в `*_error` очередях | > 0 | Исключения в consumer-ах |
 
@@ -791,7 +812,7 @@ flowchart LR
 - **Рассматривали:** игнорировать `JobFinished` в `queued` (job зависает навсегда — второго `JobFinished` не будет); оставить исключение и полагаться на ретрай (работает, только пока хватает ретраев; ретрай на `job-state` — для конфликтов БД, а не для упорядочивания); гарантировать порядок — single active consumer на `job-state` или партиционирование по `JobId` (первое убивает масштабирование saga, второе работает только внутри процесса).
 - **Решение:** `JobFinished(n)` применяется в `queued` так же, как в `running`; `JobStarted(n)` — только в `queued`, в остальных состояниях игнорируется.
 - **Почему:** job никогда не зависает из-за порядка доставки; логика терминальных переходов одна для двух состояний.
-- **Цена:** статус `running` иногда пропускается (в SSE и истории); `WorkerId` берётся из `JobFinished`; `started_at` попытки при опоздавшем `JobStarted` не заполняется (§16).
+- **Цена:** статус `running` иногда пропускается (в SSE и истории); `worker_id` попытки берётся из `JobFinished`; `started_at` попытки при опоздавшем `JobStarted` появляется позже результата (с v1.8 опоздавший `JobStarted` дописывает его без смены статуса, ADR-17).
 
 ### ADR-14. Процессы попытки — в cgroup v2, песочница — bwrap (v1.5)
 - **Проблема:** до v1.5 §6.3 полагался на `Process.Kill(entireProcessTree: true)`. На Linux он ищет потомков по `ppid` в `/proc`, а `bash -c "sleep 999 &"` оставляет фоновый процесс, переподвешенный к init: дерево его не находит, процесс живёт дальше и держит открытыми pipe-ы stdout/stderr (чтение логов не получает EOF). SIGTERM, отправленный только bash-у, тоже не доходит до его детей. Кроме того, job видел файлы и процессы воркера.
@@ -826,6 +847,16 @@ flowchart LR
 - **Решение:** `start_at = due_at = max(startAt ?? now, now)`; отпечаток считается от запроса как пришёл (§5.3), поэтому повтор совпадает. Инвариант закреплён в БД: CHECK `start_at >= created_at` (§5.1).
 - **Цена:** клиент не узнаёт, что его `startAt` проигнорирован (видно только по `startAt = createdAt` в ответе); вставка в обход сервиса с прошлым `start_at` упадёт на CHECK (`23514`).
 
+### ADR-17. Данные попытки — только в `job_attempts`, с M1 (v1.8)
+- **Проблема:** приёмке M1 (#35) нужен момент старта попытки («`startAt` через 10 с → старт через 10 ± 1 с»). `JobStarted.StartedAt` приходил в saga, но не сохранялся. Данные попытки (`worker_id`, `exit_code`, `error`) жили в `jobs`, а таблица `job_attempts` с теми же полями была запланирована на M2 — в M2 одни и те же данные лежали бы в двух местах.
+- **Рассматривали:**
+  - колонка `jobs.started_at` рядом с `worker_id`/`exit_code` — одна миграция, но второе место хранения для M2; при ретрае (`retrying → queued`) в API до нового `JobStarted` виден `startedAt` прошлой попытки при статусе `queued`;
+  - суррогатный `attempt_id` в `jobs` как ссылка на текущую попытку — не нужен: естественный ключ `(job_id, attempt)` уже есть, номер попытки ходит во всех сообщениях и служит fencing-токеном (§4.2), а `CurrentAttempt` и есть ссылка;
+  - строка попытки на первом из `JobStarted`/`JobFinished` — нет признака «попытка выдана, воркер не отозвался», а `AttemptLost` (M2) пришлось бы обрабатывать отдельно.
+- **Решение:** `job_attempts` пишется с M1. Строку создаёт saga на `JobDue` (вместе с `RunJob`); `JobStarted`/`JobFinished`/`AttemptLost` её заполняют. `worker_id`, `exit_code`, `error` из `jobs` удалены; `jobs.finished_at` — время терминального статуса по часам saga, `job_attempts.started_at`/`finished_at` — по часам воркера. Saga загружает попытки через `Include` под той же пессимистичной блокировкой строки `jobs` (§5.1). Опоздавший `JobStarted(n)` дописывает `started_at` без смены статуса (закрывает §16 вопрос 8). API: `attempts` только в `GET /api/jobs/{id}` (§7). В M2 модель не меняется — добавляются только следующие попытки.
+- **Почему:** одно место для каждого факта; история попыток готова до ретраев; закрытие вопроса 8 даётся бесплатно; лишней миграции «добавить колонку → перенести → удалить» в M2 не будет.
+- **Цена:** часть M2 переехала в M1; каждая загрузка saga тянет попытки (join); `Include` проверяется только интеграционным тестом (in-memory harness MassTransit его не требует); из ответов job-а пропали `workerId`/`exitCode` (ломающее изменение API до первого релиза); в списке job-ов нет воркера и кода выхода.
+
 ---
 
 ## 12. План работ и критерии готовности
@@ -833,8 +864,8 @@ flowchart LR
 | Веха | Содержание | Готово, когда… |
 |---|---|---|
 | **M0. Фундамент** | `src/` + CPM + `Directory.Build.props`; удалён gRPC; контракты сообщений; compose: RabbitMQ (stream, prometheus), otel-lgtm; `TaskFlow.Persistence` + EF Core-миграции; Migrator применяет миграции и создаёт stream; `ServiceDefaults`; тестовые проекты; **CI** и защита `master` | `docker compose up` поднимает всё; схема в Postgres создана миграциями EF Core; в management UI виден stream `taskflow.job-logs`; интеграционный тест на это проходит; PR не мержится без зелёного CI |
-| **M1. Happy path** | `JobStateMachine` (saga, EF Core, inbox/outbox); `POST/GET /api/jobs` с `Idempotency-Key`; Dispatcher (`due_at`); воркер выполняет `bash -c` с таймаутом в cgroup попытки (§6.3); очередь `run-job` (quorum, `x-consumer-timeout`) объявляет Migrator; **публикация образов в GHCR** (`publish.yml`) | `echo hi` доходит до `succeeded`, `WorkerId` и `ExitCode = 0` заполнены (порядок переходов, включая `JobFinished` раньше `JobStarted`, проверяют unit-тесты saga); job со `startAt` через 10 с стартует через 10 ± 1 с; 10 параллельных `POST` с одним ключом → ровно один job; `sleep 60` с timeout 5 → `timed_out` за ≤ 16 с; после `bash -c "sleep 999 &"` и после таймаута в cgroup попытки не осталось процессов, сама cgroup удалена; merge в `master` публикует образы `:master` и `:sha-*` |
-| **M2. Надёжность** | Правило `Redelivered` → `AttemptLost`; ретраи per-job с backoff через `retrying` + `due_at`; `job_attempts`; self-fencing при потере соединения; graceful shutdown; песочница **bwrap** (§6.3) | `kill -9` воркера посреди job-а с `max_attempts=2` → job доделывает другой воркер; с `max_attempts=1` → `lost`, команда **не** запускается повторно; отрезанный от RabbitMQ воркер убивает процесс; в job-е `ps aux` показывает только его процессы, запись вне workdir и `/tmp` запрещена, `curl` наружу работает |
+| **M1. Happy path** | `JobStateMachine` (saga, EF Core, inbox/outbox); попытки в `job_attempts` (ADR-17); `POST/GET /api/jobs` с `Idempotency-Key`; Dispatcher (`due_at`); воркер выполняет `bash -c` с таймаутом в cgroup попытки (§6.3); очередь `run-job` (quorum, `x-consumer-timeout`) объявляет Migrator; **публикация образов в GHCR** (`publish.yml`) | `echo hi` доходит до `succeeded`, у попытки заполнены `workerId` и `exitCode = 0` (порядок переходов, включая `JobFinished` раньше `JobStarted`, проверяют unit-тесты saga); job со `startAt` через 10 с стартует через 10 ± 1 с (`startedAt` попытки − `startAt`); 10 параллельных `POST` с одним ключом → ровно один job; `sleep 60` с timeout 5 → `timed_out` за ≤ 16 с; после `bash -c "sleep 999 &"` и после таймаута в cgroup попытки не осталось процессов, сама cgroup удалена; merge в `master` публикует образы `:master` и `:sha-*` |
+| **M2. Надёжность** | Правило `Redelivered` → `AttemptLost`; ретраи per-job с backoff через `retrying` + `due_at` (новые строки `job_attempts`); self-fencing при потере соединения; graceful shutdown; песочница **bwrap** (§6.3) | `kill -9` воркера посреди job-а с `max_attempts=2` → job доделывает другой воркер; с `max_attempts=1` → `lost`, команда **не** запускается повторно; отрезанный от RabbitMQ воркер убивает процесс; в job-е `ps aux` показывает только его процессы, запись вне workdir и `/tmp` запрещена, `curl` наружу работает |
 | **M3. Cancel + логи + воркеры** | `CancelJobRequested` → `CancelJob` (fanout); логи через RabbitMQ Stream; SSE логов и событий; heartbeat-ы и `/api/workers` | Cancel запущенного job-а убивает процесс за ≤ 2 с; строки логов появляются в `curl -N` за < 1 с; новое SSE-подключение получает историю логов |
 | **M4. Angular UI** | 4 страницы, сгенерированный клиент | Весь сценарий M1–M3 можно пройти мышкой |
 | **M5. Observability** | Сквозной трейс (MassTransit + свой `ActivitySource`); метрики и алерты из §9; дашборд | В Tempo один трейс от POST до финального статуса; на дашборде schedule lag p95, throughput, длины очередей |
@@ -1005,7 +1036,7 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 5. Сколько хранить `Idempotency-Key`: бессрочно вместе с job-ом (MVP) или с TTL (например, 24 ч, как у Stripe)?
 6. Сделать ли `Idempotency-Key` обязательным для `POST /api/jobs` (`400` без него) или оставить необязательным?
 7. Поддержка MassTransit v8 (open source) заканчивается в конце 2026 года: переходить на коммерческую v9 или на другой фреймворк, когда это станет актуально?
-8. Заполнять ли `job_attempts.started_at` из опоздавшего `JobStarted(n)` (пришёл после `JobFinished(n)`, ADR-13) без смены статуса? (MVP: нет — `started_at` остаётся пустым.)
+8. ~~Заполнять ли `job_attempts.started_at` из опоздавшего `JobStarted(n)` (пришёл после `JobFinished(n)`, ADR-13) без смены статуса?~~ **Решено в v1.8:** да, при `n == CurrentAttempt` в терминальном статусе (§5.2, ADR-17).
 9. Как дать контейнеру воркера делегированную cgroup v2 (M1) и user namespaces + немаскированный `/proc` для bwrap (M2) с минимальными правами — в k8s (securityContext, seccomp-профиль, cgroupns, `procMount`, `hostUsers: false`) и в CI? Проверить экспериментом в M2 (bwrap) и M6 (k8s); `privileged` — только как временная мера. **Compose, cgroup (v1.6):** `cgroup: private` + `writable-cgroups=true`, без `privileged` и capabilities (§6.3).
 
 ---
@@ -1014,7 +1045,8 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 
 | Версия | Дата | Изменения |
 |---|---|---|
-| **v1.7.1** | 2026-12-15 | `GET /api/jobs`: ответ `{ items, nextAfter }`, `limit` 1–200 (по умолчанию 50, вне диапазона → `400`), неизвестный `status` → `400`, `nextAfter = null` на последней странице (`limit + 1`), порядок внутри миллисекунды; поля job-а в ответах (`currentAttempt`, `dueAt`, `startAt` не `null`); `GET /api/jobs/{id}` → `404`; числа в JSON только числами (`400` на строку); OpenAPI во всех окружениях, Scalar — только в Development; `integer`, enum `status` и `503` в OpenAPI (§7) |
+| **v1.8** | 2026-12-15 | Данные попытки — только в `job_attempts`, с M1: строка создаётся на `JobDue`, заполняется `JobStarted`/`JobFinished`/`AttemptLost`; `worker_id`, `exit_code`, `error` удалены из `jobs`; `jobs.finished_at` — время терминального статуса по часам saga, `started_at`/`finished_at` попытки — по часам воркера; saga грузит попытки через `Include`; опоздавший `JobStarted` дописывает `started_at` без смены статуса (закрыт §16 вопрос 8); API: `workerId`/`exitCode` убраны из job-а, `attempts` только в `GET /api/jobs/{id}`; DoD M1 — по полям попытки (§3.1, §3.2, §3.3, §5.1, §5.2, §7, §9, §12, §16, ADR-13, ADR-17) |
+| v1.7.1 | 2026-12-15 | `GET /api/jobs`: ответ `{ items, nextAfter }`, `limit` 1–200 (по умолчанию 50, вне диапазона → `400`), неизвестный `status` → `400`, `nextAfter = null` на последней странице (`limit + 1`), порядок внутри миллисекунды; поля job-а в ответах (`currentAttempt`, `dueAt`, `startAt` не `null`); `GET /api/jobs/{id}` → `404`; числа в JSON только числами (`400` на строку); OpenAPI во всех окружениях, Scalar — только в Development; `integer`, enum `status` и `503` в OpenAPI (§7) |
 | v1.7 | 2026-12-15 | `POST /api/jobs`: `startAt` необязателен, прошедший приводится к времени создания, CHECK `start_at >= created_at`; шаг 2 при конфликте читает строку целиком (текущее состояние); каноническая форма отпечатка (UTC, сортированный `retryOn`, версия формата); время усекается до микросекунд; `retry` в ответах `POST`; формат ключа — видимый ASCII, повторный заголовок → `400`; `503` + `Retry-After` для транзиентных ошибок Npgsql, в том числе обёрнутых EF Core; `Location` может быть абсолютным; сценарий «обрыв после COMMIT» (§3.3, §5.1, §5.3, §7, ADR-16) |
 | v1.6 | 2026-12-04 | Очередь `run-job` (exchange → quorum-очередь с `x-consumer-timeout`) объявляет Migrator, saga шлёт с `bind=false`: иначе send-сторона MassTransit объявляет её classic и брокер закрывает канал (`PRECONDITION_FAILED`). `x-consumer-timeout` — в M1. Права воркера в compose: `cgroup: private` + `writable-cgroups=true`, non-root, без `privileged` и capabilities (§2.1, §4.1, §6.3, §10.1, §10.3, §12, §16, ADR-15) |
 | v1.5 | 2026-12-02 | Процессы попытки — в своей cgroup v2: SIGTERM всем процессам cgroup → grace → `cgroup.kill`, конец — `populated 0`; без делегированной cgroup воркер падает на старте; `entireProcessTree` не находит сирот, переподвешенных к init. С M2 — песочница bwrap (файлы, процессы; сеть общая с подом). Права контейнера — открытый вопрос (§1.1 F3, §1.2, §2.2, §3.3, §6.1, §6.3, §10.1, §10.2, §10.4, §12, §13, §14, §16, ADR-14) |
