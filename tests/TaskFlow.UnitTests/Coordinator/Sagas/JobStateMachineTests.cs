@@ -36,22 +36,35 @@ public sealed class JobStateMachineTests
     var job = Instance(harness, jobId);
     Assert.Equal(1, job.CurrentAttempt);
     Assert.Equal(harness.Time.GetUtcNow(), job.UpdatedAt);
+
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(jobId, attempt.JobId);
+    Assert.Equal(1, attempt.Attempt);
+    Assert.Null(attempt.WorkerId);
+    Assert.Null(attempt.StartedAt);
+    Assert.Null(attempt.Result);
   }
 
   [Fact]
-  public async Task JobStarted_in_queued_moves_to_running_and_records_worker()
+  public async Task JobStarted_in_queued_moves_to_running_and_records_worker_and_start_time()
   {
     await using var harness = await JobStateMachineHarness.StartAsync();
     var jobId = Seed(harness, m => m.Queued, attempt: 1);
+    var startedAt = harness.Time.GetUtcNow();
     harness.Time.Advance(Step);
 
-    var consumed = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1));
+    var consumed = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1, startedAt));
 
     Assert.Null(consumed.Exception);
     Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Running));
     var job = Instance(harness, jobId);
-    Assert.Equal(WorkerId, job.WorkerId);
     Assert.Equal(harness.Time.GetUtcNow(), job.UpdatedAt);
+    Assert.Null(job.FinishedAt);
+
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(WorkerId, attempt.WorkerId);
+    Assert.Equal(startedAt, attempt.StartedAt);
+    Assert.Null(attempt.Result);
   }
 
   [Theory]
@@ -73,11 +86,15 @@ public sealed class JobStateMachineTests
     Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.GetState(expectedState)));
     var job = Instance(harness, jobId);
     Assert.Equal(expectedState, job.CurrentState);
-    Assert.Equal(WorkerId, job.WorkerId);
-    Assert.Equal(exitCode, job.ExitCode);
-    Assert.Equal(error, job.Error);
-    Assert.Equal(finishedAt, job.FinishedAt);
+    Assert.Equal(harness.Time.GetUtcNow(), job.FinishedAt);
     Assert.Equal(harness.Time.GetUtcNow(), job.UpdatedAt);
+
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(WorkerId, attempt.WorkerId);
+    Assert.Equal(result, attempt.Result);
+    Assert.Equal(exitCode, attempt.ExitCode);
+    Assert.Equal(error, attempt.Error);
+    Assert.Equal(finishedAt, attempt.FinishedAt);
   }
 
   [Fact]
@@ -97,22 +114,54 @@ public sealed class JobStateMachineTests
 
     Assert.False(await harness.Harness.Consumed.Any(x => x.Exception is not null, Ct));
     Assert.Single(SentRunJobs(harness, jobId));
+
+    var attempt = Assert.Single(Instance(harness, jobId).Attempts);
+    Assert.Equal(1, attempt.Attempt);
+    Assert.Equal(WorkerId, attempt.WorkerId);
+    Assert.NotNull(attempt.StartedAt);
+    Assert.Equal(JobResult.Succeeded, attempt.Result);
   }
 
   [Fact]
-  public async Task JobFinished_in_queued_completes_job_and_late_JobStarted_is_ignored()
+  public async Task JobFinished_in_queued_completes_job_and_late_JobStarted_only_records_start_time()
   {
     await using var harness = await JobStateMachineHarness.StartAsync();
     var jobId = Seed(harness, m => m.Queued, attempt: 1);
+    var startedAt = harness.Time.GetUtcNow();
+    harness.Time.Advance(Step);
 
     var finished = await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Succeeded));
     Assert.Null(finished.Exception);
     Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Succeeded));
-    Assert.Equal(WorkerId, Instance(harness, jobId).WorkerId);
+    var attempt = Assert.Single(Instance(harness, jobId).Attempts);
+    Assert.Equal(WorkerId, attempt.WorkerId);
+    Assert.Null(attempt.StartedAt);
 
-    var started = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1));
+    var started = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1, startedAt));
     Assert.Null(started.Exception);
-    Assert.Equal(harness.Machine.Succeeded.Name, Instance(harness, jobId).CurrentState);
+    var job = Instance(harness, jobId);
+    Assert.Equal(harness.Machine.Succeeded.Name, job.CurrentState);
+    attempt = Assert.Single(job.Attempts);
+    Assert.Equal(startedAt, attempt.StartedAt);
+    Assert.Equal(JobResult.Succeeded, attempt.Result);
+  }
+
+  [Fact]
+  public async Task Late_JobStarted_with_stale_attempt_in_terminal_state_is_ignored()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Succeeded, attempt: 2);
+    var updatedAt = harness.Time.GetUtcNow();
+    harness.Time.Advance(Step);
+
+    var consumed = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1));
+
+    Assert.Null(consumed.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(updatedAt, job.UpdatedAt);
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(2, attempt.Attempt);
+    Assert.Null(attempt.StartedAt);
   }
 
   [Theory]
@@ -141,7 +190,9 @@ public sealed class JobStateMachineTests
     Assert.Null(consumed.Exception);
     var job = Instance(harness, jobId);
     Assert.Equal(harness.Machine.Queued.Name, job.CurrentState);
-    Assert.Null(job.WorkerId);
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Null(attempt.WorkerId);
+    Assert.Null(attempt.StartedAt);
   }
 
   [Theory]
@@ -158,13 +209,14 @@ public sealed class JobStateMachineTests
     var job = Instance(harness, jobId);
     Assert.Equal(state, job.CurrentState);
     Assert.Null(job.FinishedAt);
+    Assert.Null(Assert.Single(job.Attempts).Result);
   }
 
   [Theory]
   [InlineData("succeeded")]
   [InlineData("failed")]
   [InlineData("timed_out")]
-  public async Task Events_in_terminal_state_do_not_change_job(string state)
+  public async Task JobDue_and_JobFinished_in_terminal_state_do_not_change_job(string state)
   {
     await using var harness = await JobStateMachineHarness.StartAsync();
     var jobId = Seed(harness, m => m.GetState(state), attempt: 1);
@@ -172,11 +224,9 @@ public sealed class JobStateMachineTests
     harness.Time.Advance(Step);
 
     var due = await PublishAndWaitAsync(harness, new JobDue(jobId));
-    var started = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1));
     var finished = await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Failed));
 
     Assert.Null(due.Exception);
-    Assert.Null(started.Exception);
     Assert.Null(finished.Exception);
     Assert.Empty(SentRunJobs(harness, jobId));
     var job = Instance(harness, jobId);
@@ -230,6 +280,10 @@ public sealed class JobStateMachineTests
       job.CurrentAttempt = attempt;
       job.CreatedAt = now;
       job.UpdatedAt = now;
+      if (attempt > 0)
+      {
+        job.Attempts.Add(new JobAttempt { JobId = jobId, Attempt = attempt });
+      }
     });
     return jobId;
   }
@@ -250,8 +304,8 @@ public sealed class JobStateMachineTests
   private static List<RunJob> SentRunJobs(JobStateMachineHarness harness, Guid jobId) =>
     [.. harness.Harness.Sent.Select<RunJob>(x => x.Context.Message.JobId == jobId, Ct).Select(x => x.Context.Message)];
 
-  private static JobStarted Started(Guid jobId, int attempt) =>
-    new(jobId, attempt, WorkerId, DateTimeOffset.UnixEpoch);
+  private static JobStarted Started(Guid jobId, int attempt, DateTimeOffset? startedAt = null) =>
+    new(jobId, attempt, WorkerId, startedAt ?? DateTimeOffset.UnixEpoch);
 
   private static JobFinished Finished(JobStateMachineHarness harness, Guid jobId, int attempt, JobResult result) =>
     new(jobId, attempt, WorkerId, result, ExitCode: 0, Error: null, FinishedAt: harness.Time.GetUtcNow());

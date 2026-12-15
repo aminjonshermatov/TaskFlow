@@ -12,7 +12,7 @@ internal sealed class JobAttemptConfiguration : IEntityTypeConfiguration<JobAtte
     builder.ToTable("job_attempts");
 
     builder.HasKey(jobAttempt => new { jobAttempt.JobId, jobAttempt.Attempt });
-    builder.HasOne<JobState>().WithMany().HasForeignKey(job => job.JobId);
+    builder.HasOne<JobState>().WithMany(job => job.Attempts).HasForeignKey(attempt => attempt.JobId);
   }
 }
 
@@ -20,11 +20,12 @@ public sealed class JobAttempt
 {
   public Guid JobId { get; set; }
   public int Attempt { get; set; }
-  public string WorkerId { get; set; } = null!;
+  public string? WorkerId { get; set; }
 
   public JobResult? Result { get; set; }
   public int? ExitCode { get; set; }
+  public string? Error { get; set; }
 
-  public DateTimeOffset StartedAt { get; set; }
+  public DateTimeOffset? StartedAt { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }
 }

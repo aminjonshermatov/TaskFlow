@@ -1,11 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.IntegrationTests.Fixtures;
+using TaskFlow.Persistence;
+using TaskFlow.Persistence.Entities;
 
 namespace TaskFlow.IntegrationTests.Coordinator.Jobs;
 
@@ -69,6 +73,31 @@ public sealed class GetJobsEndpointTests(CoordinatorFixture coordinator) : IClas
     var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct);
     Assert.NotNull(problem);
     Assert.Contains(errorKey, problem.Errors.Keys);
+  }
+
+  [Fact]
+  public async Task GetById_ReturnsAttempts_ListDoesNot()
+  {
+    var jobId = Assert.Single(await JobSeed.InsertAsync(coordinator.Factory.Services, [JobStatus.Running], Ct));
+    var startedAt = new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
+    await using (var scope = coordinator.Factory.Services.CreateAsyncScope())
+    {
+      var db = scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>();
+      db.Add(new JobAttempt { JobId = jobId, Attempt = 1, WorkerId = "worker-1", StartedAt = startedAt });
+      await db.SaveChangesAsync(Ct);
+    }
+
+    using var byId = await Client.GetAsync($"/api/jobs/{jobId}", Ct);
+    Assert.Equal(HttpStatusCode.OK, byId.StatusCode);
+    var job = await byId.Content.ReadFromJsonAsync<JobHttpResponse>(Ct);
+    Assert.NotNull(job);
+    var attempt = Assert.Single(job.Attempts ?? []);
+    Assert.Equal(new JobAttemptHttpResponse(1, "worker-1", null, null, null, startedAt, null), attempt);
+
+    using var list = await Client.GetAsync($"/api/jobs?status={JobStatus.Running}&limit=200", Ct);
+    using var document = JsonDocument.Parse(await list.Content.ReadAsStringAsync(Ct));
+    Assert.All(document.RootElement.GetProperty("items").EnumerateArray(),
+      item => Assert.False(item.TryGetProperty("attempts", out _)));
   }
 
   [Fact]

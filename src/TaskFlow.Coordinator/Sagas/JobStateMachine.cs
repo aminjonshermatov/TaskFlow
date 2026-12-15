@@ -53,6 +53,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
         .Then(ctx =>
         {
           ctx.Saga.CurrentAttempt = 1;
+          ctx.Saga.Attempts.Add(new JobAttempt { JobId = ctx.Saga.CorrelationId, Attempt = 1 });
           ctx.Saga.UpdatedAt = timeProvider.GetUtcNow();
         })
         .Send(RunJobUri,
@@ -66,11 +67,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     During(Queued,
       When(JobStarted,
         filter => filter.Saga.CurrentAttempt == filter.Message.Attempt)
-        .Then(ctx =>
-        {
-          ctx.Saga.UpdatedAt = timeProvider.GetUtcNow();
-          ctx.Saga.WorkerId = ctx.Message.WorkerId;
-        })
+        .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow()))
         .TransitionTo(Running),
 
       Ignore(JobDue)
@@ -78,7 +75,10 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 
     During(Running, Ignore(JobDue), Ignore(JobStarted));
     During(Succeeded, Failed, TimedOut,
-      Ignore(JobDue), Ignore(JobStarted), Ignore(JobFinished)
+      When(JobStarted, filter => filter.Saga.CurrentAttempt == filter.Message.Attempt)
+        .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow())),
+
+      Ignore(JobDue), Ignore(JobFinished)
     );
 
     During(Queued, Running,
@@ -94,23 +94,39 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     );
 
     EventActivityBinder<JobState, JobFinished> Finished(JobResult result, State target) =>
-      Complete(
-        When(JobFinished, ctx => ctx.Saga.CurrentAttempt == ctx.Message.Attempt && ctx.Message.Result == result)
-          .Then(ctx => CopyResult(ctx.Saga, ctx.Message)),
-        target);
-
-    EventActivityBinder<JobState, TEvent> Complete<TEvent>(EventActivityBinder<JobState, TEvent> binder, State target)
-      where TEvent : class =>
-      binder
-        .Then(ctx => ctx.Saga.UpdatedAt = timeProvider.GetUtcNow())
+      When(JobFinished, ctx => ctx.Saga.CurrentAttempt == ctx.Message.Attempt && ctx.Message.Result == result)
+        .Then(ctx => RecordFinish(ctx.Saga, ctx.Message, timeProvider.GetUtcNow()))
         .TransitionTo(target);
   }
 
-  private static void CopyResult(JobState job, JobFinished finished)
+  private static void RecordStart(JobState job, JobStarted started, DateTimeOffset now)
   {
-    job.WorkerId = finished.WorkerId;
-    job.ExitCode = finished.ExitCode;
-    job.Error = finished.Error;
-    job.FinishedAt = finished.FinishedAt;
+    var attempt = CurrentAttempt(job);
+    attempt.WorkerId ??= started.WorkerId;
+    attempt.StartedAt ??= started.StartedAt;
+    job.UpdatedAt = now;
+  }
+
+  private static void RecordFinish(JobState job, JobFinished finished, DateTimeOffset now)
+  {
+    var attempt = CurrentAttempt(job);
+    attempt.WorkerId = finished.WorkerId;
+    attempt.Result = finished.Result;
+    attempt.ExitCode = finished.ExitCode;
+    attempt.Error = finished.Error;
+    attempt.FinishedAt = finished.FinishedAt;
+    job.FinishedAt = now;
+    job.UpdatedAt = now;
+  }
+
+  private static JobAttempt CurrentAttempt(JobState job)
+  {
+    var attempt = job.Attempts.Find(a => a.Attempt == job.CurrentAttempt);
+    if (attempt is null)
+    {
+      attempt = new JobAttempt { JobId = job.CorrelationId, Attempt = job.CurrentAttempt };
+      job.Attempts.Add(attempt);
+    }
+    return attempt;
   }
 }

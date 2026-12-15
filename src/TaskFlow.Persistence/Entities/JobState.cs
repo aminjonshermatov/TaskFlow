@@ -37,9 +37,6 @@ public sealed class JobState : SagaStateMachineInstance
 
   public int CurrentAttempt { get; set; }
   public DateTimeOffset? DueAt { get; set; }
-  public string? WorkerId { get; set; }
-  public int? ExitCode { get; set; }
-  public string? Error { get; set; }
   public DateTimeOffset? CancelRequestedAt { get; set; }
 
   public string? IdempotencyKey { get; set; }
@@ -48,4 +45,6 @@ public sealed class JobState : SagaStateMachineInstance
   public DateTimeOffset CreatedAt { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }
   public DateTimeOffset UpdatedAt { get; set; }
+
+  public List<JobAttempt> Attempts { get; set; } = [];
 }

@@ -250,6 +250,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("attempt");
 
+                    b.Property<string>("Error")
+                        .HasColumnType("text")
+                        .HasColumnName("error");
+
                     b.Property<int?>("ExitCode")
                         .HasColumnType("integer")
                         .HasColumnName("exit_code");
@@ -262,12 +266,11 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("result");
 
-                    b.Property<DateTimeOffset>("StartedAt")
+                    b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
 
                     b.Property<string>("WorkerId")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("worker_id");
 
@@ -314,14 +317,6 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("due_at");
 
-                    b.Property<string>("Error")
-                        .HasColumnType("text")
-                        .HasColumnName("error");
-
-                    b.Property<int?>("ExitCode")
-                        .HasColumnType("integer")
-                        .HasColumnName("exit_code");
-
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finished_at");
@@ -353,10 +348,6 @@ namespace TaskFlow.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
-
-                    b.Property<string>("WorkerId")
-                        .HasColumnType("text")
-                        .HasColumnName("worker_id");
 
                     b.HasKey("CorrelationId")
                         .HasName("pk_jobs");
@@ -422,11 +413,16 @@ namespace TaskFlow.Persistence.Migrations
             modelBuilder.Entity("TaskFlow.Persistence.Entities.JobAttempt", b =>
                 {
                     b.HasOne("TaskFlow.Persistence.Entities.JobState", null)
-                        .WithMany()
+                        .WithMany("Attempts")
                         .HasForeignKey("JobId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_job_attempts_jobs_job_id");
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.JobState", b =>
+                {
+                    b.Navigation("Attempts");
                 });
 #pragma warning restore 612, 618
         }

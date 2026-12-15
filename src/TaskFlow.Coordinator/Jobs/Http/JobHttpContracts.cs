@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Text.Json.Serialization;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Persistence.Entities;
@@ -96,12 +97,12 @@ public sealed record JobHttpResponse(
     RetryHttpResponse Retry,
     int CurrentAttempt,
     string Status,
-    string? WorkerId,
-    int? ExitCode,
     DateTimeOffset CreatedAt,
     DateTimeOffset StartAt,
     DateTimeOffset? DueAt,
-    DateTimeOffset? FinishedAt)
+    DateTimeOffset? FinishedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<JobAttemptHttpResponse>? Attempts)
 {
   public static readonly Expression<Func<JobState, JobHttpResponse>> Projection =
     job => new(
@@ -114,16 +115,49 @@ public sealed record JobHttpResponse(
         BackoffSeconds: job.BackoffSeconds),
       CurrentAttempt: job.CurrentAttempt,
       Status: job.CurrentState,
-      WorkerId: job.WorkerId,
-      ExitCode: job.ExitCode,
       CreatedAt: job.CreatedAt,
       StartAt: job.StartAt,
       DueAt: job.DueAt,
-      FinishedAt: job.FinishedAt);
+      FinishedAt: job.FinishedAt,
+      Attempts: null);
 
   private static readonly Lazy<Func<JobState, JobHttpResponse>> Compiled = new(() => Projection.Compile());
 
   public static JobHttpResponse FromDomain(JobState job) => Compiled.Value(job);
+
+  public static JobHttpResponse WithAttempts(JobState job) => FromDomain(job) with
+  {
+    Attempts = [.. job.Attempts.OrderBy(attempt => attempt.Attempt).Select(JobAttemptHttpResponse.FromDomain)],
+  };
+}
+
+public sealed record JobAttemptHttpResponse(
+  int Attempt,
+  string? WorkerId,
+  string? Result,
+  int? ExitCode,
+  string? Error,
+  DateTimeOffset? StartedAt,
+  DateTimeOffset? FinishedAt)
+{
+  public static JobAttemptHttpResponse FromDomain(JobAttempt attempt) => new(
+    Attempt: attempt.Attempt,
+    WorkerId: attempt.WorkerId,
+    Result: attempt.Result is { } result ? ResultName(result) : null,
+    ExitCode: attempt.ExitCode,
+    Error: attempt.Error,
+    StartedAt: attempt.StartedAt,
+    FinishedAt: attempt.FinishedAt);
+
+  private static string ResultName(JobResult result) => result switch
+  {
+    JobResult.Succeeded => JobStatus.Succeeded,
+    JobResult.Failed => JobStatus.Failed,
+    JobResult.TimedOut => JobStatus.TimedOut,
+    JobResult.Canceled => JobStatus.Canceled,
+    JobResult.Lost => JobStatus.Lost,
+    _ => throw new ArgumentOutOfRangeException(nameof(result), result, null),
+  };
 }
 
 public sealed record JobPageHttpResponse(
