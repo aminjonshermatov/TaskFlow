@@ -1,3 +1,5 @@
+using Scalar.AspNetCore;
+
 using TaskFlow.Coordinator.Bootstrap;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
@@ -23,14 +25,20 @@ builder.Services.Configure<ExceptionHandlerOptions>(options =>
     ? badRequest.StatusCode
     : StatusCodes.Status500InternalServerError);
 
+builder.Services.AddOpenApi();
+
 var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-app.MapGet("/ping", () => "pong");
-
 app.MapDefaultEndpoints();
 app.MapJobEndpoints();
+
+app.MapOpenApi();
+if (app.Environment.IsDevelopment())
+{
+  app.MapScalarApiReference();
+}
 
 app.Run();
