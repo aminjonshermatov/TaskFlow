@@ -34,6 +34,43 @@ public sealed class JobHttpResponseTests
   }
 
   [Fact]
+  public void EveryFieldIsMappedFromItsOwnColumn()
+  {
+    var job = new JobState
+    {
+      CorrelationId = Guid.CreateVersion7(Now),
+      CurrentState = "running",
+      Command = "echo hello",
+      CreatedAt = Now,
+      StartAt = Now.AddSeconds(1),
+      DueAt = Now.AddSeconds(2),
+      FinishedAt = Now.AddSeconds(3),
+      UpdatedAt = Now.AddSeconds(4),
+      TimeoutSeconds = 60,
+      MaxAttempts = 3,
+      CurrentAttempt = 2,
+      BackoffSeconds = 10,
+      RetryOn = RetryOn.Lost,
+      WorkerId = "worker-1",
+      ExitCode = 7,
+    };
+
+    var response = JobHttpResponse.FromDomain(job);
+
+    Assert.Equal(job.CorrelationId, response.Id);
+    Assert.Equal("running", response.Status);
+    Assert.Equal("echo hello", response.Command);
+    Assert.Equal(Now, response.CreatedAt);
+    Assert.Equal(Now.AddSeconds(1), response.StartAt);
+    Assert.Equal(Now.AddSeconds(2), response.DueAt);
+    Assert.Equal(Now.AddSeconds(3), response.FinishedAt);
+    Assert.Equal(60, response.TimeoutSeconds);
+    Assert.Equal(2, response.CurrentAttempt);
+    Assert.Equal("worker-1", response.WorkerId);
+    Assert.Equal(7, response.ExitCode);
+  }
+
+  [Fact]
   public void RetryOnNoneIsEmptyArray()
   {
     var response = JobHttpResponse.FromDomain(Job(maxAttempts: 1, RetryOn.None, backoffSeconds: 0));
