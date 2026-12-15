@@ -1,5 +1,6 @@
 using MassTransit;
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 using TaskFlow.Coordinator.Dispatching;
@@ -55,6 +56,7 @@ internal static class ServiceCollectionExtensions
           r.ConcurrencyMode = ConcurrencyMode.Pessimistic;
           r.ExistingDbContext<TaskFlowDbContext>();
           r.UsePostgres();
+          r.CustomizeQuery(query => query.Include(job => job.Attempts));
         });
       configurator
         .AddEntityFrameworkOutbox<TaskFlowDbContext>(options =>

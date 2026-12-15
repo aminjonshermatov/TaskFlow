@@ -51,8 +51,6 @@ public sealed class JobHttpResponseTests
       CurrentAttempt = 2,
       BackoffSeconds = 10,
       RetryOn = RetryOn.Lost,
-      WorkerId = "worker-1",
-      ExitCode = 7,
     };
 
     var response = JobHttpResponse.FromDomain(job);
@@ -66,8 +64,40 @@ public sealed class JobHttpResponseTests
     Assert.Equal(Now.AddSeconds(3), response.FinishedAt);
     Assert.Equal(60, response.TimeoutSeconds);
     Assert.Equal(2, response.CurrentAttempt);
-    Assert.Equal("worker-1", response.WorkerId);
-    Assert.Equal(7, response.ExitCode);
+    Assert.Null(response.Attempts);
+  }
+
+  [Fact]
+  public void WithAttemptsMapsEveryAttemptFieldInAttemptOrder()
+  {
+    var job = Job(maxAttempts: 2, RetryOn.Failed, backoffSeconds: 0);
+    job.Attempts.Add(new JobAttempt
+    {
+      JobId = job.CorrelationId,
+      Attempt = 2,
+      WorkerId = null,
+      StartedAt = null,
+    });
+    job.Attempts.Add(new JobAttempt
+    {
+      JobId = job.CorrelationId,
+      Attempt = 1,
+      WorkerId = "worker-1",
+      Result = JobResult.TimedOut,
+      ExitCode = 7,
+      Error = "timeout",
+      StartedAt = Now.AddSeconds(1),
+      FinishedAt = Now.AddSeconds(2),
+    });
+
+    var response = JobHttpResponse.WithAttempts(job);
+
+    Assert.NotNull(response.Attempts);
+    Assert.Equal([1, 2], response.Attempts.Select(attempt => attempt.Attempt));
+    Assert.Equal(
+      new JobAttemptHttpResponse(1, "worker-1", "timed_out", 7, "timeout", Now.AddSeconds(1), Now.AddSeconds(2)),
+      response.Attempts[0]);
+    Assert.Equal(new JobAttemptHttpResponse(2, null, null, null, null, null, null), response.Attempts[1]);
   }
 
   [Fact]

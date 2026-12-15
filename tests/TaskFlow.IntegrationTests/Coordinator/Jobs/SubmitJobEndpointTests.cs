@@ -205,8 +205,7 @@ public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : ICl
       await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Jobs
         .Where(job => job.CorrelationId == original.Id)
         .ExecuteUpdateAsync(setters => setters
-          .SetProperty(job => job.CurrentState, "running")
-          .SetProperty(job => job.WorkerId, "worker-1"), Ct);
+          .SetProperty(job => job.CurrentState, "running"), Ct);
     }
 
     using var replayed = await PostAsync(ValidBody, key);
@@ -215,7 +214,6 @@ public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : ICl
     var replay = await ReadJobAsync(replayed);
     Assert.Equal(original.Id, replay.Id);
     Assert.Equal("running", replay.Status);
-    Assert.Equal("worker-1", replay.WorkerId);
   }
 
   [Fact]

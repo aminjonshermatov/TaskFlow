@@ -145,14 +145,13 @@ public static class JobEndpointRouteBuilderExtensions
       TaskFlowDbContext dbContext,
       CancellationToken ct)
   {
-    var response = await dbContext.Jobs
+    var job = await dbContext.Jobs
       .AsNoTracking()
-      .Where(job => job.CorrelationId == jobId)
-      .Select(JobHttpResponse.Projection)
-      .FirstOrDefaultAsync(ct);
+      .Include(job => job.Attempts)
+      .FirstOrDefaultAsync(job => job.CorrelationId == jobId, ct);
 
-    return response is null
+    return job is null
         ? TypedResults.NotFound()
-        : TypedResults.Ok(response);
+        : TypedResults.Ok(JobHttpResponse.WithAttempts(job));
   }
 }
