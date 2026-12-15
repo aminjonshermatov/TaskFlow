@@ -1,6 +1,6 @@
-# TaskFlow — спецификация (v1.7)
+# TaskFlow — спецификация (v1.7.1)
 
-> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
+> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; v1.7.1 — `GET /api/jobs`: курсор и ответ, ошибки, строгие числа в JSON; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
 > Цель проекта — изучить C#/.NET (переход с C++) на реалистичной распределённой системе, местами «как в проде». С v1.2 стек брокера и доступа к данным совпадает с рабочим: RabbitMQ + MassTransit + EF Core.
 
 ---
@@ -478,14 +478,14 @@ Consume(RunJob job):
 | Метод | Путь | Описание |
 |---|---|---|
 | POST | `/api/jobs` | Создать job (заголовок `Idempotency-Key` — необязательный) → см. таблицу ответов ниже |
-| GET | `/api/jobs?status=&limit=50&after=<id>` | Список, keyset-пагинация по UUIDv7 |
-| GET | `/api/jobs/{id}` | Job + попытки |
+| GET | `/api/jobs?status=&limit=50&after=<id>` | Список, keyset-пагинация по UUIDv7 → `{ items, nextAfter }`, см. ниже |
+| GET | `/api/jobs/{id}` | Job + попытки (попытки — с M2, когда появится `job_attempts`); `404`, если нет |
 | POST | `/api/jobs/{id}/cancel` | `202 Accepted` (решение принимает saga); `409`, если job уже терминальный |
 | GET | `/api/jobs/{id}/logs/stream` | SSE: история из RabbitMQ Stream (до 24 ч) + live |
 | GET | `/api/events/stream` | SSE: `job-updated {jobId, status}` |
 | GET | `/api/workers` | Живые воркеры из таблицы `workers` |
 | GET | `/healthz/live`, `/healthz/ready` | k8s-пробы (ready = есть Postgres и RabbitMQ; MassTransit регистрирует свои health checks) |
-| GET | `/openapi/v1.json` | OpenAPI (встроенный `Microsoft.AspNetCore.OpenApi`) + Scalar UI в dev |
+| GET | `/openapi/v1.json` | OpenAPI (встроенный `Microsoft.AspNetCore.OpenApi`) — во всех окружениях; Scalar UI (`/scalar`) — только в Development |
 
 Пример запроса:
 
@@ -517,6 +517,20 @@ Idempotency-Key: 6f1c2a1e-8a52-4d3b-9a0e-2b7f0c9d4e11
 | Postgres недоступен | `503` ProblemDetails + `Retry-After: 1`. Повтор с тем же ключом безопасен: если вставка всё-таки закоммитилась до обрыва, повтор получит `200` (§3.3) |
 
 Порядок проверок: формат ключа → валидация тела → `INSERT` → при конфликте сравнение отпечатков.
+
+**Job в ответах** (`POST`, `GET /api/jobs/{id}`, элементы списка): `id`, `command`, `timeoutSeconds`, `retry`, `currentAttempt`, `status`, `workerId`, `exitCode`, `createdAt`, `startAt`, `dueAt`, `finishedAt`. `startAt` есть всегда (ADR-16); `workerId`, `exitCode`, `dueAt`, `finishedAt` — `null`, пока не заполнены. `status` — одно из `scheduled`, `queued`, `running`, `succeeded`, `failed`, `timed_out`, `lost`, `retrying`, `canceled` (§3.1).
+
+**Список `GET /api/jobs`** — keyset-пагинация по `id` (UUIDv7), новые сверху, без `OFFSET`:
+
+| Параметр | Значение |
+|---|---|
+| `status` | Необязателен; пустой = все статусы. Неизвестный → `400` ValidationProblem (ключ `status`) |
+| `limit` | 1–200, по умолчанию 50. Вне диапазона → `400` ValidationProblem (ключ `limit`), не обрезается молча |
+| `after` | Курсор: `nextAfter` из предыдущей страницы; на странице только job-ы с `id < after`. Строка с таким `id` может не существовать. Не UUID → `400` ProblemDetails |
+
+Ответ: `{ "items": [...], "nextAfter": "<id>" | null }`. `nextAfter` — `id` последнего элемента страницы; `null` — страниц больше нет (сервер читает `limit + 1` строку, поэтому при числе job-ов, кратном `limit`, лишнего запроса за пустой страницей нет). Вставки между запросами не дают дублей и пропусков. Внутри одной миллисекунды порядок UUIDv7 случаен (`Guid.CreateVersion7`), поэтому порядок списка — по `id`, а не строго по времени вставки. Запросы идут по PK (`Index Scan Backward`) или по индексу `(current_state, correlation_id desc)` (§5.1) без сортировки.
+
+**JSON.** Числа принимаются только числами (`JsonNumberHandling.Strict`): `"timeoutSeconds": "10"` → `400`. В OpenAPI целые поля — `integer`, у `status` (поле и параметр) — перечисление значений; из этого документа генерируется TS-клиент (§8). `503` объявлен для всей группы `/api/jobs`.
 
 **Ошибки — ProblemDetails** (`AddProblemDetails` + `IExceptionHandler`). «Postgres недоступен» = транзиентный `NpgsqlException` (`IsTransient`), в том числе обёрнутый стратегией выполнения EF Core в `InvalidOperationException`; это `503` для любого endpoint-а. Остальные ошибки БД (например, нарушение CHECK) — `500`: это баг, а не недоступность. `BadHttpRequestException` (битый JSON) отдаёт свой код (`400`) и в Development. Для SSE — встроенный `TypedResults.ServerSentEvents` из ASP.NET Core 10 + `IAsyncEnumerable`.
 
@@ -1000,7 +1014,8 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 
 | Версия | Дата | Изменения |
 |---|---|---|
-| **v1.7** | 2026-12-15 | `POST /api/jobs`: `startAt` необязателен, прошедший приводится к времени создания, CHECK `start_at >= created_at`; шаг 2 при конфликте читает строку целиком (текущее состояние); каноническая форма отпечатка (UTC, сортированный `retryOn`, версия формата); время усекается до микросекунд; `retry` в ответах `POST`; формат ключа — видимый ASCII, повторный заголовок → `400`; `503` + `Retry-After` для транзиентных ошибок Npgsql, в том числе обёрнутых EF Core; `Location` может быть абсолютным; сценарий «обрыв после COMMIT» (§3.3, §5.1, §5.3, §7, ADR-16) |
+| **v1.7.1** | 2026-12-15 | `GET /api/jobs`: ответ `{ items, nextAfter }`, `limit` 1–200 (по умолчанию 50, вне диапазона → `400`), неизвестный `status` → `400`, `nextAfter = null` на последней странице (`limit + 1`), порядок внутри миллисекунды; поля job-а в ответах (`currentAttempt`, `dueAt`, `startAt` не `null`); `GET /api/jobs/{id}` → `404`; числа в JSON только числами (`400` на строку); OpenAPI во всех окружениях, Scalar — только в Development; `integer`, enum `status` и `503` в OpenAPI (§7) |
+| v1.7 | 2026-12-15 | `POST /api/jobs`: `startAt` необязателен, прошедший приводится к времени создания, CHECK `start_at >= created_at`; шаг 2 при конфликте читает строку целиком (текущее состояние); каноническая форма отпечатка (UTC, сортированный `retryOn`, версия формата); время усекается до микросекунд; `retry` в ответах `POST`; формат ключа — видимый ASCII, повторный заголовок → `400`; `503` + `Retry-After` для транзиентных ошибок Npgsql, в том числе обёрнутых EF Core; `Location` может быть абсолютным; сценарий «обрыв после COMMIT» (§3.3, §5.1, §5.3, §7, ADR-16) |
 | v1.6 | 2026-12-04 | Очередь `run-job` (exchange → quorum-очередь с `x-consumer-timeout`) объявляет Migrator, saga шлёт с `bind=false`: иначе send-сторона MassTransit объявляет её classic и брокер закрывает канал (`PRECONDITION_FAILED`). `x-consumer-timeout` — в M1. Права воркера в compose: `cgroup: private` + `writable-cgroups=true`, non-root, без `privileged` и capabilities (§2.1, §4.1, §6.3, §10.1, §10.3, §12, §16, ADR-15) |
 | v1.5 | 2026-12-02 | Процессы попытки — в своей cgroup v2: SIGTERM всем процессам cgroup → grace → `cgroup.kill`, конец — `populated 0`; без делегированной cgroup воркер падает на старте; `entireProcessTree` не находит сирот, переподвешенных к init. С M2 — песочница bwrap (файлы, процессы; сеть общая с подом). Права контейнера — открытый вопрос (§1.1 F3, §1.2, §2.2, §3.3, §6.1, §6.3, §10.1, §10.2, §10.4, §12, §13, §14, §16, ADR-14) |
 | v1.4 | 2026-11-30 | События попытки могут прийти не по порядку: `JobFinished(n)` применяется в `queued` так же, как в `running`; `JobStarted(n)` — только в `queued`; DoD M1 проверяет итоговый `succeeded`, а не цепочку переходов (§3.1, §3.3, §5.2, §12, §16, ADR-13) |
