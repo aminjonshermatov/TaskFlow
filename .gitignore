@@ -11,3 +11,6 @@ riderModule.iml
 CLAUDE.local.md
 *.DotSettings.user
 docs/issues/
+
+# Python
+__pycache__/
