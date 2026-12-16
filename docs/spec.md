@@ -1,6 +1,6 @@
-# TaskFlow — спецификация (v1.8)
+# TaskFlow — спецификация (v1.9)
 
-> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; v1.7.1 — `GET /api/jobs`: курсор и ответ, ошибки, строгие числа в JSON; v1.8 — данные попытки только в `job_attempts`, с M1; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
+> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; v1.7.1 — `GET /api/jobs`: курсор и ответ, ошибки, строгие числа в JSON; v1.8 — данные попытки только в `job_attempts`, с M1; v1.9 — опоздавшие события попытки, self-fencing, границы полей `POST /api/jobs`, graceful shutdown в DoD M2; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
 > Цель проекта — изучить C#/.NET (переход с C++) на реалистичной распределённой системе, местами «как в проде». С v1.2 стек брокера и доступа к данным совпадает с рабочим: RabbitMQ + MassTransit + EF Core.
 
 ---
@@ -85,7 +85,7 @@ flowchart LR
 4. **Отложенный старт и backoff — колонка `due_at` + Dispatcher** (поллинг Postgres + `SKIP LOCKED` + NOTIFY), без планировщика MassTransit.
 5. **Доступ к данным — EF Core** (+ сырой SQL там, где нужен `SKIP LOCKED` или `ON CONFLICT`), миграции — EF Core migrations.
 6. **Воркер общается только с RabbitMQ.** gRPC удалён, координаторы stateless.
-7. **Процессы попытки — в своей cgroup v2**: остановка — SIGTERM всем → grace → `cgroup.kill`, конец — когда cgroup опустела; сирот не остаётся. С M2 команда идёт в песочнице **bwrap** (файлы, процессы; сеть общая с подом).
+7. **Процессы попытки — в своей cgroup v2**: остановка — SIGTERM всем → grace → `cgroup.kill` (self-fencing — сразу `cgroup.kill`), конец — когда cgroup опустела; сирот не остаётся. С M2 команда идёт в песочнице **bwrap** (файлы, процессы; сеть общая с подом).
 
 ---
 
@@ -127,7 +127,8 @@ stateDiagram-v2
 
 **События попытки могут прийти не по порядку (ADR-13).** Воркер публикует `JobStarted(n)` и `JobFinished(n)` подряд, но saga может обработать их в обратном порядке: очередь `job-state` читают все координаторы, блокировка строки (§3.3) упорядочивает обработку, но не по времени публикации, а ретрай на конфликт БД (§4.1) откладывает одно событие, пока проходит другое. Поэтому:
 - `JobFinished(n)` применяется одинаково в `queued` и `running` — те же ветки и тот же общий финальный блок (§15.9). Статус `running` в истории job-а в этом случае пропускается; `worker_id` попытки берётся из `JobFinished`;
-- `JobStarted(n)` **меняет статус только в `queued`** (→ `running`). В остальных состояниях статус не меняется. Fencing по `attempt` здесь недостаточен: в `retrying` `CurrentAttempt` всё ещё равен `n`, и опоздавший `JobStarted(n)` иначе вернул бы job в `running`. Опоздавший `JobStarted(n)` после `JobFinished(n)` при `n == CurrentAttempt` только дописывает `started_at` (и `worker_id`, если пуст) в строку попытки `n` (§5.2, ADR-17).
+- `JobStarted(n)` **меняет статус только в `queued`** (→ `running`). В остальных состояниях статус не меняется. Fencing по `attempt` здесь недостаточен: в `retrying` `CurrentAttempt` всё ещё равен `n`, и опоздавший `JobStarted(n)` иначе вернул бы job в `running`. В любом состоянии, кроме `queued`, `JobStarted(n)` при `n == CurrentAttempt` только дописывает `started_at` и `worker_id`, если они пусты, в строку попытки `n` — одинаково в `running` (дубль), `retrying` и терминальных статусах (§5.2, ADR-17, ADR-18).
+- **Результат попытки не переписывается.** `JobFinished(n)` и `AttemptLost(n)` меняют job только в `queued` и `running`; в `retrying` и терминальных статусах они игнорируются, даже при `n == CurrentAttempt`. Так бывает, когда воркер упал между публикацией `JobFinished(n)` и ack: следующий воркер присылает `AttemptLost(n)`, и saga может обработать его раньше `JobFinished(n)` — тогда попытка остаётся `lost`, а поздний `JobFinished(n)` отбрасывается (ADR-18).
 
 ### 3.2. Счастливый путь
 
@@ -174,14 +175,15 @@ sequenceDiagram
 | Координатор упал во время транзакции Dispatcher-а или saga | Транзакция откатилась: ни состояние, ни сообщения из outbox не записаны. Событие не ack-нуто → повторная доставка, другой координатор обработает |
 | Координатор упал после COMMIT, но до доставки outbox | Сообщения лежат в outbox-таблице, их доставит outbox-сервис любого координатора |
 | Событие доставлено повторно | Inbox MassTransit отсекает по `MessageId`; плюс saga игнорирует события с устаревшим `attempt` |
-| `JobFinished(n)` обработан раньше `JobStarted(n)` (разные координаторы, ретрай на конфликт БД) | Saga применяет `JobFinished` прямо из `queued` (терминальный статус или `retrying`); опоздавший `JobStarted(n)` статус не меняет (статус он меняет только в `queued`), а только дописывает `started_at` попытки (§3.1, ADR-13, ADR-17) |
+| `JobFinished(n)` обработан раньше `JobStarted(n)` (разные координаторы, ретрай на конфликт БД) | Saga применяет `JobFinished` прямо из `queued` (терминальный статус или `retrying`); опоздавший `JobStarted(n)` статус не меняет (статус он меняет только в `queued`), а только дописывает `started_at` попытки (§3.1, ADR-13, ADR-17, ADR-18) |
+| `AttemptLost(n)` обработан раньше `JobFinished(n)` (воркер упал после публикации `JobFinished`, но до ack) | Saga применяет `AttemptLost`: `retrying` или `lost`. Поздний `JobFinished(n)` игнорируется — результат попытки не переписывается (§3.1, ADR-18). Команда при этом выполнилась; при ретрае по `lost` она выполнится ещё раз (at-least-once, §6.4) |
 | Под воркера убит (`kill -9`, OOM) | ОС закрывает TCP → RabbitMQ сразу возвращает `RunJob(n)` в очередь → другой воркер получает его с `Redelivered = true`, **не запускает**, публикует `AttemptLost(n)` → saga: ретрай (`retrying`, `due_at = now + backoff`) или `lost` |
-| Сеть до воркера пропала, процесс жив | RabbitMQ замечает по heartbeat (10–15 с) и возвращает `RunJob` в очередь — дальше как выше. Воркер, потеряв соединение, сам убивает процесс (self-fencing): ack по старому каналу уже невозможен |
+| Сеть до воркера пропала, процесс жив | RabbitMQ замечает по heartbeat (10–15 с) и возвращает `RunJob` в очередь — дальше как выше. Воркер, потеряв соединение, сам сразу убивает процесс (self-fencing: `cgroup.kill` без grace) и `JobFinished` не публикует: ack по старому каналу уже невозможен, попытку закроет `AttemptLost(n)` от повторной доставки (§6.2, ADR-19) |
 | Соединение живо, но код воркера завис | Ловится только `consumer_timeout` очереди `run-job` (выше максимального таймаута job-а). Известное ограничение MVP; дальше — lease попытки в saga |
 | Команда завершилась с exit ≠ 0 | `JobFinished(failed)`; saga: если `retry_on` содержит `failed` и попытки остались → `retrying` с backoff, иначе `failed` |
 | Таймаут | SIGTERM всем процессам cgroup попытки → 10 с grace → `cgroup.kill` → ждём, пока cgroup опустеет (§6.3); `JobFinished(timed_out)`; saga: если `retry_on` содержит `timed_out` и попытки остались → `retrying` с backoff, иначе `timed_out`. Процесс убит до публикации события, поэтому новая попытка не пересекается со старой |
 | Два координатора одновременно обрабатывают события одного job-а | Пессимистичная блокировка строки saga (`SELECT … FOR UPDATE`) — второй ждёт; Dispatcher такие строки пропускает (`SKIP LOCKED`) |
-| Воркер получает SIGTERM (rolling update) | Перестаёт брать новые сообщения; ждёт текущий job до `ShutdownJobWait` (25 с), затем убивает процесс и публикует `JobFinished(failed, error = worker_shutdown)` |
+| Воркер получает SIGTERM (rolling update) | Перестаёт брать новые сообщения; ждёт текущий job до `ShutdownJobWait` (25 с), затем останавливает процесс (SIGTERM → grace → `cgroup.kill`) и публикует `JobFinished(failed, error = worker_shutdown)`. Вся остановка укладывается в `terminationGracePeriodSeconds` / `stop_grace_period` (§13) |
 | Все воркеры мертвы | `RunJob` копится в очереди, job-ы в `queued`. Система восстанавливается сама, когда поднимается воркер; ловится алертом (§9) |
 
 ---
@@ -304,7 +306,7 @@ public enum RetryOn
 | `workers` | heartbeat-ы: `id`, `host`, `running_job_id`, `last_seen_at` | PK `id`; «живой» = `last_seen_at > now() - 15 s` |
 | `inbox_state`, `outbox_message`, `outbox_state` | таблицы MassTransit (`AddInboxStateEntity`, `AddOutboxMessageEntity`, `AddOutboxStateEntity`) | создаются той же миграцией |
 
-Saga-репозиторий MassTransit: EF Core, **пессимистичная** конкурентность (`ConcurrencyMode.Pessimistic`) и Postgres-блокировки (`UsePostgres()`): по умолчанию MassTransit генерирует блокировки в стиле SQL Server. Попытки загружаются вместе со строкой saga (`CustomizeQuery(q => q.Include(j => j.Attempts))`): без этого saga не видит уже записанную попытку и вставляет её второй раз (нарушение PK). Попыток не больше `MaxAttempts`, поэтому грузятся все. Блокировку берёт строка `jobs`, попытки меняются только под ней.
+Saga-репозиторий MassTransit: EF Core, **пессимистичная** конкурентность (`ConcurrencyMode.Pessimistic`) и Postgres-блокировки (`UsePostgres()`): по умолчанию MassTransit генерирует блокировки в стиле SQL Server. Попытки загружаются вместе со строкой saga (`CustomizeQuery(q => q.Include(j => j.Attempts))`): без этого saga не видит уже записанную попытку и вставляет её второй раз (нарушение PK). Попыток не больше `MaxAttempts` (≤ 10, §7), поэтому грузятся все. Блокировку берёт строка `jobs`, попытки меняются только под ней.
 
 ### 5.2. Как saga выдаёт попытки
 
@@ -312,15 +314,15 @@ Saga-репозиторий MassTransit: EF Core, **пессимистичная
 событие JobStarted(n):                             (attempt[n] — строка job_attempts попытки n)
   n != CurrentAttempt                              → игнорировать (устаревшее)
   state = queued                                   → attempt[n]: worker_id, started_at; state = running
-  терминальный статус (опоздал после JobFinished)   → attempt[n]: started_at ??= …, worker_id ??= …; статус не меняется
-  иначе (running — дубль; retrying, M2)            → игнорировать
+  любое другое состояние                           → attempt[n]: started_at ??= …, worker_id ??= …; статус не меняется
+    (running — дубль; retrying и терминальные — опоздал после JobFinished(n) / AttemptLost(n))
 
 событие JobFinished(n, succeeded):                 (в queued и running одинаково, §3.1)
   n != CurrentAttempt                              → игнорировать
   иначе                                            → attempt[n]: worker_id, result, exit_code, error, finished_at;
                                                      FinishedAt = now; succeeded
 
-событие AttemptLost(n) или JobFinished(n, failed/timed_out):   (JobFinished — в queued и running)
+событие AttemptLost(n) или JobFinished(n, failed/timed_out):   (в queued и running)
   n != CurrentAttempt                              → игнорировать (устаревшее/дубль)
   attempt[n]: result (+ для JobFinished: worker_id, exit_code, error, finished_at)
   RetryOn.HasFlag(причина) и n < MaxAttempts        → state = retrying, DueAt = now + backoff
@@ -332,6 +334,9 @@ Saga-репозиторий MassTransit: EF Core, **пессимистичная
   state = scheduled → CurrentAttempt = 1;   INSERT attempt[1];   state = queued; Send RunJob(attempt 1)
   state = retrying  → CurrentAttempt += 1;  INSERT attempt[n+1]; state = queued; Send RunJob(attempt n+1)
   иначе             → игнорировать (job отменён или уже идёт)
+
+JobFinished и AttemptLost в retrying и терминальных статусах → игнорировать, даже при n == CurrentAttempt:
+  результат попытки уже записан и не переписывается (§3.1, ADR-18)
 ```
 
 Строка попытки создаётся, когда saga **выдаёт** попытку (`JobDue`): строка есть = попытка выдана. `worker_id` и `started_at` появляются позже, а при `AttemptLost` могут не появиться вовсе. Если строки текущей попытки нет (job перешёл в `queued` до миграции v1.8), saga создаёт её при первом событии попытки.
@@ -421,7 +426,7 @@ Worker (generic host + MassTransit)
  ├─ RunJobConsumer       очередь run-job: Redelivered? → JobStarted → выполнение → JobFinished
  ├─ CancelJobConsumer    временная очередь worker-control-{id}: отмена текущего / запомнить id
  ├─ HeartbeatService     Publish WorkerHeartbeat каждые 5 с
- ├─ ConnectionWatcher    потеря соединения с RabbitMQ → отменить текущий job (self-fencing)
+ ├─ ConnectionWatcher    потеря соединения с RabbitMQ → сразу убить текущий job (self-fencing, §6.2)
  └─ JobExecution
      ├─ ProcessRunner    /bin/bash -c, свой workdir, своя cgroup; с M2 — внутри bwrap
      ├─ LogPump          stdout/stderr → Channel<LogLine> → батчи → RabbitMQ Stream (RabbitMQ.Stream.Client)
@@ -447,7 +452,9 @@ Consume(RunJob job):
 - `Redelivered` выставляет **RabbitMQ**, если сообщение уже кому-то доставлялось и вернулось в очередь без ack. Флаг консервативен: попытка засчитывается потерянной, даже если прежний воркер умер до старта процесса.
 - ⚠ На endpoint `run-job` **нельзя** включать `UseMessageRetry` (повтор в памяти = незаметный повторный запуск команды) и `UseDelayedRedelivery` (отправляет новую копию с `Redelivered = false`, защита ломается). Исключение из `Consume` → сообщение уходит в `run-job_error`, saga узнаёт о проблеме по `AttemptLost`/`lost` от следующей доставки или по алерту.
 - Публикации ждут подтверждения брокера (publisher confirms включены в MassTransit по умолчанию), поэтому ack `RunJob` происходит только после того, как `JobFinished` принят RabbitMQ.
-- Если воркер упал после публикации `JobFinished`, но до ack, `RunJob` вернётся в очередь, следующий воркер пришлёт `AttemptLost(n)`, а saga его проигнорирует: попытка `n` уже завершена.
+- Если воркер упал после публикации `JobFinished`, но до ack, `RunJob` вернётся в очередь, следующий воркер пришлёт `AttemptLost(n)`, а saga его проигнорирует: попытка `n` уже завершена. Если saga обработает `AttemptLost(n)` раньше `JobFinished(n)`, попытка останется `lost`, а `JobFinished(n)` будет отброшен (§3.1, ADR-18).
+- **Self-fencing (ADR-19).** Потеря соединения с RabbitMQ во время попытки → воркер **сразу** убивает её процессы (`cgroup.kill`, без SIGTERM и grace) и **не** публикует `JobFinished`; `Consume` завершается без ack (канал уже закрыт). Попытку закрывает `AttemptLost(n)`: брокер вернёт `RunJob(n)` в очередь, и его получит другой воркер (или этот же после переподключения) с `Redelivered = true`. Так у потерянной попытки один сигнал и одна причина для `RetryOn` — `lost`.
+- **Graceful shutdown.** SIGTERM → endpoint `run-job` перестаёт получать сообщения → текущая попытка получает до `ShutdownJobWait` на завершение → затем останавливается (SIGTERM → grace → `cgroup.kill`) → `JobFinished(failed, error = worker_shutdown)` → ack. Таймауты хоста (`HostOptions.ShutdownTimeout`) и MassTransit должны покрывать всю цепочку, а `terminationGracePeriodSeconds` / `stop_grace_period` — быть больше неё (§13). Shutdown тратит попытку (§16 вопрос 1).
 
 ### 6.3. Изоляция процесса (MVP)
 
@@ -458,7 +465,7 @@ Consume(RunJob job):
 **cgroup v2 на попытку (M1)** — сдерживание, без лимитов (ADR-14):
 - Воркер работает в делегированном поддереве cgroup v2. Сам воркер — в листе `<поддерево>/worker`, попытки — в `<поддерево>/jobs/<jobId>-<attempt>` (правило «no internal processes»: когда позже включатся контроллеры, в родительской cgroup не должно быть процессов).
 - Процесс попадает в cgroup **до** того, как начнёт что-либо порождать: воркер запускает маленькую обёртку (`sh`), она пишет свой PID в `cgroup.procs` cgroup попытки и делает `exec` в команду (`/bin/bash -c`; с M2 — `bwrap … /bin/bash -c`). Запись PID «снаружи» после `Process.Start` — гонка: bash успевает породить детей в старой cgroup.
-- Остановка (таймаут, cancel, shutdown, self-fencing): SIGTERM каждому процессу из `cgroup.procs` → grace (§13) → запись `1` в `cgroup.kill`. Процессы, появившиеся между перечислением и `cgroup.kill`, убивает `cgroup.kill`.
+- Остановка (таймаут, cancel, shutdown): SIGTERM каждому процессу из `cgroup.procs` → grace (§13) → запись `1` в `cgroup.kill`. Процессы, появившиеся между перечислением и `cgroup.kill`, убивает `cgroup.kill`. Self-fencing — сразу `cgroup.kill`, без SIGTERM и grace: каждая секунда grace — это секунда, когда попытки `n` и `n+1` могут идти одновременно (§6.4, ADR-19).
 - Попытка закончена, когда `cgroup.events` показывает `populated 0`: живых процессов нет, поэтому pipe-ы stdout/stderr закрыты и чтение логов получает EOF. Сироты вида `bash -c "sleep 999 &"` (переподвешены к init, `Process.Kill(entireProcessTree)` их не находит) тоже остаются в cgroup и тоже убиваются.
 - После завершения cgroup попытки удаляется (`rmdir`). При старте воркер убивает и удаляет оставшиеся cgroup-ы попыток от предыдущего запуска.
 - Нет делегированной cgroup v2 (не Linux, cgroup v1, read-only cgroupfs, нет прав) → воркер **падает на старте** с понятной ошибкой и не берёт job-ы. Fallback-а на process group или `entireProcessTree` нет: гарантия «сирот не остаётся» действует всегда.
@@ -481,10 +488,10 @@ Consume(RunJob job):
 
 ### 6.4. At-most-once и at-least-once: когда возможен двойной запуск
 
-**At-most-once (по умолчанию, `max_attempts = 1`).** Повторно доставленный `RunJob` никогда не запускается (§6.2), а новую попытку saga не выдаёт. Двойного выполнения нет; цена — job может закончиться `lost`, даже если «зависший» воркер на самом деле доработал до конца (его поздний `JobFinished` отбрасывается: статус уже терминальный).
+**At-most-once (по умолчанию, `max_attempts = 1`).** Повторно доставленный `RunJob` никогда не запускается (§6.2), а новую попытку saga не выдаёт. Двойного выполнения нет; цена — job может закончиться `lost`, даже если «зависший» воркер на самом деле доработал до конца (его поздний `JobFinished` отбрасывается: результат попытки уже записан, ADR-18).
 
 **At-least-once (`max_attempts > 1`, `retry_on` содержит `lost`).** Если воркер жив, но RabbitMQ счёл соединение мёртвым (сеть, долгая пауза GC), saga выдаст попытку `n+1` другому воркеру, пока первый ещё выполняет команду. Защита:
-- self-fencing: потеряв соединение, воркер убивает свой процесс — ack по старому каналу всё равно невозможен;
+- self-fencing: потеряв соединение, воркер сразу (без grace) убивает свой процесс — ack по старому каналу всё равно невозможен (ADR-19). Окно, когда обе попытки идут одновременно, остаётся: брокер и клиент замечают обрыв по heartbeat независимо, и брокер может вернуть `RunJob` в очередь раньше, чем воркер заметит обрыв;
 - fencing по `attempt`: saga применяет только события текущей попытки;
 - в этом режиме **команды должны быть идемпотентными** (ключ для внешних систем — `TASKFLOW_JOB_ID`).
 
@@ -521,6 +528,14 @@ Idempotency-Key: 6f1c2a1e-8a52-4d3b-9a0e-2b7f0c9d4e11
 ```
 
 `retryOn` — массив без повторов из `"lost"`, `"failed"`, `"timed_out"` (флаги `RetryOn`, §5.1); `[]` = `None`. Если `retry` не указан — `maxAttempts = 1`, `retryOn = ["lost"]` (at-most-once, §1.3). Неизвестное значение → `400` ValidationProblem. В ответах `POST` и `GET` поле `retry` отдаётся в том же виде, с подставленными умолчаниями; `retryOn` — в порядке флагов (`lost`, `failed`, `timed_out`).
+
+Границы полей (вне диапазона → `400` ValidationProblem с ключом поля, значение не обрезается молча):
+
+| Поле | Диапазон | Почему |
+|---|---|---|
+| `timeoutSeconds` | 1–86 400 (24 ч) | `x-consumer-timeout` очереди `run-job` — 25 ч (§13): более длинный job брокер счёл бы зависшим, вернул бы `RunJob` в очередь, и попытка закончилась бы `lost` |
+| `retry.maxAttempts` | 1–10 | Saga загружает все попытки вместе со строкой job-а (§5.1) |
+| `retry.backoffSeconds` | 0–3 600 (1 ч) | Постоянная пауза перед каждой следующей попыткой (`due_at = now + backoff`); экспоненциальный backoff — post-MVP |
 
 `startAt` необязателен: не передан или в прошлом — job стартует сразу, в ответе `startAt = createdAt` (ADR-16).
 
@@ -857,6 +872,25 @@ flowchart LR
 - **Почему:** одно место для каждого факта; история попыток готова до ретраев; закрытие вопроса 8 даётся бесплатно; лишней миграции «добавить колонку → перенести → удалить» в M2 не будет.
 - **Цена:** часть M2 переехала в M1; каждая загрузка saga тянет попытки (join); `Include` проверяется только интеграционным тестом (in-memory harness MassTransit его не требует); из ответов job-а пропали `workerId`/`exitCode` (ломающее изменение API до первого релиза); в списке job-ов нет воркера и кода выхода.
 
+### ADR-18. Опоздавшие события попытки: результат не переписывается, `started_at` дописывается всегда (v1.9)
+- **Проблема:** с ретраями (M2) у попытки появляется второй «закрывающий» сигнал — `AttemptLost(n)`. Если воркер упал между публикацией `JobFinished(n)` и ack, saga получает оба, в любом порядке (ADR-13). До v1.9 не было сказано, что делать с `JobFinished(n)`/`AttemptLost(n)` в `retrying` при `n == CurrentAttempt`. Кроме того, §5.2 велел игнорировать опоздавший `JobStarted(n)` в `retrying`, а в терминальном статусе — дописывать `started_at`: два правила для одной ситуации.
+- **Рассматривали:**
+  - в `retrying` принимать поздний `JobFinished(n)` поверх `lost` (настоящий результат, ретрай отменяется) — меньше лишних повторов, но результат попытки перестаёт быть окончательным, а в терминальном `lost` так сделать нельзя (терминальный статус не меняется) — правила для `retrying` и `lost` разошлись бы;
+  - дописывать в попытку `lost` поля из позднего `JobFinished` (`exit_code`, `finished_at`) без смены результата — история показывает «lost с кодом выхода 0», что путает больше, чем помогает.
+- **Решение:** `JobFinished(n)` и `AttemptLost(n)` меняют job только в `queued` и `running`; в `retrying` и терминальных статусах они игнорируются — первый обработанный сигнал определяет результат попытки. `JobStarted(n)` при `n == CurrentAttempt` во всех состояниях, кроме `queued`, только дописывает `started_at ??=`, `worker_id ??=`.
+- **Почему:** одно правило на каждое событие; результат попытки записывается один раз; консервативность совпадает с ADR-10.
+- **Цена:** попытка, которая на самом деле доработала, может остаться `lost`, а при `retry_on: [lost]` команда выполнится ещё раз (это и есть at-least-once, §6.4).
+
+### ADR-19. Self-fencing: сразу `cgroup.kill`, без `JobFinished` (v1.9)
+- **Проблема:** §6.4 требовал, чтобы воркер, потеряв соединение с RabbitMQ, убил процесс, но не говорил, как и что публиковать. Остановка по §6.3 (SIGTERM → 10 с grace → `cgroup.kill`) удлиняет окно, когда попытки `n` и `n+1` идут одновременно. Публикация `JobFinished(failed)` после переподключения соревнуется с `AttemptLost(n)` от повторной доставки: от порядка обработки зависит, по какому флагу `RetryOn` (`failed` или `lost`) saga решает о ретрае.
+- **Рассматривали:**
+  - останавливать как при таймауте (SIGTERM → grace) — job успевает прибраться, но окно двойного выполнения растёт на grace;
+  - публиковать `JobFinished(failed, error = connection_lost)` после переподключения — в истории видна причина, но два сигнала о попытке и гонка между ними;
+  - новый результат `JobFinished(lost)` от воркера — то же самое, плюс ещё одно значение в контракте воркера.
+- **Решение:** при потере соединения воркер сразу пишет `1` в `cgroup.kill` попытки, ждёт `populated 0`, `JobFinished` не публикует; `Consume` завершается без ack. Попытку закрывает `AttemptLost(n)` от воркера, получившего `RunJob(n)` повторно.
+- **Почему:** у потерянной попытки один сигнал и одна причина (`lost`); окно двойного выполнения минимально (остаётся только разница между моментами, когда обрыв замечают брокер и клиент).
+- **Цена:** job не может прибраться по SIGTERM; если повторная доставка не случится (очередь удалена), попытка останется без результата до алерта «застрял в `running`» (§9); причина «воркер потерял соединение» видна только в логах воркера, не в `job_attempts`.
+
 ---
 
 ## 12. План работ и критерии готовности
@@ -865,7 +899,7 @@ flowchart LR
 |---|---|---|
 | **M0. Фундамент** | `src/` + CPM + `Directory.Build.props`; удалён gRPC; контракты сообщений; compose: RabbitMQ (stream, prometheus), otel-lgtm; `TaskFlow.Persistence` + EF Core-миграции; Migrator применяет миграции и создаёт stream; `ServiceDefaults`; тестовые проекты; **CI** и защита `master` | `docker compose up` поднимает всё; схема в Postgres создана миграциями EF Core; в management UI виден stream `taskflow.job-logs`; интеграционный тест на это проходит; PR не мержится без зелёного CI |
 | **M1. Happy path** | `JobStateMachine` (saga, EF Core, inbox/outbox); попытки в `job_attempts` (ADR-17); `POST/GET /api/jobs` с `Idempotency-Key`; Dispatcher (`due_at`); воркер выполняет `bash -c` с таймаутом в cgroup попытки (§6.3); очередь `run-job` (quorum, `x-consumer-timeout`) объявляет Migrator; **публикация образов в GHCR** (`publish.yml`) | `echo hi` доходит до `succeeded`, у попытки заполнены `workerId` и `exitCode = 0` (порядок переходов, включая `JobFinished` раньше `JobStarted`, проверяют unit-тесты saga); job со `startAt` через 10 с стартует через 10 ± 1 с (`startedAt` попытки − `startAt`); 10 параллельных `POST` с одним ключом → ровно один job; `sleep 60` с timeout 5 → `timed_out` за ≤ 16 с; после `bash -c "sleep 999 &"` и после таймаута в cgroup попытки не осталось процессов, сама cgroup удалена; merge в `master` публикует образы `:master` и `:sha-*` |
-| **M2. Надёжность** | Правило `Redelivered` → `AttemptLost`; ретраи per-job с backoff через `retrying` + `due_at` (новые строки `job_attempts`); self-fencing при потере соединения; graceful shutdown; песочница **bwrap** (§6.3) | `kill -9` воркера посреди job-а с `max_attempts=2` → job доделывает другой воркер; с `max_attempts=1` → `lost`, команда **не** запускается повторно; отрезанный от RabbitMQ воркер убивает процесс; в job-е `ps aux` показывает только его процессы, запись вне workdir и `/tmp` запрещена, `curl` наружу работает |
+| **M2. Надёжность** | Правило `Redelivered` → `AttemptLost`; ретраи per-job с backoff через `retrying` + `due_at` (новые строки `job_attempts`); self-fencing при потере соединения (ADR-19); graceful shutdown; песочница **bwrap** (§6.3); границы `timeoutSeconds`/`maxAttempts`/`backoffSeconds` в API (§7) | `kill -9` воркера посреди job-а с `max_attempts=2` → job доделывает другой воркер; с `max_attempts=1` → `lost`, команда **не** запускается повторно; отрезанный от RabbitMQ воркер убивает процесс; остановка воркера (`docker compose stop`) во время короткого job-а → job доделан (`succeeded`), во время длинного → `failed` с `error = worker_shutdown` за ≤ 40 с, контейнер завершается сам, без SIGKILL; в job-е `ps aux` показывает только его процессы, запись вне workdir и `/tmp` запрещена, `curl` наружу работает |
 | **M3. Cancel + логи + воркеры** | `CancelJobRequested` → `CancelJob` (fanout); логи через RabbitMQ Stream; SSE логов и событий; heartbeat-ы и `/api/workers` | Cancel запущенного job-а убивает процесс за ≤ 2 с; строки логов появляются в `curl -N` за < 1 с; новое SSE-подключение получает историю логов |
 | **M4. Angular UI** | 4 страницы, сгенерированный клиент | Весь сценарий M1–M3 можно пройти мышкой |
 | **M5. Observability** | Сквозной трейс (MassTransit + свой `ActivitySource`); метрики и алерты из §9; дашборд | В Tempo один трейс от POST до финального статуса; на дашборде schedule lag p95, throughput, длины очередей |
@@ -883,12 +917,13 @@ flowchart LR
 | Dispatcher batch | 50 | Короткие транзакции |
 | `idle_in_transaction_session_timeout` (соединения Dispatcher-а) | 30 с | Страховка на случай зависания процесса |
 | Heartbeat соединения RabbitMQ | 10–15 с | Время обнаружения пропавшей сети до воркера |
-| `x-consumer-timeout` очереди `run-job` | 25 ч | Выше максимального таймаута job-а (24 ч) + grace; ловит зависший код воркера |
+| `x-consumer-timeout` очереди `run-job` | 25 ч | Выше максимального таймаута job-а (`timeoutSeconds` ≤ 24 ч, §7) + grace; ловит зависший код воркера |
 | `PrefetchCount` / `ConcurrentMessageLimit` на `run-job` | 1 / 1 | Один job на воркер в MVP |
-| Kill grace (SIGTERM → `cgroup.kill`) | 10 с | |
+| Kill grace (SIGTERM → `cgroup.kill`) | 10 с | Таймаут, cancel, shutdown. Self-fencing — без grace (ADR-19) |
+| Backoff ретрая (`backoffSeconds`) | 0–3 600 с, постоянный | Задаётся на job (§7) |
 | Ожидание `populated 0` после `cgroup.kill` | 5 с | Процесс в D-состоянии (непрерываемое ожидание I/O) может умирать долго; по истечении — предупреждение в лог, результат публикуется, cgroup удаляет уборка при следующем старте воркера |
 | Worker heartbeat / «живой», если | 5 с / 15 с | |
-| `ShutdownJobWait` / `terminationGracePeriodSeconds` | 25 с / 60 с | |
+| `ShutdownJobWait` / `terminationGracePeriodSeconds` (в compose — `stop_grace_period`) | 25 с / 60 с | Остановка воркера: ожидание job-а 25 с + grace 10 с + `populated 0` 5 с + публикация `JobFinished` ≈ 40 с < 60 с. `HostOptions.ShutdownTimeout` (по умолчанию 30 с) и таймауты остановки MassTransit поднимаются выше этой суммы. По умолчанию Docker ждёт 10 с и шлёт SIGKILL |
 | Хранение stream логов | 24 ч / 1 GiB | Дальше — архив (post-MVP) |
 | Лог-батч | 64 строки или 200 мс | |
 | Лимит строки / логов на попытку | 8 KiB / 10 MiB | Дальше маркер `[truncated]` |
@@ -1045,7 +1080,8 @@ UI: страница run-а с графом (Angular + dagre или elkjs), уз
 
 | Версия | Дата | Изменения |
 |---|---|---|
-| **v1.8** | 2026-12-15 | Данные попытки — только в `job_attempts`, с M1: строка создаётся на `JobDue`, заполняется `JobStarted`/`JobFinished`/`AttemptLost`; `worker_id`, `exit_code`, `error` удалены из `jobs`; `jobs.finished_at` — время терминального статуса по часам saga, `started_at`/`finished_at` попытки — по часам воркера; saga грузит попытки через `Include`; опоздавший `JobStarted` дописывает `started_at` без смены статуса (закрыт §16 вопрос 8); API: `workerId`/`exitCode` убраны из job-а, `attempts` только в `GET /api/jobs/{id}`; DoD M1 — по полям попытки (§3.1, §3.2, §3.3, §5.1, §5.2, §7, §9, §12, §16, ADR-13, ADR-17) |
+| **v1.9** | 2026-12-16 | Уточнения перед M2. Опоздавшие события попытки: `JobFinished(n)`/`AttemptLost(n)` меняют job только в `queued`/`running`, в `retrying` и терминальных игнорируются — результат попытки не переписывается; `JobStarted(n)` вне `queued` всегда только дописывает `started_at`/`worker_id` (в том числе в `retrying`). Self-fencing: сразу `cgroup.kill` без grace, `JobFinished` не публикуется, попытку закрывает `AttemptLost`. Graceful shutdown: цепочка таймаутов, `stop_grace_period` в compose. Границы `POST /api/jobs`: `timeoutSeconds` 1–86 400, `maxAttempts` 1–10, `backoffSeconds` 0–3 600 (backoff постоянный). DoD M2 проверяет graceful shutdown (§2.2, §3.1, §3.3, §5.1, §5.2, §6.1, §6.2, §6.3, §6.4, §7, §12, §13, ADR-18, ADR-19) |
+| v1.8 | 2026-12-15 | Данные попытки — только в `job_attempts`, с M1: строка создаётся на `JobDue`, заполняется `JobStarted`/`JobFinished`/`AttemptLost`; `worker_id`, `exit_code`, `error` удалены из `jobs`; `jobs.finished_at` — время терминального статуса по часам saga, `started_at`/`finished_at` попытки — по часам воркера; saga грузит попытки через `Include`; опоздавший `JobStarted` дописывает `started_at` без смены статуса (закрыт §16 вопрос 8); API: `workerId`/`exitCode` убраны из job-а, `attempts` только в `GET /api/jobs/{id}`; DoD M1 — по полям попытки (§3.1, §3.2, §3.3, §5.1, §5.2, §7, §9, §12, §16, ADR-13, ADR-17) |
 | v1.7.1 | 2026-12-15 | `GET /api/jobs`: ответ `{ items, nextAfter }`, `limit` 1–200 (по умолчанию 50, вне диапазона → `400`), неизвестный `status` → `400`, `nextAfter = null` на последней странице (`limit + 1`), порядок внутри миллисекунды; поля job-а в ответах (`currentAttempt`, `dueAt`, `startAt` не `null`); `GET /api/jobs/{id}` → `404`; числа в JSON только числами (`400` на строку); OpenAPI во всех окружениях, Scalar — только в Development; `integer`, enum `status` и `503` в OpenAPI (§7) |
 | v1.7 | 2026-12-15 | `POST /api/jobs`: `startAt` необязателен, прошедший приводится к времени создания, CHECK `start_at >= created_at`; шаг 2 при конфликте читает строку целиком (текущее состояние); каноническая форма отпечатка (UTC, сортированный `retryOn`, версия формата); время усекается до микросекунд; `retry` в ответах `POST`; формат ключа — видимый ASCII, повторный заголовок → `400`; `503` + `Retry-After` для транзиентных ошибок Npgsql, в том числе обёрнутых EF Core; `Location` может быть абсолютным; сценарий «обрыв после COMMIT» (§3.3, §5.1, §5.3, §7, ADR-16) |
 | v1.6 | 2026-12-04 | Очередь `run-job` (exchange → quorum-очередь с `x-consumer-timeout`) объявляет Migrator, saga шлёт с `bind=false`: иначе send-сторона MassTransit объявляет её classic и брокер закрывает канал (`PRECONDITION_FAILED`). `x-consumer-timeout` — в M1. Права воркера в compose: `cgroup: private` + `writable-cgroups=true`, non-root, без `privileged` и capabilities (§2.1, §4.1, §6.3, §10.1, §10.3, §12, §16, ADR-15) |
