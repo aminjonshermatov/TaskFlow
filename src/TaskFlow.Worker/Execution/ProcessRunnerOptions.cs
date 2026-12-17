@@ -18,6 +18,11 @@ internal sealed class ProcessRunnerOptions
   public string Wrapper { get; set; } = "/bin/sh";
 
   [Required]
+  public string Bwrap { get; set; } = "/usr/bin/bwrap";
+
+  public string[] SandboxHiddenPaths { get; set; } = ["/var/run/secrets"];
+
+  [Required]
   public string JobPath { get; set; } = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
   [Range(typeof(TimeSpan), "00:00:00", "00:05:00", ErrorMessage = "KillGrace must be in [0s, 5m]")]

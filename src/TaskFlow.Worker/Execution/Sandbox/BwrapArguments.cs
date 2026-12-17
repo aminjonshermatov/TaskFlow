@@ -1,0 +1,33 @@
+namespace TaskFlow.Worker.Execution.Sandbox;
+
+internal static class BwrapArguments
+{
+  public static IReadOnlyList<string> For(ProcessRunnerOptions options, string workdir)
+  {
+    string workRoot = Path.GetFullPath(options.WorkRoot);
+    workdir = Path.GetFullPath(workdir);
+
+    List<string> argv =
+    [
+      options.Bwrap,
+      "--ro-bind", "/", "/",
+      "--dev", "/dev",
+      "--proc", "/proc",
+      "--tmpfs", "/tmp",
+      "--tmpfs", workRoot,
+      "--bind", workdir, workdir,
+      "--remount-ro", workRoot,
+    ];
+
+    foreach (string hidden in options.SandboxHiddenPaths)
+    {
+      if (Directory.Exists(hidden))
+      {
+        argv.AddRange(["--tmpfs", hidden]);
+      }
+    }
+
+    argv.AddRange(["--chdir", workdir, "--unshare-pid"]);
+    return argv;
+  }
+}

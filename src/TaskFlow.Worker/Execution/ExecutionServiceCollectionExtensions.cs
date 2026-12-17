@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 using TaskFlow.Worker.Execution.Cgroups;
+using TaskFlow.Worker.Execution.Sandbox;
 
 namespace TaskFlow.Worker.Execution;
 
@@ -19,6 +20,7 @@ internal static class ExecutionServiceCollectionExtensions
 
       services.AddSingleton<CgroupSubtree>();
       services.AddHostedService<CgroupStartupCheck>();
+      services.AddHostedService<SandboxStartupCheck>();
       services.AddSingleton<IProcessRunner, ProcessRunner>();
       services.AddSingleton<IOutputSink, LoggerOutputSink>();
       services.TryAddSingleton(TimeProvider.System);

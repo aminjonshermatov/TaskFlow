@@ -22,6 +22,8 @@ public sealed class ProcessRunnerOptionsTests
     Assert.Equal(TimeSpan.FromSeconds(10), options.KillGrace);
     Assert.Equal(TimeSpan.FromSeconds(5), options.CgroupDrainTimeout);
     Assert.Equal(8 * 1024, options.MaxLineBytes);
+    Assert.Equal("/usr/bin/bwrap", options.Bwrap);
+    Assert.Equal(["/var/run/secrets"], options.SandboxHiddenPaths);
   }
 
   [Fact]
