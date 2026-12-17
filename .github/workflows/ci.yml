@@ -115,7 +115,7 @@ jobs:
           if-no-files-found: ignore
 
   e2e:
-    name: e2e (M1 acceptance)
+    name: e2e (M1 + M2 acceptance)
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -145,8 +145,11 @@ jobs:
       - name: Sandbox smoke (worker container)
         run: docker compose --profile full exec -T worker bash -s < tests/e2e/sandbox_smoke.sh
 
-      - name: Run acceptance scenario
+      - name: Run M1 acceptance scenario
         run: python3 tests/e2e/m1_acceptance.py
+
+      - name: Run M2 acceptance scenario
+        run: python3 tests/e2e/m2_acceptance.py
 
       - name: Compose logs
         if: ${{ failure() }}

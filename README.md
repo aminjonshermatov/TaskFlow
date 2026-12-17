@@ -65,6 +65,28 @@ tests/e2e/m1_acceptance.py
 
 Если job застрял: очередь `run-job` и её consumer-ы в RabbitMQ management, таблицы `jobs` / `job_attempts` / `outbox_message` в Postgres, логи сервисов в Grafana (Loki).
 
+## Приёмка M2
+
+Сценарий [`tests/e2e/m2_acceptance.py`](tests/e2e/m2_acceptance.py) проверяет критерии готовности M2 (spec §12): ретраи, хаос с воркерами и песочницу. Нужно то же, что для M1; общий код сценариев — в [`tests/e2e/acceptance.py`](tests/e2e/acceptance.py).
+
+```bash
+docker compose --profile full down -v
+docker compose --profile full up -d --build --scale worker=3
+tests/e2e/m2_acceptance.py
+```
+
+| # | Проверка |
+|---|---|
+| 1 | `exit 1`, `maxAttempts 3`, `retryOn [failed]`, `backoffSeconds 2` → три попытки `failed`, между `finishedAt` и следующим `startedAt` ≥ 2 с |
+| 2 | `docker kill` воркера посреди `sleep 30`, `maxAttempts 2`, `retryOn [lost]` → попытка 1 `lost`, попытка 2 `succeeded` |
+| 3 | то же с `maxAttempts 1` → `lost`; по логам воркеров команда стартовала ровно один раз |
+| 4 | `docker network disconnect` воркера посреди `sleep 300` → процессы и cgroup попытки исчезают (self-fencing), job → `lost` |
+| 5a | `docker stop` воркера посреди `sleep 5` → `succeeded`, код выхода контейнера 0 |
+| 5b | `docker stop` воркера посреди `sleep 300` → `failed`, `error = worker_shutdown` не позже 40 с, код выхода 0 (не 137) |
+| 6 | песочница (по коду выхода job-а): видны только процессы job-а, запись вне workdir и `/tmp` запрещена, `curl` до координатора работает |
+
+Хаос-проверки идут по одной: каждая ждёт финала своего job-а и возвращает воркеры (сеть, `up -d --scale worker=3`, три consumer-а у `run-job`) в `finally`, поэтому упавшая проверка не ломает следующие. Прогон занимает ~2 мин: дольше всего проверка 4 — тихий обрыв обе стороны замечают за ~3 интервала heartbeat (spec §13). Параметры — те же, что у M1.
+
 ## Песочница bwrap (M2)
 
 Команды job-ов запускаются в `bwrap` (spec §6.3): нужны непривилегированные user namespaces и немаскированный `/proc`.
