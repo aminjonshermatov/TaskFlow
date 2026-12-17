@@ -6,6 +6,8 @@ using MassTransit.Testing;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 using TaskFlow.Contracts.Jobs;
@@ -14,6 +16,7 @@ using TaskFlow.UnitTests.Fixtures;
 using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
+using TaskFlow.Worker.Hosting;
 using TaskFlow.Worker.Protocol;
 
 namespace TaskFlow.UnitTests.Worker.Consumers;
@@ -108,10 +111,59 @@ public sealed class RunJobConsumerTests
     Assert.Equal(1, Assert.Single(attemptsLost.GetMeasurementSnapshot()).Value);
   }
 
+  [Fact]
+  public async Task Job_stopped_by_the_shutdown_deadline_is_reported_as_worker_shutdown()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Canceled, ExitCode: null, Error: "Canceled."));
+    using var lifetime = new FakeHostApplicationLifetime();
+    await using var provider = BuildProvider(runner, out var time, lifetime: lifetime);
+    var harness = await provider.StartTestHarness();
+    _ = provider.GetRequiredService<WorkerShutdownSignal>();
+    lifetime.StopApplication();
+    time.Advance(provider.GetRequiredService<IOptions<WorkerShutdownOptions>>().Value.ShutdownJobWait);
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    Assert.True(Assert.Single(runner.Tokens).IsCancellationRequested);
+    var finished = Assert.Single(Published<JobFinished>(harness));
+    Assert.Equal(JobResult.Failed, finished.Result);
+    Assert.Equal(RunJobConsumer.WorkerShutdownError, finished.Error);
+  }
+
+  [Fact]
+  public async Task Canceled_result_without_shutdown_is_not_reported_as_worker_shutdown()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Canceled, ExitCode: null, Error: "Canceled."));
+    using var lifetime = new FakeHostApplicationLifetime();
+    await using var provider = BuildProvider(runner, out _, lifetime: lifetime);
+    var harness = await provider.StartTestHarness();
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    var finished = Assert.Single(Published<JobFinished>(harness));
+    Assert.Equal(JobResult.Canceled, finished.Result);
+    Assert.Equal("Canceled.", finished.Error);
+  }
+
+  [Fact]
+  public async Task Host_stopping_alone_does_not_cancel_the_running_job()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    using var lifetime = new FakeHostApplicationLifetime();
+    await using var provider = BuildProvider(runner, out _, lifetime: lifetime);
+    var harness = await provider.StartTestHarness();
+    lifetime.StopApplication();
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    Assert.False(Assert.Single(runner.Tokens).IsCancellationRequested);
+    Assert.Equal(JobResult.Succeeded, Assert.Single(Published<JobFinished>(harness)).Result);
+  }
+
   private static MetricCollector<long> AttemptsLostCollector(IServiceProvider provider) =>
     new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.AttemptsLostName);
 
-  private static ServiceProvider BuildProvider(FakeProcessRunner runner, out FakeTimeProvider time, bool redelivered = false)
+  private static ServiceProvider BuildProvider(FakeProcessRunner runner, out FakeTimeProvider time, bool redelivered = false, IHostApplicationLifetime? lifetime = null)
   {
     time = new FakeTimeProvider();
     runner.Time = time;
@@ -128,6 +180,9 @@ public sealed class RunJobConsumerTests
       .AddSingleton(new WorkerIdentity(WorkerId))
       .AddMetrics()
       .AddSingleton<WorkerMetrics>()
+      .AddSingleton(lifetime ?? new FakeHostApplicationLifetime())
+      .AddSingleton<WorkerShutdownSignal>()
+      .AddOptions()
       .AddSingleton<TimeProvider>(time)
       .BuildServiceProvider(validateScopes: true);
   }
@@ -155,11 +210,14 @@ public sealed class RunJobConsumerTests
 
     public IReadOnlyList<ProcessRunRequest> Requests => _requests;
 
+    public List<CancellationToken> Tokens { get; } = [];
+
     public bool JobStartedPublishedBeforeRun { get; private set; }
 
     public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct)
     {
       _requests.Add(request);
+      Tokens.Add(ct);
       JobStartedPublishedBeforeRun = Harness?.Published.Select<JobStarted>(ct).Any() ?? false;
       Time?.Advance(RunDuration);
       return Task.FromResult(result);

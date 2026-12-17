@@ -112,6 +112,9 @@ services:
     cgroup: private
     security_opt:
       - writable-cgroups=true
+    # Graceful shutdown (spec §6.2, §13): ShutdownJobWait 25s + kill grace 10s + cgroup drain 5s + reserve 5s
+    # fit in the worker's HostShutdownTimeout (50s), which must stay below this. Docker's default is 10s.
+    stop_grace_period: 60s
     restart: unless-stopped
     depends_on:
       rabbitmq:
