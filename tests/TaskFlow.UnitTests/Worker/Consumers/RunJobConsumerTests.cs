@@ -1,12 +1,18 @@
+using System.Diagnostics.Metrics;
+
 using MassTransit;
+using MassTransit.Context;
 using MassTransit.Testing;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Time.Testing;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.ServiceDefaults;
 using TaskFlow.UnitTests.Fixtures;
 using TaskFlow.Worker.Consumers;
+using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Protocol;
 
@@ -28,6 +34,7 @@ public sealed class RunJobConsumerTests
   {
     var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
     await using var provider = BuildProvider(runner, out var time);
+    using var attemptsLost = AttemptsLostCollector(provider);
     var harness = await provider.StartTestHarness();
     runner.Harness = harness;
     var startedAt = time.GetUtcNow();
@@ -44,6 +51,7 @@ public sealed class RunJobConsumerTests
       finished);
 
     Assert.True(runner.JobStartedPublishedBeforeRun, "JobStarted must be published before the process starts.");
+    Assert.Empty(attemptsLost.GetMeasurementSnapshot());
   }
 
   [Fact]
@@ -80,15 +88,46 @@ public sealed class RunJobConsumerTests
     Assert.Equal(error, finished.Error);
   }
 
-  private static ServiceProvider BuildProvider(FakeProcessRunner runner, out FakeTimeProvider time)
+  [Fact]
+  public async Task Redelivered_RunJob_is_reported_as_AttemptLost_and_not_executed()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    await using var provider = BuildProvider(runner, out _, redelivered: true);
+    using var attemptsLost = AttemptsLostCollector(provider);
+    var harness = await provider.StartTestHarness();
+    runner.Harness = harness;
+    var jobId = Guid.CreateVersion7();
+
+    await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
+
+    var lost = Assert.Single(Published<AttemptLost>(harness));
+    Assert.Equal(new AttemptLost(jobId, Attempt, WorkerId), lost);
+    Assert.Empty(runner.Requests);
+    Assert.Empty(Published<JobStarted>(harness));
+    Assert.Empty(Published<JobFinished>(harness));
+    Assert.Equal(1, Assert.Single(attemptsLost.GetMeasurementSnapshot()).Value);
+  }
+
+  private static MetricCollector<long> AttemptsLostCollector(IServiceProvider provider) =>
+    new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.AttemptsLostName);
+
+  private static ServiceProvider BuildProvider(FakeProcessRunner runner, out FakeTimeProvider time, bool redelivered = false)
   {
     time = new FakeTimeProvider();
     runner.Time = time;
     return new ServiceCollection()
-      .AddMassTransitTestHarness(cfg => cfg.AddConsumer<RunJobConsumer, RunJobConsumerDefinition>())
+      .AddMassTransitTestHarness(cfg => cfg.AddConsumer<RunJobConsumer, RunJobConsumerDefinition>(c =>
+      {
+        if (redelivered)
+        {
+          c.Message<RunJob>(m => m.UseFilter(new SimulateRedeliveryFilter()));
+        }
+      }))
       .AddSingleton<IProcessRunner>(runner)
       .AddSingleton<IOutputSink>(new CollectingOutputSink())
       .AddSingleton(new WorkerIdentity(WorkerId))
+      .AddMetrics()
+      .AddSingleton<WorkerMetrics>()
       .AddSingleton<TimeProvider>(time)
       .BuildServiceProvider(validateScopes: true);
   }
@@ -125,5 +164,26 @@ public sealed class RunJobConsumerTests
       Time?.Advance(RunDuration);
       return Task.FromResult(result);
     }
+  }
+
+  private sealed class SimulateRedeliveryFilter : IFilter<ConsumeContext<RunJob>>
+  {
+    public Task Send(ConsumeContext<RunJob> context, IPipe<ConsumeContext<RunJob>> next) =>
+      next.Send(new RedeliveredConsumeContext(context));
+
+    public void Probe(ProbeContext context) => context.CreateFilterScope("simulateRedelivery");
+  }
+
+  private sealed class RedeliveredConsumeContext(ConsumeContext<RunJob> context)
+    : ConsumeContextProxy<RunJob>(context), ConsumeContext<RunJob>
+  {
+    private readonly ReceiveContext _receiveContext = new RedeliveredReceiveContext(context.ReceiveContext);
+
+    ReceiveContext ConsumeContext.ReceiveContext => _receiveContext;
+  }
+
+  private sealed class RedeliveredReceiveContext(ReceiveContext context) : ReceiveContextProxy(context), ReceiveContext
+  {
+    bool ReceiveContext.Redelivered => true;
   }
 }

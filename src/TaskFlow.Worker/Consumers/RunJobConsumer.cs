@@ -1,6 +1,7 @@
 using MassTransit;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Protocol;
 
@@ -11,14 +12,15 @@ internal sealed partial class RunJobConsumer(
   IOutputSink output,
   WorkerIdentity worker,
   TimeProvider timeProvider,
+  WorkerMetrics metrics,
   ILogger<RunJobConsumer> logger) : IConsumer<RunJob>
 {
   public const string WorkerShutdownError = "worker_shutdown";
 
-  public async Task Consume(ConsumeContext<RunJob> context)
+  public async Task Consume(ConsumeContext<RunJob> ctx)
   {
-    var job = context.Message;
-    var ct = context.CancellationToken;
+    var job = ctx.Message;
+    var ct = ctx.CancellationToken;
 
     using var scope = logger.BeginScope(new Dictionary<string, object>
     {
@@ -27,7 +29,15 @@ internal sealed partial class RunJobConsumer(
       ["WorkerId"] = worker.Id,
     });
 
-    await context.Publish(
+    if (ctx.ReceiveContext.Redelivered)
+    {
+      LogRedeliveredAttemptLost();
+      await ctx.Publish(new AttemptLost(job.JobId, job.Attempt, worker.Id), ct);
+      metrics.AttemptLost();
+      return;
+    }
+
+    await ctx.Publish(
       new JobStarted(job.JobId, job.Attempt, worker.Id, timeProvider.GetUtcNow()),
       ct);
     LogJobStarted();
@@ -44,7 +54,7 @@ internal sealed partial class RunJobConsumer(
       result = result with { Result = JobResult.Failed, Error = WorkerShutdownError };
     }
 
-    await context.Publish(
+    await ctx.Publish(
       new JobFinished(
         job.JobId,
         job.Attempt,
@@ -62,4 +72,7 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(2, LogLevel.Information, "Job attempt finished: {Result}, exit code {ExitCode}.")]
   private partial void LogJobFinished(JobResult result, int? exitCode);
+
+  [LoggerMessage(3, LogLevel.Warning, "RunJob was redelivered; the attempt is reported as lost and not executed.")]
+  private partial void LogRedeliveredAttemptLost();
 }
