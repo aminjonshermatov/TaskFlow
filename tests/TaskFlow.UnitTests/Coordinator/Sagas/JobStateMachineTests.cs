@@ -14,6 +14,8 @@ public sealed class JobStateMachineTests
   private const string Command = "ls -la";
   private const int TimeoutSeconds = 33;
   private const string WorkerId = "worker-1";
+  private const string OtherWorkerId = "worker-2";
+  private const int BackoffSeconds = 7;
 
   private static readonly TimeSpan Step = TimeSpan.FromSeconds(5);
 
@@ -216,11 +218,12 @@ public sealed class JobStateMachineTests
   [InlineData("succeeded")]
   [InlineData("failed")]
   [InlineData("timed_out")]
+  [InlineData("lost")]
   public async Task JobDue_and_JobFinished_in_terminal_state_do_not_change_job(string state)
   {
     await using var harness = await JobStateMachineHarness.StartAsync();
     var jobId = Seed(harness, m => m.GetState(state), attempt: 1);
-    var updatedAt = harness.Time.GetUtcNow();   // Seed sets UpdatedAt to "now"
+    var updatedAt = harness.Time.GetUtcNow();
     harness.Time.Advance(Step);
 
     var due = await PublishAndWaitAsync(harness, new JobDue(jobId));
@@ -266,7 +269,353 @@ public sealed class JobStateMachineTests
     Assert.Equal(harness.Machine.Running.Name, Instance(harness, jobId).CurrentState);
   }
 
-  private static Guid Seed(JobStateMachineHarness harness, Func<JobStateMachine, State> state, int attempt = 0)
+  public static TheoryData<string, RetryOn, bool, bool> RetryMatrix()
+  {
+    var data = new TheoryData<string, RetryOn, bool, bool>();
+    foreach (var state in new[] { "queued", "running" })
+    {
+      foreach (var reason in new[] { RetryOn.Lost, RetryOn.Failed, RetryOn.TimedOut })
+      {
+        foreach (var flagSet in new[] { true, false })
+        {
+          foreach (var attemptsLeft in new[] { true, false })
+          {
+            data.Add(state, reason, flagSet, attemptsLeft);
+          }
+        }
+      }
+    }
+    return data;
+  }
+
+  [Theory]
+  [MemberData(nameof(RetryMatrix))]
+  public async Task Failed_attempt_is_retried_only_when_reason_is_in_RetryOn_and_attempts_remain(
+    string state, RetryOn reason, bool flagSet, bool attemptsLeft)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.GetState(state), attempt: 1, job =>
+    {
+      job.MaxAttempts = attemptsLeft ? 2 : 1;
+      job.RetryOn = flagSet ? reason : AllRetryReasons & ~reason;
+      job.BackoffSeconds = BackoffSeconds;
+    });
+    harness.Time.Advance(Step);
+    var now = harness.Time.GetUtcNow();
+
+    var exception = await PublishFailureAsync(harness, jobId, attempt: 1, reason);
+
+    Assert.Null(exception);
+    var retried = flagSet && attemptsLeft;
+    var expectedState = retried ? harness.Machine.Retrying : TerminalStateOf(harness, reason);
+    Assert.Equal(jobId, await harness.Saga.Exists(jobId, _ => expectedState));
+
+    var job = Instance(harness, jobId);
+    Assert.Equal(expectedState.Name, job.CurrentState);
+    Assert.Equal(1, job.CurrentAttempt);
+    Assert.Equal(now, job.UpdatedAt);
+    Assert.Equal(retried ? now + TimeSpan.FromSeconds(BackoffSeconds) : null, job.DueAt);
+    Assert.Equal(retried ? null : now, job.FinishedAt);
+    Assert.Empty(SentRunJobs(harness, jobId));
+
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(ResultOf(reason), attempt.Result);
+    if (reason == RetryOn.Lost)
+    {
+      Assert.Null(attempt.WorkerId);
+      Assert.Contains(OtherWorkerId, attempt.Error);
+    }
+    else
+    {
+      Assert.Equal(WorkerId, attempt.WorkerId);
+    }
+  }
+
+  [Fact]
+  public async Task Max_attempts_3_issues_exactly_three_attempts_then_fails()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Scheduled, configure: job =>
+    {
+      job.MaxAttempts = 3;
+      job.RetryOn = RetryOn.Failed;
+    });
+
+    for (var n = 1; n <= 3; n++)
+    {
+      Assert.Null((await PublishAndWaitAsync(harness, new JobDue(jobId))).Exception);
+      Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Queued));
+      Assert.Equal(n, Instance(harness, jobId).CurrentAttempt);
+
+      Assert.Null((await PublishAndWaitAsync(harness, Finished(harness, jobId, n, JobResult.Failed))).Exception);
+      Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => n < 3 ? m.Retrying : m.Failed));
+    }
+
+    Assert.Equal([1, 2, 3], SentRunJobs(harness, jobId).Select(r => r.Attempt));
+    var job = Instance(harness, jobId);
+    Assert.Equal(harness.Machine.Failed.Name, job.CurrentState);
+    Assert.Equal([1, 2, 3], job.Attempts.Select(a => a.Attempt));
+    Assert.All(job.Attempts, a => Assert.Equal(JobResult.Failed, a.Result));
+    Assert.NotNull(job.FinishedAt);
+  }
+
+  [Fact]
+  public async Task JobDue_in_retrying_issues_next_attempt_and_duplicate_JobDue_is_ignored()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Retrying, attempt: 1, job =>
+    {
+      job.MaxAttempts = 2;
+      job.RetryOn = RetryOn.Failed;
+      job.Attempts[0].Result = JobResult.Failed;
+    });
+    harness.Time.Advance(Step);
+
+    var due = await PublishAndWaitAsync(harness, new JobDue(jobId));
+
+    Assert.Null(due.Exception);
+    Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Queued));
+
+    var job = Instance(harness, jobId);
+    Assert.Equal(2, job.CurrentAttempt);
+    Assert.Equal(harness.Time.GetUtcNow(), job.UpdatedAt);
+    Assert.Null(job.FinishedAt);
+    Assert.Collection(job.Attempts,
+      first =>
+      {
+        Assert.Equal(1, first.Attempt);
+        Assert.Equal(JobResult.Failed, first.Result);
+      },
+      second =>
+      {
+        Assert.Equal(2, second.Attempt);
+        Assert.Null(second.Result);
+      });
+
+    var duplicate = await PublishAndWaitAsync(harness, new JobDue(jobId));
+
+    Assert.Null(duplicate.Exception);
+    Assert.Equal(2, Instance(harness, jobId).Attempts.Count);
+    var runJob = Assert.Single(SentRunJobs(harness, jobId));
+    Assert.Equal(new RunJob(jobId, 2, Command, TimeoutSeconds), runJob);
+  }
+
+  [Theory]
+  [InlineData(1, "lost")]
+  [InlineData(2, "retrying")]
+  public async Task AttemptLost_then_late_JobFinished_keeps_lost_result(int maxAttempts, string expectedState)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Running, attempt: 1, job =>
+    {
+      job.MaxAttempts = maxAttempts;
+      job.RetryOn = AllRetryReasons;
+    });
+
+    var lost = await PublishAndWaitAsync(harness, new AttemptLost(jobId, 1, OtherWorkerId));
+    var finished = await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Succeeded));
+
+    Assert.Null(lost.Exception);
+    Assert.Null(finished.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(expectedState, job.CurrentState);
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(JobResult.Lost, attempt.Result);
+    Assert.Null(attempt.WorkerId);
+    Assert.Null(attempt.ExitCode);
+    Assert.Null(attempt.FinishedAt);
+  }
+
+  [Theory]
+  [InlineData(1, "failed")]
+  [InlineData(2, "retrying")]
+  public async Task JobFinished_then_late_AttemptLost_keeps_finished_result(int maxAttempts, string expectedState)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Running, attempt: 1, job =>
+    {
+      job.MaxAttempts = maxAttempts;
+      job.RetryOn = AllRetryReasons;
+    });
+    var failed = new JobFinished(jobId, 1, WorkerId, JobResult.Failed, 3, "exit code 3", harness.Time.GetUtcNow());
+
+    var finished = await PublishAndWaitAsync(harness, failed);
+    var lost = await PublishAndWaitAsync(harness, new AttemptLost(jobId, 1, OtherWorkerId));
+
+    Assert.Null(finished.Exception);
+    Assert.Null(lost.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(expectedState, job.CurrentState);
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(JobResult.Failed, attempt.Result);
+    Assert.Equal(WorkerId, attempt.WorkerId);
+    Assert.Equal(3, attempt.ExitCode);
+    Assert.Equal("exit code 3", attempt.Error);
+  }
+
+  [Fact]
+  public async Task AttemptLost_after_JobFinished_succeeded_is_ignored()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Running, attempt: 1, job => job.RetryOn = AllRetryReasons);
+
+    await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Succeeded));
+    var lost = await PublishAndWaitAsync(harness, new AttemptLost(jobId, 1, OtherWorkerId));
+
+    Assert.Null(lost.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(harness.Machine.Succeeded.Name, job.CurrentState);
+    Assert.Equal(JobResult.Succeeded, Assert.Single(job.Attempts).Result);
+  }
+
+  [Fact]
+  public async Task Late_JobStarted_in_retrying_records_start_time_and_keeps_state()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var dueAt = harness.Time.GetUtcNow().AddSeconds(BackoffSeconds);
+    var jobId = Seed(harness, m => m.Retrying, attempt: 1, job =>
+    {
+      job.MaxAttempts = 2;
+      job.DueAt = dueAt;
+      job.Attempts[0].Result = JobResult.Lost;
+    });
+    var startedAt = harness.Time.GetUtcNow();
+    harness.Time.Advance(Step);
+
+    var started = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1, startedAt));
+
+    Assert.Null(started.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(harness.Machine.Retrying.Name, job.CurrentState);
+    Assert.Equal(dueAt, job.DueAt);
+    Assert.Equal(1, job.CurrentAttempt);
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(startedAt, attempt.StartedAt);
+    Assert.Equal(WorkerId, attempt.WorkerId);
+    Assert.Equal(JobResult.Lost, attempt.Result);
+  }
+
+  [Fact]
+  public async Task Late_JobStarted_in_lost_records_start_time_and_keeps_state()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Lost, attempt: 1, job => job.Attempts[0].Result = JobResult.Lost);
+    var startedAt = harness.Time.GetUtcNow();
+
+    var started = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1, startedAt));
+
+    Assert.Null(started.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(harness.Machine.Lost.Name, job.CurrentState);
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(startedAt, attempt.StartedAt);
+    Assert.Equal(JobResult.Lost, attempt.Result);
+  }
+
+  [Theory]
+  [InlineData("queued")]
+  [InlineData("running")]
+  public async Task Events_of_previous_attempt_are_ignored_after_next_attempt_is_issued(string state)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.GetState(state), attempt: 2, job =>
+    {
+      job.MaxAttempts = 3;
+      job.RetryOn = AllRetryReasons;
+      job.Attempts.Insert(0, new JobAttempt { JobId = job.CorrelationId, Attempt = 1, Result = JobResult.Lost });
+    });
+    var updatedAt = harness.Time.GetUtcNow();
+    harness.Time.Advance(Step);
+
+    var started = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1));
+    var failed = await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Failed));
+    var lost = await PublishAndWaitAsync(harness, new AttemptLost(jobId, 1, OtherWorkerId));
+
+    Assert.Null(started.Exception);
+    Assert.Null(failed.Exception);
+    Assert.Null(lost.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(state, job.CurrentState);
+    Assert.Equal(2, job.CurrentAttempt);
+    Assert.Equal(updatedAt, job.UpdatedAt);
+    Assert.Null(job.DueAt);
+    Assert.Collection(job.Attempts,
+      first =>
+      {
+        Assert.Equal(JobResult.Lost, first.Result);
+        Assert.Null(first.StartedAt);
+      },
+      second =>
+      {
+        Assert.Null(second.Result);
+        Assert.Null(second.StartedAt);
+      });
+  }
+
+  [Theory]
+  [InlineData("scheduled")]
+  [InlineData("succeeded")]
+  [InlineData("failed")]
+  [InlineData("timed_out")]
+  [InlineData("lost")]
+  public async Task AttemptLost_outside_queued_and_running_is_ignored(string state)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.GetState(state), attempt: state == "scheduled" ? 0 : 1,
+      job => job.RetryOn = AllRetryReasons);
+    var updatedAt = harness.Time.GetUtcNow();
+    harness.Time.Advance(Step);
+
+    var lost = await PublishAndWaitAsync(harness, new AttemptLost(jobId, 1, OtherWorkerId));
+
+    Assert.Null(lost.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(state, job.CurrentState);
+    Assert.Equal(updatedAt, job.UpdatedAt);
+    Assert.Null(job.DueAt);
+  }
+
+  [Fact]
+  public async Task AttemptLost_for_unknown_job_is_discarded()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Guid.CreateVersion7();
+
+    var lost = await PublishAndWaitAsync(harness, new AttemptLost(jobId, 1, OtherWorkerId));
+
+    Assert.Null(lost.Exception);
+    Assert.Null(harness.Saga.Sagas.Contains(jobId));
+  }
+
+  private const RetryOn AllRetryReasons = RetryOn.Lost | RetryOn.Failed | RetryOn.TimedOut;
+
+  private static async Task<Exception?> PublishFailureAsync(
+    JobStateMachineHarness harness, Guid jobId, int attempt, RetryOn reason) => reason switch
+    {
+      RetryOn.Lost => (await PublishAndWaitAsync(harness, new AttemptLost(jobId, attempt, OtherWorkerId))).Exception,
+      RetryOn.Failed => (await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt, JobResult.Failed))).Exception,
+      RetryOn.TimedOut => (await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt, JobResult.TimedOut))).Exception,
+      _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
+    };
+
+  private static JobResult ResultOf(RetryOn reason) => reason switch
+  {
+    RetryOn.Lost => JobResult.Lost,
+    RetryOn.Failed => JobResult.Failed,
+    RetryOn.TimedOut => JobResult.TimedOut,
+    _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
+  };
+
+  private static State TerminalStateOf(JobStateMachineHarness harness, RetryOn reason) => reason switch
+  {
+    RetryOn.Lost => harness.Machine.Lost,
+    RetryOn.Failed => harness.Machine.Failed,
+    RetryOn.TimedOut => harness.Machine.TimedOut,
+    _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
+  };
+
+  private static Guid Seed(
+    JobStateMachineHarness harness, Func<JobStateMachine, State> state, int attempt = 0, Action<JobState>? configure = null)
   {
     var jobId = Guid.CreateVersion7();
     var stateName = state(harness.Machine).Name;
@@ -284,6 +633,7 @@ public sealed class JobStateMachineTests
       {
         job.Attempts.Add(new JobAttempt { JobId = jobId, Attempt = attempt });
       }
+      configure?.Invoke(job);
     });
     return jobId;
   }
