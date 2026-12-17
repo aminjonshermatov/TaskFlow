@@ -290,6 +290,22 @@ public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : ICl
     Assert.Contains(IdempotencyHeaders.Key, problem.Errors.Keys);
   }
 
+  [Theory]
+  [InlineData("""{"command":"echo hi","timeoutSeconds":86401}""", "TimeoutSeconds")]
+  [InlineData("""{"command":"echo hi","timeoutSeconds":10,"retry":{"maxAttempts":11}}""", "Retry.MaxAttempts")]
+  [InlineData("""{"command":"echo hi","timeoutSeconds":10,"retry":{"backoffSeconds":3601}}""", "Retry.BackoffSeconds")]
+  public async Task ValueAboveLimit_Is400WithFieldKey(string body, string expectedKey)
+  {
+    var key = Guid.CreateVersion7().ToString();
+
+    using var response = await PostAsync(body, key);
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    var problem = await ReadValidationProblemAsync(response);
+    Assert.Equal(expectedKey, Assert.Single(problem.Errors).Key);
+    Assert.Equal(0, await CountJobsAsync(key));
+  }
+
   [Fact]
   public async Task MalformedJson_Is400ProblemDetails()
   {

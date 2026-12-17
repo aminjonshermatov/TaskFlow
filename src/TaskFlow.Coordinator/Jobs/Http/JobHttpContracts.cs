@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Text.Json.Serialization;
@@ -8,13 +9,16 @@ using TaskFlow.Persistence.Entities;
 namespace TaskFlow.Coordinator.Jobs.Http;
 
 public sealed record RetryHttpRequest(
+  [property: Range(JobLimits.MaxAttemptsMin, JobLimits.MaxAttemptsMax)]
   int? MaxAttempts,
   string[]? RetryOn,
+  [property: Range(JobLimits.BackoffSecondsMin, JobLimits.BackoffSecondsMax)]
   int? BackoffSeconds);
 
 public sealed record SubmitJobHttpRequest(
   string Command,
   DateTimeOffset? StartAt,
+  [property: Range(JobLimits.TimeoutSecondsMin, JobLimits.TimeoutSecondsMax)]
   int TimeoutSeconds,
   RetryHttpRequest? Retry)
 {
@@ -29,21 +33,21 @@ public sealed record SubmitJobHttpRequest(
       errors["Command"] = ["Command must not be empty."];
     }
 
-    if (request.TimeoutSeconds <= 0)
+    if (request.TimeoutSeconds is < JobLimits.TimeoutSecondsMin or > JobLimits.TimeoutSecondsMax)
     {
-      errors["TimeoutSeconds"] = ["Timeout must be positive."];
+      errors["TimeoutSeconds"] = [OutOfRange("Timeout", JobLimits.TimeoutSecondsMin, JobLimits.TimeoutSecondsMax)];
     }
 
     RetryOn? retryOn = null;
     if (request.Retry is not null)
     {
-      if (request.Retry.MaxAttempts <= 0)
+      if (request.Retry.MaxAttempts is < JobLimits.MaxAttemptsMin or > JobLimits.MaxAttemptsMax)
       {
-        errors["Retry.MaxAttempts"] = ["Max attempts must be positive."];
+        errors["Retry.MaxAttempts"] = [OutOfRange("Max attempts", JobLimits.MaxAttemptsMin, JobLimits.MaxAttemptsMax)];
       }
-      if (request.Retry.BackoffSeconds < 0)
+      if (request.Retry.BackoffSeconds is < JobLimits.BackoffSecondsMin or > JobLimits.BackoffSecondsMax)
       {
-        errors["Retry.BackoffSeconds"] = ["Backoff must be non-negative."];
+        errors["Retry.BackoffSeconds"] = [OutOfRange("Backoff", JobLimits.BackoffSecondsMin, JobLimits.BackoffSecondsMax)];
       }
 
       if (request.Retry.RetryOn is not null)
@@ -83,6 +87,9 @@ public sealed record SubmitJobHttpRequest(
       BackoffSeconds: request.Retry?.BackoffSeconds ?? 0);
     return true;
   }
+
+  private static string OutOfRange(string field, int min, int max) =>
+    $"{field} must be between {min} and {max}.";
 }
 
 public sealed record RetryHttpResponse(

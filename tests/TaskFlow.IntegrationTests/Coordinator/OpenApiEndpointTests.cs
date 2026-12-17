@@ -3,6 +3,8 @@ using System.Text.Json;
 
 using Microsoft.AspNetCore.Hosting;
 
+using TaskFlow.Contracts.Jobs;
+
 using TaskFlow.IntegrationTests.Coordinator.Jobs;
 using TaskFlow.IntegrationTests.Fixtures;
 
@@ -44,6 +46,27 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
     Assert.Equal("integer", parameters["limit"].GetProperty("type").GetString());
     Assert.Contains("timed_out", EnumValues(parameters["status"]));
     Assert.True(list.GetProperty("responses").TryGetProperty("503", out _));
+  }
+
+  [Fact]
+  public async Task OpenApiDocument_DescribesSubmitLimits()
+  {
+    using var response = await coordinator.Client.GetAsync("/openapi/v1.json", Ct);
+    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+    var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+
+    var submit = schemas.GetProperty("SubmitJobHttpRequest").GetProperty("properties");
+    AssertRange(submit.GetProperty("timeoutSeconds"), JobLimits.TimeoutSecondsMin, JobLimits.TimeoutSecondsMax);
+
+    var retry = schemas.GetProperty("RetryHttpRequest").GetProperty("properties");
+    AssertRange(retry.GetProperty("maxAttempts"), JobLimits.MaxAttemptsMin, JobLimits.MaxAttemptsMax);
+    AssertRange(retry.GetProperty("backoffSeconds"), JobLimits.BackoffSecondsMin, JobLimits.BackoffSecondsMax);
+  }
+
+  private static void AssertRange(JsonElement schema, int minimum, int maximum)
+  {
+    Assert.Equal(minimum, schema.GetProperty("minimum").GetInt32());
+    Assert.Equal(maximum, schema.GetProperty("maximum").GetInt32());
   }
 
   private static List<string?> EnumValues(JsonElement schema) =>

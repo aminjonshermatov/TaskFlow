@@ -102,37 +102,64 @@ public sealed class SubmitJobHttpRequestTests
   }
 
   [Theory]
-  [InlineData(0)]
   [InlineData(-1)]
-  public void NonPositiveTimeoutIsRejected(int timeoutSeconds)
+  [InlineData(JobLimits.TimeoutSecondsMin - 1)]
+  [InlineData(JobLimits.TimeoutSecondsMax + 1)]
+  public void TimeoutOutOfRangeIsRejected(int timeoutSeconds)
   {
     AssertSingleError(ValidRequest() with { TimeoutSeconds = timeoutSeconds }, "TimeoutSeconds");
   }
 
   [Theory]
-  [InlineData(0)]
+  [InlineData(JobLimits.TimeoutSecondsMin)]
+  [InlineData(JobLimits.TimeoutSecondsMax)]
+  public void TimeoutAtBoundaryIsAccepted(int timeoutSeconds)
+  {
+    Assert.True(SubmitJobHttpRequest.TryToCommand(ValidRequest() with { TimeoutSeconds = timeoutSeconds }, out var command, out _));
+    Assert.Equal(timeoutSeconds, command.TimeoutSeconds);
+  }
+
+  [Theory]
   [InlineData(-1)]
-  public void NonPositiveMaxAttemptsIsRejected(int maxAttempts)
+  [InlineData(JobLimits.MaxAttemptsMin - 1)]
+  [InlineData(JobLimits.MaxAttemptsMax + 1)]
+  public void MaxAttemptsOutOfRangeIsRejected(int maxAttempts)
   {
     var request = ValidRequest(new RetryHttpRequest(MaxAttempts: maxAttempts, RetryOn: null, BackoffSeconds: null));
 
     AssertSingleError(request, "Retry.MaxAttempts");
   }
 
-  [Fact]
-  public void NegativeBackoffIsRejected()
+  [Theory]
+  [InlineData(JobLimits.MaxAttemptsMin)]
+  [InlineData(JobLimits.MaxAttemptsMax)]
+  public void MaxAttemptsAtBoundaryIsAccepted(int maxAttempts)
   {
-    var request = ValidRequest(new RetryHttpRequest(MaxAttempts: null, RetryOn: null, BackoffSeconds: -1));
+    var request = ValidRequest(new RetryHttpRequest(MaxAttempts: maxAttempts, RetryOn: null, BackoffSeconds: null));
+
+    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out var command, out _));
+    Assert.Equal(maxAttempts, command.MaxAttempts);
+  }
+
+  [Theory]
+  [InlineData(JobLimits.BackoffSecondsMin - 1)]
+  [InlineData(JobLimits.BackoffSecondsMax + 1)]
+  public void BackoffOutOfRangeIsRejected(int backoffSeconds)
+  {
+    var request = ValidRequest(new RetryHttpRequest(MaxAttempts: null, RetryOn: null, BackoffSeconds: backoffSeconds));
 
     AssertSingleError(request, "Retry.BackoffSeconds");
   }
 
-  [Fact]
-  public void ZeroBackoffIsAccepted()
+  [Theory]
+  [InlineData(JobLimits.BackoffSecondsMin)]
+  [InlineData(JobLimits.BackoffSecondsMax)]
+  public void BackoffAtBoundaryIsAccepted(int backoffSeconds)
   {
-    var request = ValidRequest(new RetryHttpRequest(MaxAttempts: 2, RetryOn: null, BackoffSeconds: 0));
+    var request = ValidRequest(new RetryHttpRequest(MaxAttempts: 2, RetryOn: null, BackoffSeconds: backoffSeconds));
 
-    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out _, out _));
+    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out var command, out _));
+    Assert.Equal(backoffSeconds, command.BackoffSeconds);
   }
 
   [Fact]
