@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using MassTransit;
 using MassTransit.Internals;
 
@@ -6,7 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Coordinator.Bootstrap;
 using TaskFlow.Coordinator.Jobs;
+using TaskFlow.Coordinator.Options;
 using TaskFlow.IntegrationTests.Fixtures;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
@@ -86,12 +90,112 @@ public sealed class JobSagaAttemptsTests(InfraFixture infra)
     }
   }
 
-  private async Task<IHost> StartHostAsync(Guid jobId)
+  [Fact]
+  public async Task FailedAttempt_IsRetriedAfterBackoff_AndNextAttemptGetsItsOwnRow()
   {
-    var host = await infra.BuildHostAsync(ct: Ct);
+    var jobId = Guid.CreateVersion7();
+
+    var backoffSeconds = TimeSpan.FromSeconds(2);
+    using var host = await StartHostAsync(jobId, job =>
+    {
+      job.MaxAttempts = 2;
+      job.RetryOn = RetryOn.Failed;
+      job.BackoffSeconds = (int)backoffSeconds.TotalSeconds;
+    }, services => services.AddJobDispatcher());
+    var bus = host.Services.GetRequiredService<IBus>();
     try
     {
-      await SeedScheduledJobAsync(host.Services, jobId);
+      var jobState = await WaitForStateAsync(host.Services, jobId, JobStatus.Queued);
+
+      await bus.Publish(new JobFinished(jobId, 1, WorkerId, JobResult.Failed, 3, "exit code 3", FinishedAt), Ct);
+      var retrying = await WaitForStateAsync(host.Services, jobId, JobStatus.Retrying);
+
+      Assert.NotNull(retrying.DueAt);
+      Assert.Null(retrying.FinishedAt);
+      Assert.Equal(1, retrying.CurrentAttempt);
+
+      Assert.True(retrying.DueAt.Value - jobState.UpdatedAt >= backoffSeconds);
+
+      var job = await WaitAsync(host.Services, jobId, j => j is { CurrentState: JobStatus.Queued, CurrentAttempt: 2 });
+
+      Assert.True(job.UpdatedAt - retrying.UpdatedAt >= backoffSeconds);
+      Assert.Null(job.DueAt);
+      Assert.Null(job.FinishedAt);
+      Assert.Collection(job.Attempts.OrderBy(a => a.Attempt),
+        first =>
+        {
+          Assert.Equal(1, first.Attempt);
+          Assert.Equal(JobResult.Failed, first.Result);
+          Assert.Equal(3, first.ExitCode);
+          Assert.Equal(WorkerId, first.WorkerId);
+        },
+        second =>
+        {
+          Assert.Equal(2, second.Attempt);
+          Assert.Null(second.Result);
+          Assert.Null(second.WorkerId);
+        });
+    }
+    finally
+    {
+      await host.StopAsync(CancellationToken.None);
+    }
+  }
+
+  [Fact]
+  public async Task ZeroBackoff_NextAttemptIsIssuedViaNotify_WithoutWaitingForPoll()
+  {
+    var pollInterval = TimeSpan.FromMinutes(1);
+    var latencyBudget = TimeSpan.FromSeconds(5);
+    var jobId = Guid.CreateVersion7();
+
+    using var host = await StartHostAsync(jobId, job =>
+    {
+      job.MaxAttempts = 2;
+      job.RetryOn = RetryOn.Failed;
+      job.BackoffSeconds = 0;
+      job.DueAt = null;
+    }, services =>
+    {
+      services.AddJobDispatcher();
+      services.Configure<DispatcherOptions>(options =>
+      {
+        options.TickInterval = pollInterval;
+        options.JobsDueListenerInitialDelay = TimeSpan.FromSeconds(1);
+        options.JobsDueListenerMaxDelay = TimeSpan.FromSeconds(1);
+      });
+    });
+    var bus = host.Services.GetRequiredService<IBus>();
+    try
+    {
+      await WaitForJobsDueListenerAsync(host.Services);
+
+      await bus.Publish(new JobDue(jobId), Ct);
+      await WaitForStateAsync(host.Services, jobId, JobStatus.Queued);
+
+      var stopwatch = Stopwatch.StartNew();
+      await bus.Publish(new JobFinished(jobId, 1, WorkerId, JobResult.Failed, 1, "exit code 1", FinishedAt), Ct);
+      var job = await WaitAsync(host.Services, jobId, j => j is { CurrentState: JobStatus.Queued, CurrentAttempt: 2 });
+      stopwatch.Stop();
+
+      Assert.True(stopwatch.Elapsed < latencyBudget,
+        $"Attempt 2 was issued after {stopwatch.Elapsed}; budget {latencyBudget}, poll interval {pollInterval}.");
+      Assert.Null(job.DueAt);
+      Assert.Equal([1, 2], job.Attempts.Select(a => a.Attempt).Order());
+    }
+    finally
+    {
+      await host.StopAsync(CancellationToken.None);
+    }
+  }
+
+  private async Task<IHost> StartHostAsync(
+    Guid jobId, Action<JobState>? configureJob = null, Action<IServiceCollection>? configureServices = null)
+  {
+    var host = await infra.BuildHostAsync(configureServices, Ct);
+    try
+    {
+      await SeedScheduledJobAsync(host.Services, jobId, configureJob);
       await host.StartAsync(Ct);
       var busControl = host.Services.GetRequiredService<IBusControl>();
       Assert.Equal(BusHealthStatus.Healthy,
@@ -130,14 +234,41 @@ public sealed class JobSagaAttemptsTests(InfraFixture infra)
     }
   }
 
-  private static async Task SeedScheduledJobAsync(IServiceProvider services, Guid jobId)
+  private static async Task WaitForJobsDueListenerAsync(IServiceProvider services)
+  {
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+    timeout.CancelAfter(WaitTimeout);
+
+    while (true)
+    {
+      await using (var scope = services.CreateAsyncScope())
+      {
+        var listening = await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Database
+          .SqlQuery<bool>($"""
+            select exists(
+              select 1 from pg_stat_activity
+              where datname = current_database()
+                and pid <> pg_backend_pid()
+                and query ilike {"listen " + PostgresConstants.JobsDueNotificationName}) as "Value"
+            """)
+          .SingleAsync(timeout.Token);
+        if (listening)
+        {
+          return;
+        }
+      }
+      await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
+    }
+  }
+
+  private static async Task SeedScheduledJobAsync(IServiceProvider services, Guid jobId, Action<JobState>? configure)
   {
     await using var scope = services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>();
     await db.Database.MigrateAsync(Ct);
 
     var now = TimeProvider.System.GetUtcNow();
-    db.Jobs.Add(new JobState
+    var job = new JobState
     {
       CorrelationId = jobId,
       CurrentState = JobStatus.Scheduled,
@@ -147,7 +278,9 @@ public sealed class JobSagaAttemptsTests(InfraFixture infra)
       DueAt = now,
       CreatedAt = now,
       UpdatedAt = now,
-    });
+    };
+    configure?.Invoke(job);
+    db.Jobs.Add(job);
     await db.SaveChangesAsync(Ct);
   }
 }

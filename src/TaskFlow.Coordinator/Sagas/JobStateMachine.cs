@@ -13,22 +13,27 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   private readonly State _scheduled; public State Scheduled => _scheduled;
   private readonly State _queued; public State Queued => _queued;
   private readonly State _running; public State Running => _running;
+  private readonly State _retrying; public State Retrying => _retrying;
   private readonly State _succeeded; public State Succeeded => _succeeded;
   private readonly State _failed; public State Failed => _failed;
   private readonly State _timedOut; public State TimedOut => _timedOut;
+  private readonly State _lost; public State Lost => _lost;
 
   public Event<JobDue> JobDue { get; private set; } = null!;
   public Event<JobStarted> JobStarted { get; private set; } = null!;
   public Event<JobFinished> JobFinished { get; private set; } = null!;
+  public Event<AttemptLost> AttemptLost { get; private set; } = null!;
 
   public JobStateMachine(TimeProvider timeProvider)
   {
     _scheduled = State(JobStatus.Scheduled);
     _queued = State(JobStatus.Queued);
     _running = State(JobStatus.Running);
+    _retrying = State(JobStatus.Retrying);
     _succeeded = State(JobStatus.Succeeded);
     _failed = State(JobStatus.Failed);
     _timedOut = State(JobStatus.TimedOut);
+    _lost = State(JobStatus.Lost);
 
     InstanceState(x => x.CurrentState);
 
@@ -47,56 +52,83 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       e.CorrelateById(m => m.Message.JobId);
       e.OnMissingInstance(m => m.Discard());
     });
+    Event(() => AttemptLost, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.Discard());
+    });
 
-    During(Scheduled,
+    State[] terminal = [Succeeded, Failed, TimedOut, Lost];
+
+    During(Scheduled, Retrying,
       When(JobDue)
-        .Then(ctx =>
-        {
-          ctx.Saga.CurrentAttempt = 1;
-          ctx.Saga.Attempts.Add(new JobAttempt { JobId = ctx.Saga.CorrelationId, Attempt = 1 });
-          ctx.Saga.UpdatedAt = timeProvider.GetUtcNow();
-        })
+        .Then(ctx => IssueNextAttempt(ctx.Saga, timeProvider.GetUtcNow()))
         .Send(RunJobUri,
           ctx => new RunJob(ctx.Saga.CorrelationId, ctx.Saga.CurrentAttempt, ctx.Saga.Command, ctx.Saga.TimeoutSeconds))
-        .TransitionTo(Queued),
-
-      Ignore(JobStarted),
-      Ignore(JobFinished)
+        .TransitionTo(Queued)
     );
+
+    During(Scheduled, Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost));
 
     During(Queued,
-      When(JobStarted,
-        filter => filter.Saga.CurrentAttempt == filter.Message.Attempt)
+      When(JobStarted, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
         .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow()))
-        .TransitionTo(Running),
-
-      Ignore(JobDue)
+        .TransitionTo(Running)
     );
 
-    During(Running, Ignore(JobDue), Ignore(JobStarted));
-    During(Succeeded, Failed, TimedOut,
-      When(JobStarted, filter => filter.Saga.CurrentAttempt == filter.Message.Attempt)
-        .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow())),
-
-      Ignore(JobDue), Ignore(JobFinished)
+    During([Running, Retrying, .. terminal],
+      When(JobStarted, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
+        .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow()))
     );
+
+    During(Queued, Running, Ignore(JobDue));
+    During(Retrying, Ignore(JobFinished), Ignore(AttemptLost));
+    During(terminal, Ignore(JobDue), Ignore(JobFinished), Ignore(AttemptLost));
 
     During(Queued, Running,
-      Finished(JobResult.Succeeded, Succeeded),
-      Finished(JobResult.Failed, Failed),
-      Finished(JobResult.TimedOut, TimedOut),
+      FinishedWith(JobResult.Succeeded)
+        .Then(ctx => Complete(ctx.Saga, timeProvider.GetUtcNow()))
+        .TransitionTo(Succeeded),
+      RetryOrComplete(FinishedWith(JobResult.Failed), RetryOn.Failed, Failed),
+      RetryOrComplete(FinishedWith(JobResult.TimedOut), RetryOn.TimedOut, TimedOut),
+      RetryOrComplete(
+        When(AttemptLost, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
+          .Then(ctx => RecordLost(CurrentAttempt(ctx.Saga), ctx.Message)),
+        RetryOn.Lost, Lost),
 
       // TODO: M3
-      When(JobFinished, filter => filter.Message.Result == JobResult.Canceled)
+      When(JobFinished, ctx => ctx.Message.Result == JobResult.Canceled)
         .Then(_ => throw new NotImplementedException("will be in M3")),
-      When(JobFinished, filter => filter.Message.Result == JobResult.Lost)
-        .Then(_ => throw new NotImplementedException("will be in M3"))
+      When(JobFinished, ctx => ctx.Message.Result == JobResult.Lost)
+        .Then(ctx => throw new InvalidOperationException(
+          $"Worker '{ctx.Message.WorkerId}' sent JobFinished(Lost) for job {ctx.Message.JobId}; workers report lost attempts only via AttemptLost"))
     );
 
-    EventActivityBinder<JobState, JobFinished> Finished(JobResult result, State target) =>
-      When(JobFinished, ctx => ctx.Saga.CurrentAttempt == ctx.Message.Attempt && ctx.Message.Result == result)
-        .Then(ctx => RecordFinish(ctx.Saga, ctx.Message, timeProvider.GetUtcNow()))
-        .TransitionTo(target);
+    EventActivityBinder<JobState, JobFinished> FinishedWith(JobResult result) =>
+      When(JobFinished, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt) && ctx.Message.Result == result)
+        .Then(ctx => RecordFinish(CurrentAttempt(ctx.Saga), ctx.Message));
+
+    EventActivityBinder<JobState, T> RetryOrComplete<T>(EventActivityBinder<JobState, T> binder, RetryOn reason, State terminalState)
+      where T : class =>
+      binder.IfElse(ctx => CanRetry(ctx.Saga, reason),
+        retry => retry
+          .Then(ctx => ScheduleRetry(ctx.Saga, timeProvider.GetUtcNow()))
+          .TransitionTo(Retrying),
+        complete => complete
+          .Then(ctx => Complete(ctx.Saga, timeProvider.GetUtcNow()))
+          .TransitionTo(terminalState));
+  }
+
+  private static bool IsCurrent(JobState job, int attempt) => job.CurrentAttempt == attempt;
+
+  private static bool CanRetry(JobState job, RetryOn reason) =>
+    job.RetryOn.HasFlag(reason) && job.CurrentAttempt < job.MaxAttempts;
+
+  private static void IssueNextAttempt(JobState job, DateTimeOffset now)
+  {
+    job.CurrentAttempt += 1;
+    job.Attempts.Add(new JobAttempt { JobId = job.CorrelationId, Attempt = job.CurrentAttempt });
+    job.UpdatedAt = now;
   }
 
   private static void RecordStart(JobState job, JobStarted started, DateTimeOffset now)
@@ -107,14 +139,29 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     job.UpdatedAt = now;
   }
 
-  private static void RecordFinish(JobState job, JobFinished finished, DateTimeOffset now)
+  private static void RecordFinish(JobAttempt attempt, JobFinished finished)
   {
-    var attempt = CurrentAttempt(job);
     attempt.WorkerId = finished.WorkerId;
     attempt.Result = finished.Result;
     attempt.ExitCode = finished.ExitCode;
     attempt.Error = finished.Error;
     attempt.FinishedAt = finished.FinishedAt;
+  }
+
+  private static void RecordLost(JobAttempt attempt, AttemptLost lost)
+  {
+    attempt.Result = JobResult.Lost;
+    attempt.Error = $"attempt lost: redelivered to worker '{lost.ReportedBy}'";
+  }
+
+  private static void ScheduleRetry(JobState job, DateTimeOffset now)
+  {
+    job.DueAt = now + TimeSpan.FromSeconds(job.BackoffSeconds);
+    job.UpdatedAt = now;
+  }
+
+  private static void Complete(JobState job, DateTimeOffset now)
+  {
     job.FinishedAt = now;
     job.UpdatedAt = now;
   }
