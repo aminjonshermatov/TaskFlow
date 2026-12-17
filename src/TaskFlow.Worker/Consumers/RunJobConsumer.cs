@@ -3,6 +3,7 @@ using MassTransit;
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
+using TaskFlow.Worker.Hosting;
 using TaskFlow.Worker.Protocol;
 
 namespace TaskFlow.Worker.Consumers;
@@ -13,6 +14,7 @@ internal sealed partial class RunJobConsumer(
   WorkerIdentity worker,
   TimeProvider timeProvider,
   WorkerMetrics metrics,
+  WorkerShutdownSignal shutdown,
   ILogger<RunJobConsumer> logger) : IConsumer<RunJob>
 {
   public const string WorkerShutdownError = "worker_shutdown";
@@ -47,10 +49,12 @@ internal sealed partial class RunJobConsumer(
       job.Attempt,
       job.Command,
       TimeSpan.FromSeconds(job.TimeoutSeconds));
-    var result = await runner.RunAsync(request, output, ct);
+    using var runCts = CancellationTokenSource.CreateLinkedTokenSource(ct, shutdown.JobDeadline);
+    var result = await runner.RunAsync(request, output, runCts.Token);
 
-    if (result.Result == JobResult.Canceled && ct.IsCancellationRequested)
+    if (result.Result == JobResult.Canceled && shutdown.JobDeadline.IsCancellationRequested)
     {
+      LogStoppedByShutdown();
       result = result with { Result = JobResult.Failed, Error = WorkerShutdownError };
     }
 
@@ -75,4 +79,7 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(3, LogLevel.Warning, "RunJob was redelivered; the attempt is reported as lost and not executed.")]
   private partial void LogRedeliveredAttemptLost();
+
+  [LoggerMessage(4, LogLevel.Warning, "Job attempt stopped because the worker is shutting down.")]
+  private partial void LogStoppedByShutdown();
 }
