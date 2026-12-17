@@ -654,6 +654,13 @@
           "OpenTelemetry.Instrumentation.Http": "[1.21.0, )"
         }
       },
+      "taskflow.worker": {
+        "type": "Project",
+        "dependencies": {
+          "TaskFlow.Contracts": "[1.0.0, )",
+          "TaskFlow.ServiceDefaults": "[1.0.0, )"
+        }
+      },
       "EFCore.NamingConventions": {
         "type": "CentralTransitive",
         "requested": "[10.0.1, )",

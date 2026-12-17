@@ -2,6 +2,7 @@ using MassTransit;
 
 using TaskFlow.ServiceDefaults;
 using TaskFlow.Worker.Consumers;
+using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Protocol;
 
@@ -11,6 +12,7 @@ builder.AddMessaging(c => c.AddConsumer<RunJobConsumer, RunJobConsumerDefinition
 
 builder.Services.AddProcessExecution();
 builder.Services.AddSingleton(new WorkerIdentity(Id: Environment.MachineName));
+builder.Services.AddSingleton<WorkerMetrics>();
 
 var app = builder.Build();
 app.MapDefaultEndpoints();
