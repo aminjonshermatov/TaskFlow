@@ -8,7 +8,11 @@ RUN dotnet publish src/TaskFlow.Worker/TaskFlow.Worker.csproj \
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 
-RUN test -x /bin/bash && test -x /bin/sh
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bubblewrap procps curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN test -x /bin/bash && test -x /bin/sh && command -v bwrap ps curl
 
 RUN mkdir -p /var/lib/taskflow/jobs \
     && chown "$APP_UID:$APP_UID" /var/lib/taskflow/jobs

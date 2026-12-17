@@ -107,11 +107,39 @@ services:
     #   option below would expose the host's cgroup tree.
     # - writable-cgroups=true — mount cgroupfs read-write (default: read-only). Docker hands the
     #   namespace root to the container user, so the non-root worker owns its subtree.
-    # No privileged, no extra capabilities, default seccomp/AppArmor. Needs Docker with the
-    # writable-cgroups option (verified on 29.8.0), cgroup v2 and Linux 5.14+ (cgroup.kill).
+    # Needs Docker with the writable-cgroups option (verified on 29.8.0), cgroup v2 and
+    # Linux 5.14+ (cgroup.kill).
+    #
+    # bwrap sandbox for job commands (spec §6.3): the non-root worker creates user/PID/mount
+    # namespaces and mounts a fresh /proc. Each option below lifts exactly one blocker:
+    # - seccomp=…/worker-bwrap.json — Docker's default profile allows clone/unshare with namespace
+    #   flags, mount, umount2 and pivot_root only with CAP_SYS_ADMIN; this profile allows just these
+    #   five without it (see deploy/compose/seccomp/README.md). Default otherwise.
+    # - apparmor=unconfined — docker-default denies every mount, including bwrap's mounts inside
+    #   its own user namespace. A narrower custom profile would have to be loaded on every host.
+    #   On hosts with kernel.apparmor_restrict_unprivileged_userns=1 (Ubuntu 23.10+) the host's
+    #   "bwrap" profile (bwrap-userns-restrict) then applies to /usr/bin/bwrap and grants it userns.
+    # - systempaths=unconfined — Docker masks parts of /proc (kcore, keys, …); the kernel refuses
+    #   to mount a new procfs over a partially hidden one, so bwrap --proc fails. Bind-mounting the
+    #   container's /proc instead would show the worker's processes to jobs.
+    #   Cost: the worker and jobs can now read some host-wide info hidden by default —
+    #   /proc/interrupts, /proc/latency_stats, /proc/keys (own keys only), /sys/firmware
+    #   (ACPI/DMI/EFI tables). /proc/kcore and /proc/timer_list stay root-only, /proc/sys stays
+    #   read-only for the non-root worker (checked on Docker 29.8).
+    # No privileged, no extra capabilities.
     cgroup: private
     security_opt:
       - writable-cgroups=true
+      - seccomp=deploy/compose/seccomp/worker-bwrap.json
+      - apparmor=unconfined
+      - systempaths=unconfined
+    # Read-only rootfs (spec §6.3): writable are only /tmp and the job workdirs. The anonymous
+    # volume is per container (per replica) and inherits the image's ownership (the worker user).
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - /var/lib/taskflow/jobs
     # Graceful shutdown (spec §6.2, §13): ShutdownJobWait 25s + kill grace 10s + cgroup drain 5s + reserve 5s
     # fit in the worker's HostShutdownTimeout (50s), which must stay below this. Docker's default is 10s.
     stop_grace_period: 60s

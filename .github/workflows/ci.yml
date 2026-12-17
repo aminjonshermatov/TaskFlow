@@ -60,6 +60,16 @@ jobs:
             --report-xunit-html --report-xunit-html-filename unit.html \
             --report-ctrf --report-ctrf-filename unit.ctrf.json
 
+      - name: Sandbox smoke (runner host)
+        shell: bash
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y --no-install-recommends bubblewrap > /dev/null
+          bwrap --version
+          echo "apparmor_restrict_unprivileged_userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo n/a)"
+          ls /etc/apparmor.d | grep -i bwrap || echo "no bwrap AppArmor profile"
+          SANDBOX_ROOT="$RUNNER_TEMP" tests/e2e/sandbox_smoke.sh
+
       - name: Integration Tests
         run: >-
           dotnet test --project tests/TaskFlow.IntegrationTests --no-build -c Release
@@ -127,6 +137,9 @@ jobs:
 
       - name: Start stack
         run: docker compose --profile full up -d --scale worker=3 coordinator worker
+
+      - name: Sandbox smoke (worker container)
+        run: docker compose --profile full exec -T worker bash -s < tests/e2e/sandbox_smoke.sh
 
       - name: Run acceptance scenario
         run: python3 tests/e2e/m1_acceptance.py
