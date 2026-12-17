@@ -65,6 +65,25 @@ tests/e2e/m1_acceptance.py
 
 Если job застрял: очередь `run-job` и её consumer-ы в RabbitMQ management, таблицы `jobs` / `job_attempts` / `outbox_message` в Postgres, логи сервисов в Grafana (Loki).
 
+## Песочница bwrap (M2)
+
+Команды job-ов запускаются в `bwrap` (spec §6.3): нужны непривилегированные user namespaces и немаскированный `/proc`.
+
+**В compose** всё уже настроено в `compose.yaml` у сервиса `worker` (свой seccomp-профиль [`deploy/compose/seccomp/worker-bwrap.json`](deploy/compose/seccomp/README.md), `apparmor=unconfined`, `systempaths=unconfined`; зачем каждый — в комментариях). Проверка:
+
+```bash
+docker compose exec -T worker bash -s < tests/e2e/sandbox_smoke.sh
+```
+
+**Воркер на хосте** (из IDE или терминала): установить `bubblewrap` и разрешить ему user namespaces.
+
+- Ubuntu 23.10+ ограничивает user namespaces (`sysctl kernel.apparmor_restrict_unprivileged_userns` = `1`). Если в `/etc/apparmor.d/` есть профиль `bwrap-userns-restrict` (пакет `apparmor`), `bwrap` работает без настройки. Если нет — `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (снимает ограничение для всей машины; постоянно — файлом в `/etc/sysctl.d/`).
+- Проверка (каталог не под `/tmp`: песочница монтирует свой `/tmp`):
+
+```bash
+SANDBOX_ROOT=$(mktemp -d -p "$HOME") tests/e2e/sandbox_smoke.sh
+```
+
 ## Структура (после M0)
 
 ```
