@@ -9,7 +9,7 @@ trap 'rm -rf "$w"' EXIT
 
 run() {
   bwrap --ro-bind / / --bind "$w" "$w" --tmpfs /tmp --dev /dev --proc /proc \
-    --unshare-pid --die-with-parent --chdir "$w" /bin/bash -c "$1"
+    --unshare-pid --chdir "$w" /bin/bash -c "$1"
 }
 
 echo "== ps aux inside the sandbox"

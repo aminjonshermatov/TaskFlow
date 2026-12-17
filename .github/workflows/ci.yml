@@ -43,9 +43,16 @@ jobs:
       - name: Check EF Core model has a migration
         run: dotnet ef migrations has-pending-model-changes --project src/TaskFlow.Persistence --no-build --configuration Release
 
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y --no-install-recommends bubblewrap > /dev/null
+          bwrap --version
+
       - name: Unit Tests
         env:
           TASKFLOW_REQUIRE_CGROUP: "1"
+          TASKFLOW_REQUIRE_SANDBOX: "1"
         shell: bash
         run: |
           cg=/sys/fs/cgroup/taskflow-ci
@@ -63,9 +70,6 @@ jobs:
       - name: Sandbox smoke (runner host)
         shell: bash
         run: |
-          sudo apt-get update -q > /dev/null
-          sudo apt-get install -y --no-install-recommends bubblewrap > /dev/null
-          bwrap --version
           echo "apparmor_restrict_unprivileged_userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo n/a)"
           ls /etc/apparmor.d | grep -i bwrap || echo "no bwrap AppArmor profile"
           SANDBOX_ROOT="$RUNNER_TEMP" tests/e2e/sandbox_smoke.sh

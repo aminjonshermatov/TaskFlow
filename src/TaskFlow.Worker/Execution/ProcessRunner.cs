@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Worker.Execution.Cgroups;
+using TaskFlow.Worker.Execution.Sandbox;
 
 namespace TaskFlow.Worker.Execution;
 
@@ -15,7 +16,7 @@ internal sealed partial class ProcessRunner(
   TimeProvider timeProvider,
   ILogger<ProcessRunner> logger) : IProcessRunner
 {
-  private const string WrapperScript = """echo $$ > "$1" && exec "$2" -c "$3" """;
+  private const string WrapperScript = """echo $$ > "$1" && shift && exec "$@" """;
 
   private readonly ProcessRunnerOptions _options = options.Value;
 
@@ -221,9 +222,14 @@ internal sealed partial class ProcessRunner(
     startInfo.ArgumentList.Add("-c");
     startInfo.ArgumentList.Add(WrapperScript);
     startInfo.ArgumentList.Add("taskflow-wrapper"); // $0
-    startInfo.ArgumentList.Add(cgroup.ProcsFile); // $1
-    startInfo.ArgumentList.Add(_options.Shell); // $2
-    startInfo.ArgumentList.Add(request.Command); // $3
+    startInfo.ArgumentList.Add(cgroup.ProcsFile); // $1, then exec "$@"
+    foreach (string arg in BwrapArguments.For(_options, workdir))
+    {
+      startInfo.ArgumentList.Add(arg);
+    }
+    startInfo.ArgumentList.Add(_options.Shell);
+    startInfo.ArgumentList.Add("-c");
+    startInfo.ArgumentList.Add(request.Command);
 
     startInfo.Environment.Clear();
     startInfo.Environment["PATH"] = _options.JobPath;

@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -24,6 +26,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   public ValueTask InitializeAsync()
   {
     CgroupEnvironment.SkipUnlessAvailable();
+    SandboxEnvironment.SkipUnlessAvailable();
     _cgroupRoot = CgroupTestRoot.Create();
     return ValueTask.CompletedTask;
   }
@@ -152,12 +155,14 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     var sink = new CollectingOutputSink();
     var stopwatch = Stopwatch.StartNew();
 
-    var result = await RunAsync("sleep 999 & echo $!", sink);
+    string orphan = UniqueSleep();
+
+    var result = await RunAsync($"{orphan} & echo started", sink);
 
     Assert.Equal(JobResult.Succeeded, result.Result);
     Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5), $"Took {stopwatch.Elapsed}.");
-    int orphan = int.Parse(Assert.Single(sink.Stdout), CultureInfo.InvariantCulture);
-    Assert.False(Directory.Exists($"/proc/{orphan}"), $"Orphan {orphan} is still alive.");
+    Assert.Equal(["started"], sink.Stdout);
+    Assert.False(IsRunning(orphan), $"Orphan '{orphan}' is still alive.");
   }
 
   [Fact]
@@ -189,8 +194,6 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     var sink = new CountingOutputSink();
     var stopwatch = Stopwatch.StartNew();
 
-    // 10 MiB of "y\n" on stdout and 1 MiB on stderr: far beyond the 64 KiB pipe buffer.
-    // 2>/dev/null hides "yes: Broken pipe" once head closes the pipe.
     var result = await RunAsync("yes 2>/dev/null | head -c 10M; yes e 2>/dev/null | head -c 1M >&2", sink);
 
     Assert.Equal(JobResult.Succeeded, result.Result);
@@ -202,7 +205,6 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   [Fact]
   public async Task TimeoutStopsWithSigtermWithoutWaitingForGrace()
   {
-    // DoD: "sleep 60" with a 5 s timeout → TimedOut in ~5 s. bash execs sleep, SIGTERM kills it at once.
     var runner = CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(10));
     var stopwatch = Stopwatch.StartNew();
 
@@ -217,8 +219,6 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   [Fact]
   public async Task SigtermReachesChildrenOfShell()
   {
-    // "; true" stops bash from exec-ing sleep: sleep is a child, and bash does not forward SIGTERM.
-    // Only signalling every process of the cgroup avoids waiting for the grace here.
     var runner = CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(10));
     var stopwatch = Stopwatch.StartNew();
 
@@ -231,7 +231,6 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   [Fact]
   public async Task IgnoredSigtermIsKilledAfterGrace()
   {
-    // trap '' TERM is inherited across exec: sleep ignores SIGTERM too.
     var runner = CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(2));
     var stopwatch = Stopwatch.StartNew();
 
@@ -252,7 +251,6 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
       sink,
       TimeSpan.FromSeconds(1));
 
-    // Still TimedOut: the job exited because we asked it to, not on its own.
     Assert.Equal(JobResult.TimedOut, result.Result);
     Assert.Equal(["cleaning up"], sink.Stdout);
   }
@@ -262,11 +260,13 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   {
     var sink = new CollectingOutputSink();
 
-    var result = await RunAsync("trap '' TERM; sleep 999 & echo $!; sleep 60", sink, TimeSpan.FromSeconds(1));
+    string orphan = UniqueSleep();
+
+    var result = await RunAsync($"trap '' TERM; {orphan} & echo started; sleep 60", sink, TimeSpan.FromSeconds(1));
 
     Assert.Equal(JobResult.TimedOut, result.Result);
-    int orphan = int.Parse(Assert.Single(sink.Stdout), CultureInfo.InvariantCulture);
-    Assert.False(Directory.Exists($"/proc/{orphan}"), $"Orphan {orphan} is still alive.");
+    Assert.Equal(["started"], sink.Stdout);
+    Assert.False(IsRunning(orphan), $"Orphan '{orphan}' is still alive.");
     Assert.Empty(Directory.EnumerateDirectories(Path.Combine(CgroupRoot.Path, "jobs")));
   }
 
@@ -285,9 +285,141 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task SandboxShowsOnlyTheJobsProcesses()
+  {
+    var sink = new CollectingOutputSink();
+
+    var result = await RunAsync("ps -e -o comm=", sink);
+
+    Assert.Equal(JobResult.Succeeded, result.Result);
+    Assert.All(sink.Stdout, comm => Assert.Contains(comm, (string[])["bwrap", "bash", "ps"]));
+  }
+
+  [Fact]
+  public async Task SandboxRootIsReadOnly()
+  {
+    var sink = new CollectingOutputSink();
+
+    var result = await RunAsync("touch /taskflow-sandbox-probe", sink);
+
+    Assert.Equal(JobResult.Failed, result.Result);
+    Assert.Contains(sink.Stderr, line => line.Contains("Read-only file system", StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task OtherWorkdirsAreHiddenAndCannotBeWritten()
+  {
+    string other = Path.Combine(_workRoot, "other-job");
+    Directory.CreateDirectory(other);
+    await File.WriteAllTextAsync(Path.Combine(other, "secret"), "secret", Ct);
+    var sink = new CollectingOutputSink();
+
+    var result = await RunAsync(
+      $"test ! -e {other}/secret && ! touch {_workRoot}/planted 2>/dev/null && ! mkdir -p {other} 2>/dev/null && echo ok",
+      sink);
+
+    Assert.Equal(JobResult.Succeeded, result.Result);
+    Assert.Equal(["ok"], sink.Stdout);
+    Assert.False(File.Exists(Path.Combine(_workRoot, "planted")));
+  }
+
+  [Fact]
+  public async Task WorkdirAndTmpAreWritable()
+  {
+    var sink = new CollectingOutputSink();
+
+    var result = await RunAsync("touch ./file /tmp/file && echo ok", sink);
+
+    Assert.Equal(JobResult.Succeeded, result.Result);
+    Assert.Equal(["ok"], sink.Stdout);
+  }
+
+  [Fact]
+  public async Task JobCannotMoveItselfToAnotherCgroup()
+  {
+    var sink = new CollectingOutputSink();
+
+    var result = await RunAsync($"echo $$ > {CgroupRoot.Path}/cgroup.procs", sink);
+
+    Assert.Equal(JobResult.Failed, result.Result);
+    Assert.Contains(sink.Stderr, line => line.Contains("Read-only file system", StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task WorkerEnvironmentIsNotVisibleInTheSandbox()
+  {
+    string secret = $"secret-{Guid.CreateVersion7():N}";
+    var neighbourInfo = new ProcessStartInfo("sleep", "60") { UseShellExecute = false };
+    neighbourInfo.Environment["RabbitMq__Password"] = secret;
+    using var neighbour = Process.Start(neighbourInfo)!;
+    try
+    {
+      string neighbourEnviron = await File.ReadAllTextAsync($"/proc/{neighbour.Id}/environ", Ct);
+      Assert.Contains(secret, neighbourEnviron, StringComparison.Ordinal);
+      var sink = new CollectingOutputSink();
+
+      var result = await RunAsync("cat /proc/[0-9]*/environ | tr '\\0' '\\n'", sink);
+
+      Assert.Equal(JobResult.Succeeded, result.Result);
+      Assert.Contains(sink.Stdout, line => line.StartsWith("TASKFLOW_JOB_ID=", StringComparison.Ordinal));
+      Assert.DoesNotContain(sink.Stdout, line => line.Contains(secret, StringComparison.Ordinal));
+    }
+    finally
+    {
+      neighbour.Kill();
+      await neighbour.WaitForExitAsync(CancellationToken.None);
+    }
+  }
+
+  [Fact]
+  public async Task NetworkIsShared()
+  {
+    using var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+    Task<TcpClient> accepted = listener.AcceptTcpClientAsync(Ct).AsTask();
+
+    var result = await RunAsync($"exec 3<>/dev/tcp/127.0.0.1/{port}");
+
+    Assert.Equal(JobResult.Succeeded, result.Result);
+    using var client = await accepted.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+  }
+
+  [Fact]
+  public async Task CommandKilledBySignalReportsShellStyleExitCode()
+  {
+    var result = await RunAsync("kill -TERM $$");
+
+    Assert.Equal(JobResult.Failed, result.Result);
+    Assert.Equal(128 + 15, result.ExitCode);
+  }
+
+  [Fact]
+  public async Task HiddenPathsAreEmptyAndMissingOnesAreSkipped()
+  {
+    string hidden = Path.Combine(_workRoot, "..", $"taskflow-test-secrets-{Guid.CreateVersion7():N}");
+    Directory.CreateDirectory(hidden);
+    try
+    {
+      await File.WriteAllTextAsync(Path.Combine(hidden, "token"), "token", Ct);
+      var sink = new CollectingOutputSink();
+      var runner = CreateRunner(o => o.SandboxHiddenPaths = [Path.GetFullPath(hidden), "/nonexistent/secrets"]);
+
+      var result = await runner.RunAsync(NewRequest($"ls -A {Path.GetFullPath(hidden)} | wc -l"), sink, Ct);
+
+      Assert.Equal(JobResult.Succeeded, result.Result);
+      Assert.Equal(["0"], sink.Stdout);
+    }
+    finally
+    {
+      Directory.Delete(hidden, recursive: true);
+    }
+  }
+
+  [Fact]
   public async Task KillStopsImmediatelyWithoutSigtermOrGrace()
   {
-    string marker = Path.Combine(Path.GetTempPath(), $"taskflow-sigterm-{Guid.CreateVersion7():N}");
+    string orphan = UniqueSleep();
     var runner = CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(10));
     var sink = new CollectingOutputSink();
     using var kill = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -295,16 +427,15 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     var stopwatch = Stopwatch.StartNew();
 
     var result = await runner.RunAsync(
-      NewRequest($"trap 'echo term >> {marker}' TERM; sleep 999 & echo $!; wait"),
+      NewRequest($"trap 'echo term' TERM; {orphan} & echo started; wait"),
       sink,
       Ct,
       kill.Token);
 
     Assert.Equal(JobResult.Canceled, result.Result);
     Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(4), $"Took {stopwatch.Elapsed}.");
-    Assert.False(File.Exists(marker), "The job received SIGTERM.");
-    int orphan = int.Parse(Assert.Single(sink.Stdout), CultureInfo.InvariantCulture);
-    Assert.False(Directory.Exists($"/proc/{orphan}"), $"Orphan {orphan} is still alive.");
+    Assert.Equal(["started"], sink.Stdout);
+    Assert.False(IsRunning(orphan), $"Orphan '{orphan}' is still alive.");
     Assert.Empty(Directory.EnumerateDirectories(Path.Combine(CgroupRoot.Path, "jobs")));
   }
 
@@ -373,7 +504,6 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
 
   private CgroupTestRoot CgroupRoot => _cgroupRoot ?? throw new InvalidOperationException("Not initialized.");
 
-  /// <summary>Counts instead of storing: millions of lines would not fit comfortably in memory.</summary>
   private sealed class CountingOutputSink : IOutputSink
   {
     private int _stdout;
@@ -390,11 +520,30 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     }
   }
 
-  /// <summary>Runs with a short grace (1 s) so tests that ignore SIGTERM stay fast.</summary>
   private Task<ProcessRunResult> RunAsync(string command, IOutputSink? sink = null, TimeSpan? timeout = null)
   {
     return CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(1))
       .RunAsync(NewRequest(command, timeout), sink ?? new CollectingOutputSink(), Ct);
+  }
+
+  private static string UniqueSleep() => $"sleep 999.{Random.Shared.Next(100_000, 1_000_000)}";
+
+  private static bool IsRunning(string commandLine)
+  {
+    foreach (string dir in Directory.EnumerateDirectories("/proc"))
+    {
+      try
+      {
+        if (File.ReadAllText(Path.Combine(dir, "cmdline")).Replace('\0', ' ').Trim() == commandLine)
+        {
+          return true;
+        }
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+      }
+    }
+    return false;
   }
 
   private static ProcessRunRequest NewRequest(string command, TimeSpan? timeout = null)
