@@ -97,7 +97,7 @@ public sealed class WorkerShutdownTests(InfraFixture infra)
 
     public DateTimeOffset? CanceledAt { get; private set; }
 
-    public async Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct)
+    public async Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct, CancellationToken kill)
     {
       _started.TrySetResult();
       try

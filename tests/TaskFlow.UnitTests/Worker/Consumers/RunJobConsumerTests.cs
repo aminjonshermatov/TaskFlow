@@ -17,6 +17,7 @@ using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Hosting;
+using TaskFlow.Worker.Messaging;
 using TaskFlow.Worker.Protocol;
 
 namespace TaskFlow.UnitTests.Worker.Consumers;
@@ -160,10 +161,41 @@ public sealed class RunJobConsumerTests
     Assert.Equal(JobResult.Succeeded, Assert.Single(Published<JobFinished>(harness)).Result);
   }
 
+  [Fact]
+  public async Task Lost_connection_kills_the_attempt_and_publishes_no_JobFinished()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Canceled, ExitCode: null, Error: "Canceled."));
+    var watcher = new FakeConnectionWatcher();
+    runner.OnRun = () => watcher.Fence!.Trip();
+    await using var provider = BuildProvider(runner, out _, watcher: watcher);
+    var harness = await provider.StartTestHarness();
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    Assert.True(Assert.Single(runner.Kills).IsCancellationRequested);
+    Assert.False(Assert.Single(runner.Tokens).IsCancellationRequested);
+    Assert.Single(Published<JobStarted>(harness));
+    Assert.Empty(Published<JobFinished>(harness));
+  }
+
+  [Fact]
+  public async Task Healthy_connection_does_not_kill_the_attempt()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    var watcher = new FakeConnectionWatcher();
+    await using var provider = BuildProvider(runner, out _, watcher: watcher);
+    var harness = await provider.StartTestHarness();
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    Assert.False(Assert.Single(runner.Kills).IsCancellationRequested);
+    Assert.Equal(JobResult.Succeeded, Assert.Single(Published<JobFinished>(harness)).Result);
+  }
+
   private static MetricCollector<long> AttemptsLostCollector(IServiceProvider provider) =>
     new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.AttemptsLostName);
 
-  private static ServiceProvider BuildProvider(FakeProcessRunner runner, out FakeTimeProvider time, bool redelivered = false, IHostApplicationLifetime? lifetime = null)
+  private static ServiceProvider BuildProvider(FakeProcessRunner runner, out FakeTimeProvider time, bool redelivered = false, IHostApplicationLifetime? lifetime = null, IConnectionWatcher? watcher = null)
   {
     time = new FakeTimeProvider();
     runner.Time = time;
@@ -182,6 +214,7 @@ public sealed class RunJobConsumerTests
       .AddSingleton<WorkerMetrics>()
       .AddSingleton(lifetime ?? new FakeHostApplicationLifetime())
       .AddSingleton<WorkerShutdownSignal>()
+      .AddSingleton(watcher ?? new ConnectionWatcher())
       .AddOptions()
       .AddSingleton<TimeProvider>(time)
       .BuildServiceProvider(validateScopes: true);
@@ -212,12 +245,18 @@ public sealed class RunJobConsumerTests
 
     public List<CancellationToken> Tokens { get; } = [];
 
+    public List<CancellationToken> Kills { get; } = [];
+
+    public Action? OnRun { get; set; }
+
     public bool JobStartedPublishedBeforeRun { get; private set; }
 
-    public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct)
+    public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct, CancellationToken kill)
     {
       _requests.Add(request);
       Tokens.Add(ct);
+      Kills.Add(kill);
+      OnRun?.Invoke();
       JobStartedPublishedBeforeRun = Harness?.Published.Select<JobStarted>(ct).Any() ?? false;
       Time?.Advance(RunDuration);
       return Task.FromResult(result);
@@ -243,5 +282,12 @@ public sealed class RunJobConsumerTests
   private sealed class RedeliveredReceiveContext(ReceiveContext context) : ReceiveContextProxy(context), ReceiveContext
   {
     bool ReceiveContext.Redelivered => true;
+  }
+
+  private sealed class FakeConnectionWatcher : IConnectionWatcher
+  {
+    public ConnectionFence? Fence { get; private set; }
+
+    public ConnectionFence Watch(ReceiveContext delivery) => Fence = new ConnectionFence(channel: null);
   }
 }

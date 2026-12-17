@@ -5,6 +5,7 @@ using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Hosting;
+using TaskFlow.Worker.Messaging;
 using TaskFlow.Worker.Protocol;
 
 var builder = WebApplication.CreateSlimBuilder(args);
@@ -15,6 +16,7 @@ builder.Services.AddProcessExecution();
 builder.Services.AddWorkerShutdown();
 builder.Services.AddSingleton(new WorkerIdentity(Id: Environment.MachineName));
 builder.Services.AddSingleton<WorkerMetrics>();
+builder.Services.AddSingleton<IConnectionWatcher, ConnectionWatcher>();
 
 var app = builder.Build();
 app.MapDefaultEndpoints();
