@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 
 using MassTransit;
 
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 using RabbitMQ.Client.Exceptions;
@@ -41,7 +40,8 @@ public sealed class RunJobConsumerRabbitMqTests(InfraFixture infra)
 
     var runner = new CountingProcessRunner(fail: false);
     var events = new ObservedEvents();
-    using var host = await StartWorkerAsync(runner, events);
+    var observer = await StartObserverAsync(events);
+    using var host = await StartWorkerAsync(runner);
     try
     {
       var lost = await events.WaitForAsync<AttemptLost>(e => e.JobId == jobId);
@@ -53,6 +53,7 @@ public sealed class RunJobConsumerRabbitMqTests(InfraFixture infra)
     finally
     {
       await host.StopAsync(CancellationToken.None);
+      await observer.StopAsync(CancellationToken.None);
     }
   }
 
@@ -63,7 +64,7 @@ public sealed class RunJobConsumerRabbitMqTests(InfraFixture infra)
     await infra.PrepareRunJobQueueAsync(Ct);
 
     var runner = new CountingProcessRunner(fail: true);
-    using var host = await StartWorkerAsync(runner, new ObservedEvents());
+    using var host = await StartWorkerAsync(runner);
     try
     {
       await SendRunJobAsync(jobId);
@@ -109,14 +110,32 @@ public sealed class RunJobConsumerRabbitMqTests(InfraFixture infra)
   private Task SendRunJobAsync(Guid jobId) =>
     infra.SendRunJobAsync(new RunJob(jobId, Attempt, "echo hello", TimeoutSeconds: 30), Ct);
 
-  private async Task<IHost> StartWorkerAsync(CountingProcessRunner runner, ObservedEvents events)
+  private async Task<IHost> StartWorkerAsync(CountingProcessRunner runner)
   {
-    var host = infra.BuildWorkerHost(
-      runner,
-      configureBus: c => c.AddConsumer<WorkerEventsProbe>(),
-      configureServices: s => s.AddSingleton(events));
+    var host = infra.BuildWorkerHost(runner);
     await host.StartAsync(Ct);
     return host;
+  }
+
+  private async Task<IBusControl> StartObserverAsync(ObservedEvents events)
+  {
+    var observer = infra.CreateBus(cfg => cfg.ReceiveEndpoint($"run-job-consumer-tests-{Guid.CreateVersion7():N}", e =>
+    {
+      e.AutoDelete = true;
+      e.Durable = false;
+      e.Handler<AttemptLost>(ctx =>
+      {
+        events.Add(ctx.Message);
+        return Task.CompletedTask;
+      });
+      e.Handler<JobStarted>(ctx =>
+      {
+        events.Add(ctx.Message);
+        return Task.CompletedTask;
+      });
+    }));
+    await observer.StartAsync(Ct);
+    return observer;
   }
 
   private sealed class CountingProcessRunner(bool fail) : IProcessRunner
@@ -125,7 +144,7 @@ public sealed class RunJobConsumerRabbitMqTests(InfraFixture infra)
 
     public int Calls => Volatile.Read(ref _calls);
 
-    public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct)
+    public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct, CancellationToken kill)
     {
       Interlocked.Increment(ref _calls);
       if (fail)
@@ -159,21 +178,6 @@ public sealed class RunJobConsumerRabbitMqTests(InfraFixture infra)
         }
         await Task.Delay(TimeSpan.FromMilliseconds(50), cts.Token);
       }
-    }
-  }
-
-  private sealed class WorkerEventsProbe(ObservedEvents events) : IConsumer<AttemptLost>, IConsumer<JobStarted>
-  {
-    public Task Consume(ConsumeContext<AttemptLost> context)
-    {
-      events.Add(context.Message);
-      return Task.CompletedTask;
-    }
-
-    public Task Consume(ConsumeContext<JobStarted> context)
-    {
-      events.Add(context.Message);
-      return Task.CompletedTask;
     }
   }
 }

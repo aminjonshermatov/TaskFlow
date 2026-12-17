@@ -22,11 +22,12 @@ internal sealed partial class ProcessRunner(
   public async Task<ProcessRunResult> RunAsync(
     ProcessRunRequest request,
     IOutputSink output,
-    CancellationToken ct)
+    CancellationToken ct,
+    CancellationToken kill = default)
   {
     ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(request.Timeout, TimeSpan.Zero);
 
-    if (ct.IsCancellationRequested)
+    if (ct.IsCancellationRequested || kill.IsCancellationRequested)
     {
       return Canceled();
     }
@@ -62,7 +63,7 @@ internal sealed partial class ProcessRunner(
         return Failed($"Cannot create the attempt cgroup: {e.Message}");
       }
 
-      return await RunInCgroupAsync(request, workdir, cgroup, output, ct);
+      return await RunInCgroupAsync(request, workdir, cgroup, output, ct, kill);
     }
     finally
     {
@@ -75,7 +76,8 @@ internal sealed partial class ProcessRunner(
     string workdir,
     JobCgroup cgroup,
     IOutputSink output,
-    CancellationToken ct)
+    CancellationToken ct,
+    CancellationToken kill)
   {
     using var process = new Process();
     process.StartInfo = CreateStartInfo(request, workdir, cgroup);
@@ -99,7 +101,7 @@ internal sealed partial class ProcessRunner(
       PumpAsync(process.StandardError, OutputStream.Stderr, output, pumpCts.Token));
 
     using var timeoutCts = new CancellationTokenSource(request.Timeout, timeProvider);
-    using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+    using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token, kill);
 
     int? exitCode = null;
     JobResult? stopReason = null;
@@ -110,9 +112,17 @@ internal sealed partial class ProcessRunner(
     }
     catch (OperationCanceledException) when (stopCts.IsCancellationRequested)
     {
-      stopReason = timeoutCts.IsCancellationRequested ? JobResult.TimedOut : JobResult.Canceled;
-      LogStopping(request.JobId, request.Attempt, stopReason.Value);
-      await TerminateAsync(request, cgroup);
+      if (kill.IsCancellationRequested)
+      {
+        stopReason = JobResult.Canceled;
+        LogKilling(request.JobId, request.Attempt);
+      }
+      else
+      {
+        stopReason = timeoutCts.IsCancellationRequested ? JobResult.TimedOut : JobResult.Canceled;
+        LogStopping(request.JobId, request.Attempt, stopReason.Value);
+        await TerminateAsync(request, cgroup, kill);
+      }
     }
 
     await FinishAsync(request, process, cgroup, pumps, pumpCts);
@@ -128,7 +138,7 @@ internal sealed partial class ProcessRunner(
       : Canceled();
   }
 
-  private async Task TerminateAsync(ProcessRunRequest request, JobCgroup cgroup)
+  private async Task TerminateAsync(ProcessRunRequest request, JobCgroup cgroup, CancellationToken kill)
   {
     try
     {
@@ -149,9 +159,16 @@ internal sealed partial class ProcessRunner(
       LogSignalFailed(e, request.JobId, request.Attempt, pid: 0);
     }
 
-    if (!await cgroup.WaitUntilEmptyAsync(_options.KillGrace, CancellationToken.None))
+    try
     {
-      LogGraceExpired(request.JobId, request.Attempt, _options.KillGrace);
+      if (!await cgroup.WaitUntilEmptyAsync(_options.KillGrace, kill))
+      {
+        LogGraceExpired(request.JobId, request.Attempt, _options.KillGrace);
+      }
+    }
+    catch (OperationCanceledException) when (kill.IsCancellationRequested)
+    {
+      LogKilling(request.JobId, request.Attempt);
     }
   }
 
@@ -315,4 +332,7 @@ internal sealed partial class ProcessRunner(
 
   [LoggerMessage(8, LogLevel.Information, "Job {JobId} attempt {Attempt}: still running after {Grace} grace, killing.")]
   private partial void LogGraceExpired(Guid jobId, int attempt, TimeSpan grace);
+
+  [LoggerMessage(9, LogLevel.Warning, "Job {JobId} attempt {Attempt}: killing immediately without SIGTERM or grace.")]
+  private partial void LogKilling(Guid jobId, int attempt);
 }

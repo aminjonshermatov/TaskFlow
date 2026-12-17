@@ -4,6 +4,7 @@ using TaskFlow.Contracts.Jobs;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Hosting;
+using TaskFlow.Worker.Messaging;
 using TaskFlow.Worker.Protocol;
 
 namespace TaskFlow.Worker.Consumers;
@@ -15,6 +16,7 @@ internal sealed partial class RunJobConsumer(
   TimeProvider timeProvider,
   WorkerMetrics metrics,
   WorkerShutdownSignal shutdown,
+  IConnectionWatcher connectionWatcher,
   ILogger<RunJobConsumer> logger) : IConsumer<RunJob>
 {
   public const string WorkerShutdownError = "worker_shutdown";
@@ -39,6 +41,8 @@ internal sealed partial class RunJobConsumer(
       return;
     }
 
+    using var fence = connectionWatcher.Watch(ctx.ReceiveContext);
+
     await ctx.Publish(
       new JobStarted(job.JobId, job.Attempt, worker.Id, timeProvider.GetUtcNow()),
       ct);
@@ -49,8 +53,14 @@ internal sealed partial class RunJobConsumer(
       job.Attempt,
       job.Command,
       TimeSpan.FromSeconds(job.TimeoutSeconds));
-    using var runCts = CancellationTokenSource.CreateLinkedTokenSource(ct, shutdown.JobDeadline);
-    var result = await runner.RunAsync(request, output, runCts.Token);
+    using var killCts = CancellationTokenSource.CreateLinkedTokenSource(ct, fence.Lost);
+    var result = await runner.RunAsync(request, output, shutdown.JobDeadline, killCts.Token);
+
+    if (fence.IsLost)
+    {
+      LogFenced(result.Result);
+      return;
+    }
 
     if (result.Result == JobResult.Canceled && shutdown.JobDeadline.IsCancellationRequested)
     {
@@ -82,4 +92,7 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(4, LogLevel.Warning, "Job attempt stopped because the worker is shutting down.")]
   private partial void LogStoppedByShutdown();
+
+  [LoggerMessage(5, LogLevel.Warning, "Connection to RabbitMQ lost during the attempt ({Result}); the attempt was killed, JobFinished is not published and RunJob is not acked.")]
+  private partial void LogFenced(JobResult result);
 }

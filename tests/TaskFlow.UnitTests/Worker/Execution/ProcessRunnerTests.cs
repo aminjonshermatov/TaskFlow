@@ -285,6 +285,59 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task KillStopsImmediatelyWithoutSigtermOrGrace()
+  {
+    string marker = Path.Combine(Path.GetTempPath(), $"taskflow-sigterm-{Guid.CreateVersion7():N}");
+    var runner = CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(10));
+    var sink = new CollectingOutputSink();
+    using var kill = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+    kill.CancelAfter(TimeSpan.FromSeconds(1));
+    var stopwatch = Stopwatch.StartNew();
+
+    var result = await runner.RunAsync(
+      NewRequest($"trap 'echo term >> {marker}' TERM; sleep 999 & echo $!; wait"),
+      sink,
+      Ct,
+      kill.Token);
+
+    Assert.Equal(JobResult.Canceled, result.Result);
+    Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(4), $"Took {stopwatch.Elapsed}.");
+    Assert.False(File.Exists(marker), "The job received SIGTERM.");
+    int orphan = int.Parse(Assert.Single(sink.Stdout), CultureInfo.InvariantCulture);
+    Assert.False(Directory.Exists($"/proc/{orphan}"), $"Orphan {orphan} is still alive.");
+    Assert.Empty(Directory.EnumerateDirectories(Path.Combine(CgroupRoot.Path, "jobs")));
+  }
+
+  [Fact]
+  public async Task KillDuringGraceDoesNotWaitForTheRestOfIt()
+  {
+    var runner = CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(10));
+    using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+    using var kill = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+    stop.CancelAfter(TimeSpan.FromSeconds(1));
+    kill.CancelAfter(TimeSpan.FromSeconds(2));
+    var stopwatch = Stopwatch.StartNew();
+
+    var result = await runner.RunAsync(
+      NewRequest("trap '' TERM; sleep 60"), new CollectingOutputSink(), stop.Token, kill.Token);
+
+    Assert.Equal(JobResult.Canceled, result.Result);
+    Assert.InRange(stopwatch.Elapsed, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5));
+    Assert.Empty(Directory.EnumerateDirectories(Path.Combine(CgroupRoot.Path, "jobs")));
+  }
+
+  [Fact]
+  public async Task AlreadyKilledTokenDoesNotStartTheCommand()
+  {
+    var sink = new CollectingOutputSink();
+
+    var result = await CreateRunner().RunAsync(NewRequest("echo started"), sink, Ct, new CancellationToken(canceled: true));
+
+    Assert.Equal(JobResult.Canceled, result.Result);
+    Assert.Empty(sink.Stdout);
+  }
+
+  [Fact]
   public async Task AlreadyCanceledTokenDoesNotStartTheCommand()
   {
     var sink = new CollectingOutputSink();

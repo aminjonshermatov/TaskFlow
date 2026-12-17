@@ -17,6 +17,7 @@ using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Hosting;
+using TaskFlow.Worker.Messaging;
 using TaskFlow.Worker.Protocol;
 
 namespace TaskFlow.IntegrationTests.Fixtures;
@@ -130,6 +131,7 @@ internal static class WorkerInfra
         .AddSingleton<IOutputSink, NullOutputSink>()
         .AddSingleton(new WorkerIdentity(WorkerId))
         .AddSingleton<WorkerMetrics>()
+        .AddSingleton<IConnectionWatcher, ConnectionWatcher>()
         .AddSingleton(TimeProvider.System);
       builder.Services.AddOptions<MassTransitHostOptions>().Configure(o => o.WaitUntilStarted = true);
       configureServices?.Invoke(builder.Services);
