@@ -18,6 +18,7 @@ using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Hosting;
+using TaskFlow.Worker.Logs;
 using TaskFlow.Worker.Messaging;
 using TaskFlow.Worker.Protocol;
 
@@ -303,6 +304,111 @@ public sealed class RunJobConsumerTests
     }
   }
 
+  [Fact]
+  public async Task Command_output_is_published_and_ends_with_the_end_marker()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null))
+    {
+      Output = ["one", "two"],
+    };
+    await using var provider = BuildProvider(runner, out _);
+    var harness = await provider.StartTestHarness();
+    runner.Harness = harness;
+    var jobId = Guid.CreateVersion7();
+
+    await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
+
+    var batches = provider.GetRequiredService<RecordingLogBatchPublisher>().Batches;
+    Assert.All(batches, b => Assert.Equal((jobId, Attempt), (b.JobId, b.Attempt)));
+    Assert.Equal(["one", "two"], batches.SelectMany(b => b.Lines).Select(l => l.Text));
+    Assert.True(batches[^1].IsLast);
+    Assert.Single(batches, b => b.IsLast);
+    Assert.Single(Published<JobFinished>(harness));
+  }
+
+  [Fact]
+  public async Task Job_canceled_before_start_writes_only_the_end_marker()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    await using var provider = BuildProvider(runner, out _);
+    var harness = await provider.StartTestHarness();
+    var jobId = Guid.CreateVersion7();
+    await provider.GetRequiredService<JobCancellationRegistry>().CancelAsync(jobId);
+
+    await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
+
+    var batch = Assert.Single(provider.GetRequiredService<RecordingLogBatchPublisher>().Batches);
+    Assert.True(batch.IsLast);
+    Assert.Empty(batch.Lines);
+    Assert.Equal(JobResult.Canceled, Assert.Single(Published<JobFinished>(harness)).Result);
+  }
+
+  [Fact]
+  public async Task Lost_connection_writes_no_end_marker()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Canceled, ExitCode: null, Error: "Canceled."))
+    {
+      Output = ["partial"],
+    };
+    var watcher = new FakeConnectionWatcher();
+    runner.OnRun = () => watcher.Fence!.Trip();
+    await using var provider = BuildProvider(runner, out _, watcher: watcher);
+    var harness = await provider.StartTestHarness();
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    Assert.DoesNotContain(provider.GetRequiredService<RecordingLogBatchPublisher>().Batches, b => b.IsLast);
+    Assert.Empty(Published<JobFinished>(harness));
+  }
+
+  [Fact]
+  public async Task Broken_log_publisher_does_not_change_the_job_result()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null))
+    {
+      Output = ["one", "two"],
+    };
+    await using var provider = BuildProvider(runner, out _);
+    provider.GetRequiredService<RecordingLogBatchPublisher>().SendGate =
+      Task.FromException(new InvalidOperationException("broken publisher"));
+    var harness = await provider.StartTestHarness();
+
+    var consumed = await ConsumeWithResultAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    Assert.Null(consumed);
+    var finished = Assert.Single(Published<JobFinished>(harness));
+    Assert.Equal((JobResult.Succeeded, (int?)0), (finished.Result, finished.ExitCode));
+  }
+
+  [Fact]
+  public async Task Hanging_log_stream_delays_JobFinished_by_at_most_the_flush_timeout_and_keeps_the_result()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Failed, ExitCode: 3, Error: null))
+    {
+      Output = ["output nobody will read"],
+    };
+    await using var provider = BuildProvider(runner, out var time);
+    provider.GetRequiredService<RecordingLogBatchPublisher>().Behavior =
+      (_, ct) => RecordingLogBatchPublisher.HangUntilCanceled(ct);
+    var flushTimeout = provider.GetRequiredService<IOptions<LogPumpOptions>>().Value.FlushTimeout;
+    var harness = await provider.StartTestHarness();
+    var messageId = NewId.NextGuid();
+    var startedAt = time.GetUtcNow();
+
+    await harness.Bus.Publish(new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds), ctx => ctx.MessageId = messageId, Ct);
+    var consumed = harness.GetConsumerHarness<RunJobConsumer>().Consumed.Any<RunJob>(x => x.Context.MessageId == messageId, Ct);
+    while (!consumed.IsCompleted)
+    {
+      time.Advance(TimeSpan.FromMilliseconds(250));
+      await Task.Delay(TimeSpan.FromMilliseconds(10), Ct);
+    }
+    Assert.True(await consumed);
+
+    var finished = Assert.Single(Published<JobFinished>(harness));
+    Assert.Equal((JobResult.Failed, (int?)3), (finished.Result, finished.ExitCode));
+    Assert.InRange(finished.FinishedAt - startedAt, RunDuration + flushTimeout, RunDuration + flushTimeout + TimeSpan.FromSeconds(1));
+  }
+
   private static MetricCollector<long> AttemptsLostCollector(IServiceProvider provider) =>
     new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.AttemptsLostName);
 
@@ -326,7 +432,9 @@ public sealed class RunJobConsumerTests
         cfg.AddConsumer<CancelJobConsumer, CancelJobConsumerDefinition>();
       })
       .AddSingleton<IProcessRunner>(runner)
-      .AddSingleton<IOutputSink>(new CollectingOutputSink())
+      .AddSingleton<RecordingLogBatchPublisher>()
+      .AddSingleton<ILogBatchPublisher>(sp => sp.GetRequiredService<RecordingLogBatchPublisher>())
+      .AddSingleton<ILogPumpFactory, LogPumpFactory>()
       .AddSingleton(new WorkerIdentity(WorkerId))
       .AddMetrics()
       .AddSingleton<WorkerMetrics>()
@@ -346,6 +454,16 @@ public sealed class RunJobConsumerTests
 
     var consumer = harness.GetConsumerHarness<RunJobConsumer>();
     Assert.True(await consumer.Consumed.Any<RunJob>(x => x.Context.MessageId == messageId, Ct));
+  }
+
+  private static async Task<Exception?> ConsumeWithResultAsync(ITestHarness harness, RunJob message)
+  {
+    var messageId = NewId.NextGuid();
+    await harness.Bus.Publish(message, ctx => ctx.MessageId = messageId, Ct);
+
+    var consumer = harness.GetConsumerHarness<RunJobConsumer>();
+    Assert.True(await consumer.Consumed.Any<RunJob>(x => x.Context.MessageId == messageId, Ct));
+    return consumer.Consumed.Select<RunJob>(x => x.Context.MessageId == messageId, Ct).First().Exception;
   }
 
   private static List<T> Published<T>(ITestHarness harness)
@@ -368,17 +486,23 @@ public sealed class RunJobConsumerTests
 
     public Action? OnRun { get; set; }
 
+    public string[] Output { get; set; } = [];
+
     public bool JobStartedPublishedBeforeRun { get; private set; }
 
-    public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct, CancellationToken kill)
+    public async Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct, CancellationToken kill)
     {
       _requests.Add(request);
       Tokens.Add(ct);
       Kills.Add(kill);
+      foreach (var line in Output)
+      {
+        await output.WriteLineAsync(OutputStream.Stdout, line, ct);
+      }
       OnRun?.Invoke();
       JobStartedPublishedBeforeRun = Harness?.Published.Select<JobStarted>(ct).Any() ?? false;
       Time?.Advance(RunDuration);
-      return Task.FromResult(result);
+      return result;
     }
   }
 

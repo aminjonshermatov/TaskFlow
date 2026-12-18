@@ -1,6 +1,6 @@
 namespace TaskFlow.Contracts.Logs;
 
-public sealed record LogLine(
+public readonly record struct LogLine(
   LogStream Stream,
   DateTimeOffset Ts,
   string Text);

@@ -5,6 +5,7 @@ using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Hosting;
+using TaskFlow.Worker.Logs;
 using TaskFlow.Worker.Messaging;
 using TaskFlow.Worker.Protocol;
 
@@ -12,7 +13,7 @@ namespace TaskFlow.Worker.Consumers;
 
 internal sealed partial class RunJobConsumer(
   IProcessRunner runner,
-  IOutputSink output,
+  ILogPumpFactory logPumps,
   WorkerIdentity worker,
   TimeProvider timeProvider,
   WorkerMetrics metrics,
@@ -48,6 +49,10 @@ internal sealed partial class RunJobConsumer(
     if (running is null)
     {
       LogCanceledBeforeStart();
+      await using (var endOfLogs = logPumps.Start(job.JobId, job.Attempt))
+      {
+        await endOfLogs.FinishAsync();
+      }
       await ctx.Publish(
         new JobFinished(
           job.JobId,
@@ -76,7 +81,8 @@ internal sealed partial class RunJobConsumer(
       TimeSpan.FromSeconds(job.TimeoutSeconds));
     using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.JobDeadline, running.Canceled);
     using var killCts = CancellationTokenSource.CreateLinkedTokenSource(ct, fence.Lost);
-    var result = await runner.RunAsync(request, output, stopCts.Token, killCts.Token);
+    await using var logs = logPumps.Start(job.JobId, job.Attempt);
+    var result = await runner.RunAsync(request, logs, stopCts.Token, killCts.Token);
 
     if (fence.IsLost)
     {
@@ -97,6 +103,7 @@ internal sealed partial class RunJobConsumer(
       }
     }
 
+    await logs.FinishAsync();
     await ctx.Publish(
       new JobFinished(
         job.JobId,
