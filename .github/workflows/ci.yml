@@ -75,12 +75,19 @@ jobs:
           SANDBOX_ROOT="$RUNNER_TEMP" tests/e2e/sandbox_smoke.sh
 
       - name: Integration Tests
-        run: >-
-          dotnet test --project tests/TaskFlow.IntegrationTests --no-build -c Release
-          --results-directory TestResults
-          --report-xunit-trx --report-xunit-trx-filename integration.trx
-          --report-xunit-html --report-xunit-html-filename integration.html
-          --report-ctrf --report-ctrf-filename integration.ctrf.json
+        env:
+          TASKFLOW_REQUIRE_CGROUP: "1"
+          TASKFLOW_REQUIRE_SANDBOX: "1"
+        shell: bash
+        run: |
+          echo $$ | sudo tee /sys/fs/cgroup/taskflow-ci/cgroup.procs > /dev/null
+          echo "Running in cgroup: $(cut -d: -f3 /proc/self/cgroup)"
+
+          dotnet test --project tests/TaskFlow.IntegrationTests --no-build -c Release \
+            --results-directory TestResults \
+            --report-xunit-trx --report-xunit-trx-filename integration.trx \
+            --report-xunit-html --report-xunit-html-filename integration.html \
+            --report-ctrf --report-ctrf-filename integration.ctrf.json
 
       - name: Test summary
         if: ${{ !cancelled() }}

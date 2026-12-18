@@ -13,6 +13,7 @@ using RabbitMQ.Client;
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Migrator;
 using TaskFlow.ServiceDefaults;
+using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
@@ -122,10 +123,11 @@ internal static class WorkerInfra
       builder.AddServiceDefaults();
       builder.AddMessaging(c =>
       {
-        c.AddConsumer<RunJobConsumer, RunJobConsumerDefinition>();
+        c.AddWorkerConsumers();
         configureBus?.Invoke(c);
       });
       builder.Services.AddWorkerShutdown();
+      builder.Services.AddJobCancellation();
       builder.Services
         .AddSingleton(runner)
         .AddSingleton<IOutputSink, NullOutputSink>()
