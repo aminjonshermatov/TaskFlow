@@ -68,6 +68,9 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 
     State[] terminal = [Succeeded, Failed, TimedOut, Lost, Canceled];
 
+    WhenEnterAny(x => x.Publish(ctx =>
+      new JobStatusChanged(ctx.Saga.CorrelationId, ctx.Saga.CurrentState, ctx.Saga.CurrentAttempt)));
+
     During(Scheduled, Retrying,
       When(JobDue)
         .Then(ctx => IssueNextAttempt(ctx.Saga, timeProvider.GetUtcNow()))
