@@ -30,6 +30,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\TaskFlow.UnitTests\Fixtures\CgroupEnvironment.cs" Link="Fixtures\Shared\CgroupEnvironment.cs" />
+    <Compile Include="..\TaskFlow.UnitTests\Fixtures\CgroupTestRoot.cs" Link="Fixtures\Shared\CgroupTestRoot.cs" />
+    <Compile Include="..\TaskFlow.UnitTests\Fixtures\SandboxEnvironment.cs" Link="Fixtures\Shared\SandboxEnvironment.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\TaskFlow.Migrator\TaskFlow.Migrator.csproj" />
     <ProjectReference Include="..\..\src\TaskFlow.Coordinator\TaskFlow.Coordinator.csproj" />
     <ProjectReference Include="..\..\src\TaskFlow.Worker\TaskFlow.Worker.csproj" />

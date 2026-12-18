@@ -1,6 +1,5 @@
-using MassTransit;
-
 using TaskFlow.ServiceDefaults;
+using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
@@ -10,10 +9,11 @@ using TaskFlow.Worker.Protocol;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.AddServiceDefaults();
-builder.AddMessaging(c => c.AddConsumer<RunJobConsumer, RunJobConsumerDefinition>());
+builder.AddMessaging(c => c.AddWorkerConsumers());
 
 builder.Services.AddProcessExecution();
 builder.Services.AddWorkerShutdown();
+builder.Services.AddJobCancellation();
 builder.Services.AddSingleton(new WorkerIdentity(Id: Environment.MachineName));
 builder.Services.AddSingleton<WorkerMetrics>();
 builder.Services.AddSingleton<IConnectionWatcher, ConnectionWatcher>();

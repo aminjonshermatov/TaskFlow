@@ -1,6 +1,7 @@
 using MassTransit;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Hosting;
@@ -17,9 +18,11 @@ internal sealed partial class RunJobConsumer(
   WorkerMetrics metrics,
   WorkerShutdownSignal shutdown,
   IConnectionWatcher connectionWatcher,
+  JobCancellationRegistry cancellations,
   ILogger<RunJobConsumer> logger) : IConsumer<RunJob>
 {
   public const string WorkerShutdownError = "worker_shutdown";
+  public const string CanceledBeforeStartError = "Canceled before start.";
 
   public async Task Consume(ConsumeContext<RunJob> ctx)
   {
@@ -41,6 +44,24 @@ internal sealed partial class RunJobConsumer(
       return;
     }
 
+    var running = cancellations.TryStart(job.JobId);
+    if (running is null)
+    {
+      LogCanceledBeforeStart();
+      await ctx.Publish(
+        new JobFinished(
+          job.JobId,
+          job.Attempt,
+          worker.Id,
+          JobResult.Canceled,
+          ExitCode: null,
+          CanceledBeforeStartError,
+          timeProvider.GetUtcNow()),
+        ct);
+      return;
+    }
+
+    using var _ = running;
     using var fence = connectionWatcher.Watch(ctx.ReceiveContext);
 
     await ctx.Publish(
@@ -53,8 +74,9 @@ internal sealed partial class RunJobConsumer(
       job.Attempt,
       job.Command,
       TimeSpan.FromSeconds(job.TimeoutSeconds));
+    using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.JobDeadline, running.Canceled);
     using var killCts = CancellationTokenSource.CreateLinkedTokenSource(ct, fence.Lost);
-    var result = await runner.RunAsync(request, output, shutdown.JobDeadline, killCts.Token);
+    var result = await runner.RunAsync(request, output, stopCts.Token, killCts.Token);
 
     if (fence.IsLost)
     {
@@ -62,10 +84,17 @@ internal sealed partial class RunJobConsumer(
       return;
     }
 
-    if (result.Result == JobResult.Canceled && shutdown.JobDeadline.IsCancellationRequested)
+    if (result.Result == JobResult.Canceled)
     {
-      LogStoppedByShutdown();
-      result = result with { Result = JobResult.Failed, Error = WorkerShutdownError };
+      if (running.IsCanceled)
+      {
+        LogStoppedByCancel();
+      }
+      else if (shutdown.JobDeadline.IsCancellationRequested)
+      {
+        LogStoppedByShutdown();
+        result = result with { Result = JobResult.Failed, Error = WorkerShutdownError };
+      }
     }
 
     await ctx.Publish(
@@ -92,6 +121,12 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(4, LogLevel.Warning, "Job attempt stopped because the worker is shutting down.")]
   private partial void LogStoppedByShutdown();
+
+  [LoggerMessage(6, LogLevel.Information, "RunJob arrived for a job that was already canceled; the attempt is reported as canceled and not executed.")]
+  private partial void LogCanceledBeforeStart();
+
+  [LoggerMessage(7, LogLevel.Information, "Job attempt stopped because the job was canceled.")]
+  private partial void LogStoppedByCancel();
 
   [LoggerMessage(5, LogLevel.Warning, "Connection to RabbitMQ lost during the attempt ({Result}); the attempt was killed, JobFinished is not published and RunJob is not acked.")]
   private partial void LogFenced(JobResult result);
