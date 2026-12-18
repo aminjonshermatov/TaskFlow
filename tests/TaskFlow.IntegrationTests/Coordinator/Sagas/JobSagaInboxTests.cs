@@ -28,8 +28,8 @@ public sealed class JobSagaInboxTests(InfraFixture infra)
     await SeedScheduledJobAsync(host.Services, jobId, Ct);
 
     var bus = host.Services.GetRequiredService<IBus>();
-    var firstReceived = new ReceiveCounter(expected: 1);
-    var bothReceived = new ReceiveCounter(expected: 2);
+    var firstReceived = new ReceiveCounter(messageId, expected: 1);
+    var bothReceived = new ReceiveCounter(messageId, expected: 2);
     using var firstHandle = bus.ConnectReceiveObserver(firstReceived);
     using var bothHandle = bus.ConnectReceiveObserver(bothReceived);
 
@@ -62,12 +62,52 @@ public sealed class JobSagaInboxTests(InfraFixture infra)
     await SeedScheduledJobAsync(host.Services, jobId, Ct);
 
     var bus = host.Services.GetRequiredService<IBus>();
-    var bothReceived = new ReceiveCounter(expected: 2);
+    var bothReceived = new ReceiveCounter(messageId, expected: 2);
     using var bothHandle = bus.ConnectReceiveObserver(bothReceived);
 
     await host.StartAsync(Ct);
     var busControl = host.Services.GetRequiredService<IBusControl>();
     Assert.Equal(BusHealthStatus.Healthy, await busControl.WaitForHealthStatus(BusHealthStatus.Healthy, TimeSpan.FromSeconds(10)).OrCanceled(Ct));
+    try
+    {
+      await bus.Publish(new JobDue(jobId), ctx => ctx.MessageId = messageId, Ct);
+      await bus.Publish(new JobDue(jobId), ctx => ctx.MessageId = messageId, Ct);
+      await bothReceived.Done.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+      await AssertConsumedOnceAsync(host.Services, jobId, messageId, Ct);
+    }
+    finally
+    {
+      await host.StopAsync(CancellationToken.None);
+    }
+  }
+
+  [Fact]
+  public async Task JobDue_DuplicatesAreConsumedOnce_EvenWhenTheQueueHoldsLeftoverEvents()
+  {
+    var jobId = Guid.CreateVersion7();
+    var messageId = Guid.CreateVersion7();
+
+    using var host = await infra.BuildHostAsync(ct: Ct);
+    await SeedScheduledJobAsync(host.Services, jobId, Ct);
+
+    using (var earlier = await infra.BuildHostAsync(ct: Ct))
+    {
+      await earlier.StartAsync(Ct);
+      await earlier.StopAsync(CancellationToken.None);
+    }
+
+    var leftovers = WorkerInfra.CreateBus(infra);
+    await leftovers.StartAsync(Ct);
+    await leftovers.Publish(new JobStarted(Guid.CreateVersion7(), 1, "worker", TimeProvider.System.GetUtcNow()), Ct);
+    await leftovers.Publish(new JobStarted(Guid.CreateVersion7(), 1, "worker", TimeProvider.System.GetUtcNow()), Ct);
+    await leftovers.StopAsync(CancellationToken.None);
+
+    var bus = host.Services.GetRequiredService<IBus>();
+    var bothReceived = new ReceiveCounter(messageId, expected: 2);
+    using var bothHandle = bus.ConnectReceiveObserver(bothReceived);
+
+    await host.StartAsync(Ct);
     try
     {
       await bus.Publish(new JobDue(jobId), ctx => ctx.MessageId = messageId, Ct);
@@ -121,7 +161,7 @@ public sealed class JobSagaInboxTests(InfraFixture infra)
   }
 }
 
-file sealed class ReceiveCounter(int expected) : IReceiveObserver
+file sealed class ReceiveCounter(Guid messageId, int expected) : IReceiveObserver
 {
   private int _count;
   private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -130,6 +170,11 @@ file sealed class ReceiveCounter(int expected) : IReceiveObserver
 
   public Task PostReceive(ReceiveContext context)
   {
+    if (context.GetMessageId() != messageId)
+    {
+      return Task.CompletedTask;
+    }
+
     if (Interlocked.Increment(ref _count) == expected)
     {
       _done.TrySetResult();
@@ -139,6 +184,11 @@ file sealed class ReceiveCounter(int expected) : IReceiveObserver
 
   public Task ReceiveFault(ReceiveContext context, Exception exception)
   {
+    if (context.GetMessageId() != messageId)
+    {
+      return Task.CompletedTask;
+    }
+
     _done.TrySetException(exception);
     return Task.CompletedTask;
   }
