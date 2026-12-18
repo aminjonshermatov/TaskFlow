@@ -10,6 +10,8 @@ public static class JobLogStream
 {
   public const string StreamName = "taskflow.job-logs";
 
+  public const string JobIdProperty = "job-id";
+
   public static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
 
   public const long MaxLengthBytes = 1024L * 1024 * 1024;

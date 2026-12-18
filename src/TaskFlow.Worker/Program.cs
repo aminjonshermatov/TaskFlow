@@ -4,6 +4,7 @@ using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Hosting;
+using TaskFlow.Worker.Logs;
 using TaskFlow.Worker.Messaging;
 using TaskFlow.Worker.Protocol;
 
@@ -14,6 +15,7 @@ builder.AddMessaging(c => c.AddWorkerConsumers());
 builder.Services.AddProcessExecution();
 builder.Services.AddWorkerShutdown();
 builder.Services.AddJobCancellation();
+builder.Services.AddJobLogs();
 builder.Services.AddSingleton(new WorkerIdentity(Id: Environment.MachineName));
 builder.Services.AddSingleton<WorkerMetrics>();
 builder.Services.AddSingleton<IConnectionWatcher, ConnectionWatcher>();

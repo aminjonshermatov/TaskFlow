@@ -18,6 +18,7 @@ using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Hosting;
+using TaskFlow.Worker.Logs;
 using TaskFlow.Worker.Messaging;
 using TaskFlow.Worker.Protocol;
 
@@ -114,6 +115,8 @@ internal static class WorkerInfra
         ["RabbitMq:Port"] = rabbit.Port.ToString(CultureInfo.InvariantCulture),
         ["RabbitMq:Username"] = rabbit.Username,
         ["RabbitMq:Password"] = rabbit.Password,
+        ["RabbitMq:StreamPort"] = rabbit.StreamPort.ToString(CultureInfo.InvariantCulture),
+        ["RabbitMq:StreamAddressResolver"] = rabbit.StreamAddressResolver.ToString(),
       });
       if (settings is not null)
       {
@@ -128,9 +131,9 @@ internal static class WorkerInfra
       });
       builder.Services.AddWorkerShutdown();
       builder.Services.AddJobCancellation();
+      builder.Services.AddJobLogs();
       builder.Services
         .AddSingleton(runner)
-        .AddSingleton<IOutputSink, NullOutputSink>()
         .AddSingleton(new WorkerIdentity(WorkerId))
         .AddSingleton<WorkerMetrics>()
         .AddSingleton<IConnectionWatcher, ConnectionWatcher>()
@@ -140,10 +143,5 @@ internal static class WorkerInfra
 
       return builder.Build();
     }
-  }
-
-  private sealed class NullOutputSink : IOutputSink
-  {
-    public ValueTask WriteLineAsync(OutputStream stream, string line, CancellationToken ct) => ValueTask.CompletedTask;
   }
 }

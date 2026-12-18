@@ -99,6 +99,10 @@ services:
     environment:
       <<: *rabbitmq-env
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      # The broker advertises localhost:5552 for the stream protocol (deploy/compose/rabbitmq/rabbitmq.conf),
+      # which is the container itself here: connect to rabbitmq:5552 instead (spec ADR-22).
+      RabbitMq__StreamPort: "5552"
+      RabbitMq__StreamAddressResolver: "true"
     ports:
       - "8090-8099:8080"
     # Delegated cgroup v2 for per-attempt cgroups (spec §6.3, §16 question 9).

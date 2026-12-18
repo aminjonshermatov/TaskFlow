@@ -22,4 +22,9 @@ public sealed class RabbitMqOptions
 
   [Range(5, 60, ErrorMessage = "Integers in range [5, 60]")]
   public int HeartBeatSeconds { get; init; } = 10;
+
+  [Range(1, 65535, ErrorMessage = "Integers in range [1, 65535]")]
+  public ushort StreamPort { get; init; } = 5552;
+
+  public bool StreamAddressResolver { get; init; }
 }

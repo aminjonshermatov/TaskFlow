@@ -441,6 +441,11 @@
         "resolved": "10.0.15",
         "contentHash": "d1ynyO/BvCyi8SI1m6/xASazxrZm20V/mTDJay4qmL947RsA5MEiMk1JWvafw6JX005VVBAHvjWQP1dRRBvYKw=="
       },
+      "System.IO.Hashing": {
+        "type": "Transitive",
+        "resolved": "10.0.3",
+        "contentHash": "La6ICwsdTKhVX+LKN+pvFjQRR3LhLwq3uKdi2knjLzRyPYBSydF4cjXidYxIiTcDD6XVYdsBWQEI8ZxiZ/OdIg=="
+      },
       "System.Threading.RateLimiting": {
         "type": "Transitive",
         "resolved": "8.0.0",
@@ -562,6 +567,7 @@
       "taskflow.worker": {
         "type": "Project",
         "dependencies": {
+          "RabbitMQ.Stream.Client": "[1.14.0, )",
           "TaskFlow.Contracts": "[1.0.0, )",
           "TaskFlow.ServiceDefaults": "[1.0.0, )"
         }
@@ -763,6 +769,16 @@
         "contentHash": "6bAg8jxUdOw6exxmaOIpE9QiNr8+rUAaJZrAezxf3RaRJ+YnHgOh7pqqsMaTNHPL7wj8FSNAOtzGoWxSHuqsqw==",
         "dependencies": {
           "System.Threading.RateLimiting": "8.0.0"
+        }
+      },
+      "RabbitMQ.Stream.Client": {
+        "type": "CentralTransitive",
+        "requested": "[1.14.0, )",
+        "resolved": "1.14.0",
+        "contentHash": "ipjrJiWPvdmMgRrZMFDfbGpvcRTSOwh8NLdcxgoBjLNqy9hFS2BOCIYYUlu9qPzG/7Jz0VUZzvdBgCtVgghjbQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.3",
+          "System.IO.Hashing": "10.0.3"
         }
       },
       "Scalar.AspNetCore": {

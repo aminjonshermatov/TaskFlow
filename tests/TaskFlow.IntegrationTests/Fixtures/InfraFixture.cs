@@ -31,7 +31,10 @@ public sealed class InfraFixture : IAsyncLifetime
     .WithResourceMapping(
       new FileInfo(Path.Combine(AppContext.BaseDirectory, "rabbitmq", "enabled_plugins")),
       new FileInfo("/etc/rabbitmq/enabled_plugins"))
+    .WithPortBinding(StreamPort, assignRandomHostPort: true)
     .Build();
+
+  private const int StreamPort = 5552;
 
   public RabbitMqOptions CreateRabbitMqOptions()
   {
@@ -41,6 +44,8 @@ public sealed class InfraFixture : IAsyncLifetime
       Port = RabbitMq.GetMappedPublicPort(5672),
       Username = Constants.RabbitMq.Username,
       Password = Constants.RabbitMq.Password,
+      StreamPort = RabbitMq.GetMappedPublicPort(StreamPort),
+      StreamAddressResolver = true,
     };
   }
 
