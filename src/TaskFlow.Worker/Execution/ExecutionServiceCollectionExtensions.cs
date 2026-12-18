@@ -22,7 +22,6 @@ internal static class ExecutionServiceCollectionExtensions
       services.AddHostedService<CgroupStartupCheck>();
       services.AddHostedService<SandboxStartupCheck>();
       services.AddSingleton<IProcessRunner, ProcessRunner>();
-      services.AddSingleton<IOutputSink, LoggerOutputSink>();
       services.TryAddSingleton(TimeProvider.System);
 
       return services;

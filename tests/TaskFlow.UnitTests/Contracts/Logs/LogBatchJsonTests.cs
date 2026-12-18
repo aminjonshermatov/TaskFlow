@@ -34,6 +34,29 @@ public sealed class LogBatchJsonTests
   }
 
   [Fact]
+  public void IsLast_round_trips()
+  {
+    var copy = JsonSerializer.Deserialize(
+      JsonSerializer.Serialize(Sample() with { Lines = [], IsLast = true }, LogsJsonContext.Default.LogBatch),
+      LogsJsonContext.Default.LogBatch);
+
+    Assert.NotNull(copy);
+    Assert.True(copy.IsLast);
+    Assert.Empty(copy.Lines);
+  }
+
+  [Fact]
+  public void Batch_from_a_writer_without_IsLast_reads_as_not_last()
+  {
+    var json = $$"""{"jobId":"{{Guid.CreateVersion7()}}","attempt":1,"firstSeq":0,"lines":[]}""";
+
+    var batch = JsonSerializer.Deserialize(json, LogsJsonContext.Default.LogBatch);
+
+    Assert.NotNull(batch);
+    Assert.False(batch.IsLast);
+  }
+
+  [Fact]
   public void TestTimeOffset()
   {
     var copy = JsonSerializer.Deserialize(
