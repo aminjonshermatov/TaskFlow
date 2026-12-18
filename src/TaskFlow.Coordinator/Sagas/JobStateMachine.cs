@@ -18,11 +18,13 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   private readonly State _failed; public State Failed => _failed;
   private readonly State _timedOut; public State TimedOut => _timedOut;
   private readonly State _lost; public State Lost => _lost;
+  private readonly State _canceled; public State Canceled => _canceled;
 
   public Event<JobDue> JobDue { get; private set; } = null!;
   public Event<JobStarted> JobStarted { get; private set; } = null!;
   public Event<JobFinished> JobFinished { get; private set; } = null!;
   public Event<AttemptLost> AttemptLost { get; private set; } = null!;
+  public Event<CancelJobRequested> CancelJobRequested { get; private set; } = null!;
 
   public JobStateMachine(TimeProvider timeProvider)
   {
@@ -34,6 +36,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     _failed = State(JobStatus.Failed);
     _timedOut = State(JobStatus.TimedOut);
     _lost = State(JobStatus.Lost);
+    _canceled = State(JobStatus.Canceled);
 
     InstanceState(x => x.CurrentState);
 
@@ -57,8 +60,13 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       e.CorrelateById(m => m.Message.JobId);
       e.OnMissingInstance(m => m.Discard());
     });
+    Event(() => CancelJobRequested, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.Discard());
+    });
 
-    State[] terminal = [Succeeded, Failed, TimedOut, Lost];
+    State[] terminal = [Succeeded, Failed, TimedOut, Lost, Canceled];
 
     During(Scheduled, Retrying,
       When(JobDue)
@@ -71,19 +79,33 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     During(Scheduled, Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost));
 
     During(Queued,
-      When(JobStarted, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
-        .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow()))
+      RepeatCancelIfRequested(StartedCurrent())
         .TransitionTo(Running)
     );
 
-    During([Running, Retrying, .. terminal],
-      When(JobStarted, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
-        .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow()))
+    During(Running,
+      RepeatCancelIfRequested(StartedCurrent())
+    );
+
+    During([Retrying, .. terminal],
+      StartedCurrent()
+    );
+
+    During(Scheduled, Retrying,
+      When(CancelJobRequested)
+        .Then(ctx => CancelPending(ctx.Saga, timeProvider.GetUtcNow()))
+        .TransitionTo(Canceled)
+    );
+
+    During(Queued, Running,
+      When(CancelJobRequested)
+        .Then(ctx => RequestCancel(ctx.Saga, timeProvider.GetUtcNow()))
+        .Publish(ctx => new CancelJob(ctx.Saga.CorrelationId))
     );
 
     During(Queued, Running, Ignore(JobDue));
     During(Retrying, Ignore(JobFinished), Ignore(AttemptLost));
-    During(terminal, Ignore(JobDue), Ignore(JobFinished), Ignore(AttemptLost));
+    During(terminal, Ignore(JobDue), Ignore(JobFinished), Ignore(AttemptLost), Ignore(CancelJobRequested));
 
     During(Queued, Running,
       FinishedWith(JobResult.Succeeded)
@@ -95,14 +117,22 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
         When(AttemptLost, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
           .Then(ctx => RecordLost(CurrentAttempt(ctx.Saga), ctx.Message)),
         RetryOn.Lost, Lost),
-
-      // TODO: M3
-      When(JobFinished, ctx => ctx.Message.Result == JobResult.Canceled)
-        .Then(_ => throw new NotImplementedException("will be in M3")),
+      FinishedWith(JobResult.Canceled)
+        .Then(ctx => Complete(ctx.Saga, timeProvider.GetUtcNow()))
+        .TransitionTo(Canceled),
       When(JobFinished, ctx => ctx.Message.Result == JobResult.Lost)
         .Then(ctx => throw new InvalidOperationException(
           $"Worker '{ctx.Message.WorkerId}' sent JobFinished(Lost) for job {ctx.Message.JobId}; workers report lost attempts only via AttemptLost"))
     );
+
+    EventActivityBinder<JobState, JobStarted> StartedCurrent() =>
+      When(JobStarted, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
+        .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow()));
+
+    static EventActivityBinder<JobState, T> RepeatCancelIfRequested<T>(EventActivityBinder<JobState, T> binder)
+      where T : class =>
+      binder.If(ctx => ctx.Saga.CancelRequestedAt is not null,
+        cancel => cancel.Publish(ctx => new CancelJob(ctx.Saga.CorrelationId)));
 
     EventActivityBinder<JobState, JobFinished> FinishedWith(JobResult result) =>
       When(JobFinished, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt) && ctx.Message.Result == result)
@@ -110,13 +140,17 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 
     EventActivityBinder<JobState, T> RetryOrComplete<T>(EventActivityBinder<JobState, T> binder, RetryOn reason, State terminalState)
       where T : class =>
-      binder.IfElse(ctx => CanRetry(ctx.Saga, reason),
-        retry => retry
-          .Then(ctx => ScheduleRetry(ctx.Saga, timeProvider.GetUtcNow()))
-          .TransitionTo(Retrying),
-        complete => complete
+      binder.IfElse(ctx => ctx.Saga.CancelRequestedAt is not null,
+        canceled => canceled
           .Then(ctx => Complete(ctx.Saga, timeProvider.GetUtcNow()))
-          .TransitionTo(terminalState));
+          .TransitionTo(Canceled),
+        notCanceled => notCanceled.IfElse(ctx => CanRetry(ctx.Saga, reason),
+          retry => retry
+            .Then(ctx => ScheduleRetry(ctx.Saga, timeProvider.GetUtcNow()))
+            .TransitionTo(Retrying),
+          complete => complete
+            .Then(ctx => Complete(ctx.Saga, timeProvider.GetUtcNow()))
+            .TransitionTo(terminalState)));
   }
 
   private static bool IsCurrent(JobState job, int attempt) => job.CurrentAttempt == attempt;
@@ -158,6 +192,21 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   {
     job.DueAt = now + TimeSpan.FromSeconds(job.BackoffSeconds);
     job.UpdatedAt = now;
+  }
+
+  private static void CancelPending(JobState job, DateTimeOffset now)
+  {
+    job.DueAt = null;
+    Complete(job, now);
+  }
+
+  private static void RequestCancel(JobState job, DateTimeOffset now)
+  {
+    if (job.CancelRequestedAt is null)
+    {
+      job.CancelRequestedAt = now;
+      job.UpdatedAt = now;
+    }
   }
 
   private static void Complete(JobState job, DateTimeOffset now)
