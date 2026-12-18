@@ -1,6 +1,7 @@
 using System.Diagnostics;
 
 using MassTransit;
+using MassTransit.EntityFrameworkCoreIntegration;
 using MassTransit.Internals;
 
 using Microsoft.EntityFrameworkCore;
@@ -189,6 +190,56 @@ public sealed class JobSagaAttemptsTests(InfraFixture infra)
     }
   }
 
+  [Fact]
+  public async Task CancelInRetrying_ThenLateJobDue_KeepsJobCanceledWithoutNewAttempt()
+  {
+    var jobId = Guid.CreateVersion7();
+    var jobDueMessageId = Guid.CreateVersion7();
+
+    using var host = await StartHostAsync(jobId, job =>
+    {
+      job.CurrentState = JobStatus.Retrying;
+      job.CurrentAttempt = 1;
+      job.MaxAttempts = 3;
+      job.RetryOn = RetryOn.Failed;
+      job.DueAt = job.CreatedAt.AddMinutes(10);
+      job.Attempts.Add(new JobAttempt
+      {
+        JobId = jobId,
+        Attempt = 1,
+        WorkerId = WorkerId,
+        Result = JobResult.Failed,
+        ExitCode = 3,
+        FinishedAt = FinishedAt,
+      });
+    });
+    var bus = host.Services.GetRequiredService<IBus>();
+    try
+    {
+      await bus.Publish(new CancelJobRequested(jobId), Ct);
+      var canceled = await WaitForStateAsync(host.Services, jobId, JobStatus.Canceled);
+
+      Assert.Null(canceled.DueAt);
+      Assert.NotNull(canceled.FinishedAt);
+
+      await bus.Publish(new JobDue(jobId), ctx => ctx.MessageId = jobDueMessageId, Ct);
+      await WaitForConsumedAsync(host.Services, jobDueMessageId);
+
+      var job = await WaitForStateAsync(host.Services, jobId, JobStatus.Canceled);
+      Assert.Equal(1, job.CurrentAttempt);
+      Assert.Null(job.DueAt);
+      Assert.Equal(canceled.UpdatedAt, job.UpdatedAt);
+      var attempt = Assert.Single(job.Attempts);
+      Assert.Equal(1, attempt.Attempt);
+      Assert.Equal(JobResult.Failed, attempt.Result);
+      Assert.Equal(3, attempt.ExitCode);
+    }
+    finally
+    {
+      await host.StopAsync(CancellationToken.None);
+    }
+  }
+
   private async Task<IHost> StartHostAsync(
     Guid jobId, Action<JobState>? configureJob = null, Action<IServiceCollection>? configureServices = null)
   {
@@ -228,6 +279,27 @@ public sealed class JobSagaAttemptsTests(InfraFixture infra)
         if (condition(job))
         {
           return job;
+        }
+      }
+      await Task.Delay(TimeSpan.FromMilliseconds(100), timeout.Token);
+    }
+  }
+
+  private static async Task WaitForConsumedAsync(IServiceProvider services, Guid messageId)
+  {
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+    timeout.CancelAfter(WaitTimeout);
+
+    while (true)
+    {
+      await using (var scope = services.CreateAsyncScope())
+      {
+        var consumed = await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Set<InboxState>()
+          .AsNoTracking()
+          .AnyAsync(i => i.MessageId == messageId && i.Consumed != null, timeout.Token);
+        if (consumed)
+        {
+          return;
         }
       }
       await Task.Delay(TimeSpan.FromMilliseconds(100), timeout.Token);

@@ -219,6 +219,7 @@ public sealed class JobStateMachineTests
   [InlineData("failed")]
   [InlineData("timed_out")]
   [InlineData("lost")]
+  [InlineData("canceled")]
   public async Task JobDue_and_JobFinished_in_terminal_state_do_not_change_job(string state)
   {
     await using var harness = await JobStateMachineHarness.StartAsync();
@@ -247,23 +248,24 @@ public sealed class JobStateMachineTests
     var due = await PublishAndWaitAsync(harness, new JobDue(jobId));
     var started = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1));
     var finished = await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Succeeded));
+    var cancel = await PublishAndWaitAsync(harness, new CancelJobRequested(jobId));
 
     Assert.Null(due.Exception);
     Assert.Null(started.Exception);
     Assert.Null(finished.Exception);
+    Assert.Null(cancel.Exception);
     Assert.Null(harness.Saga.Sagas.Contains(jobId));
     Assert.Empty(SentRunJobs(harness, jobId));
+    Assert.Empty(PublishedCancelJobs(harness, jobId));
   }
 
-  [Theory]
-  [InlineData(JobResult.Canceled)]
-  [InlineData(JobResult.Lost)]
-  public async Task JobFinished_with_unsupported_result_faults_and_keeps_state(JobResult result)
+  [Fact]
+  public async Task JobFinished_lost_faults_and_keeps_state()
   {
     await using var harness = await JobStateMachineHarness.StartAsync();
     var jobId = Seed(harness, m => m.Running, attempt: 1);
 
-    var consumed = await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, result));
+    var consumed = await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Lost));
 
     Assert.NotNull(consumed.Exception);
     Assert.Equal(harness.Machine.Running.Name, Instance(harness, jobId).CurrentState);
@@ -558,6 +560,7 @@ public sealed class JobStateMachineTests
   [InlineData("failed")]
   [InlineData("timed_out")]
   [InlineData("lost")]
+  [InlineData("canceled")]
   public async Task AttemptLost_outside_queued_and_running_is_ignored(string state)
   {
     await using var harness = await JobStateMachineHarness.StartAsync();
@@ -585,6 +588,272 @@ public sealed class JobStateMachineTests
 
     Assert.Null(lost.Exception);
     Assert.Null(harness.Saga.Sagas.Contains(jobId));
+  }
+
+  [Theory]
+  [InlineData("scheduled")]
+  [InlineData("retrying")]
+  public async Task CancelJobRequested_in_pending_state_cancels_job_and_late_JobDue_issues_no_attempt(string state)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var attemptsBefore = state == "scheduled" ? 0 : 1;
+    var jobId = Seed(harness, m => m.GetState(state), attempt: attemptsBefore, job =>
+    {
+      job.MaxAttempts = 3;
+      job.RetryOn = AllRetryReasons;
+      job.DueAt = harness.Time.GetUtcNow().AddSeconds(BackoffSeconds);
+      job.Attempts.ForEach(a => a.Result = JobResult.Failed);
+    });
+    harness.Time.Advance(Step);
+    var now = harness.Time.GetUtcNow();
+
+    var cancel = await PublishAndWaitAsync(harness, new CancelJobRequested(jobId));
+
+    Assert.Null(cancel.Exception);
+    Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Canceled));
+    var job = Instance(harness, jobId);
+    Assert.Null(job.DueAt);
+    Assert.Equal(now, job.FinishedAt);
+    Assert.Equal(now, job.UpdatedAt);
+
+    harness.Time.Advance(Step);
+    var due = await PublishAndWaitAsync(harness, new JobDue(jobId));
+
+    Assert.Null(due.Exception);
+    job = Instance(harness, jobId);
+    Assert.Equal(harness.Machine.Canceled.Name, job.CurrentState);
+    Assert.Equal(now, job.UpdatedAt);
+    Assert.Equal(attemptsBefore, job.CurrentAttempt);
+    Assert.Equal(attemptsBefore, job.Attempts.Count);
+    Assert.All(job.Attempts, a => Assert.Equal(JobResult.Failed, a.Result));
+    Assert.Empty(SentRunJobs(harness, jobId));
+    Assert.Empty(PublishedCancelJobs(harness, jobId));
+  }
+
+  [Theory]
+  [InlineData("queued")]
+  [InlineData("running")]
+  public async Task CancelJobRequested_in_active_state_publishes_CancelJob_on_every_request_and_keeps_state(string state)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.GetState(state), attempt: 1);
+    harness.Time.Advance(Step);
+    var requestedAt = harness.Time.GetUtcNow();
+
+    var first = await PublishAndWaitAsync(harness, new CancelJobRequested(jobId));
+
+    Assert.Null(first.Exception);
+    Assert.True(await harness.Harness.Published.Any<CancelJob>(x => x.Context.Message.JobId == jobId, Ct));
+    var job = Instance(harness, jobId);
+    Assert.Equal(state, job.CurrentState);
+    Assert.Equal(requestedAt, job.CancelRequestedAt);
+    Assert.Equal(requestedAt, job.UpdatedAt);
+    Assert.Null(job.FinishedAt);
+
+    harness.Time.Advance(Step);
+    var second = await PublishAndWaitAsync(harness, new CancelJobRequested(jobId));
+
+    Assert.Null(second.Exception);
+    Assert.Equal(2, PublishedCancelJobs(harness, jobId).Count);
+    job = Instance(harness, jobId);
+    Assert.Equal(state, job.CurrentState);
+    Assert.Equal(requestedAt, job.CancelRequestedAt);
+    Assert.Equal(requestedAt, job.UpdatedAt);
+    Assert.Null(Assert.Single(job.Attempts).Result);
+    Assert.Empty(SentRunJobs(harness, jobId));
+  }
+
+  [Theory]
+  [InlineData("queued")]
+  [InlineData("running")]
+  public async Task JobFinished_canceled_moves_to_canceled_and_records_result(string state)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.GetState(state), attempt: 1, job =>
+    {
+      job.MaxAttempts = 2;
+      job.RetryOn = AllRetryReasons;
+      job.CancelRequestedAt = harness.Time.GetUtcNow();
+    });
+    var finishedAt = harness.Time.GetUtcNow();
+    harness.Time.Advance(Step);
+
+    var consumed = await PublishAndWaitAsync(harness,
+      new JobFinished(jobId, 1, WorkerId, JobResult.Canceled, null, "canceled", finishedAt));
+
+    Assert.Null(consumed.Exception);
+    Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Canceled));
+    var job = Instance(harness, jobId);
+    Assert.Equal(harness.Time.GetUtcNow(), job.FinishedAt);
+    Assert.Null(job.DueAt);
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(JobResult.Canceled, attempt.Result);
+    Assert.Equal(WorkerId, attempt.WorkerId);
+    Assert.Equal(finishedAt, attempt.FinishedAt);
+    Assert.Empty(SentRunJobs(harness, jobId));
+  }
+
+  [Fact]
+  public async Task JobFinished_canceled_with_stale_attempt_is_ignored()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Running, attempt: 2, job => job.CancelRequestedAt = harness.Time.GetUtcNow());
+
+    var consumed = await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Canceled));
+
+    Assert.Null(consumed.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(harness.Machine.Running.Name, job.CurrentState);
+    Assert.Null(job.FinishedAt);
+    Assert.Null(Assert.Single(job.Attempts).Result);
+  }
+
+  [Theory]
+  [InlineData("queued", RetryOn.Failed)]
+  [InlineData("queued", RetryOn.TimedOut)]
+  [InlineData("queued", RetryOn.Lost)]
+  [InlineData("running", RetryOn.Failed)]
+  [InlineData("running", RetryOn.TimedOut)]
+  [InlineData("running", RetryOn.Lost)]
+  public async Task Failure_after_cancel_request_moves_to_canceled_instead_of_retry_and_keeps_attempt_result(
+    string state, RetryOn reason)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.GetState(state), attempt: 1, job =>
+    {
+      job.MaxAttempts = 3;
+      job.RetryOn = AllRetryReasons;
+      job.BackoffSeconds = BackoffSeconds;
+      job.CancelRequestedAt = harness.Time.GetUtcNow();
+    });
+    harness.Time.Advance(Step);
+    var now = harness.Time.GetUtcNow();
+
+    var exception = await PublishFailureAsync(harness, jobId, attempt: 1, reason);
+
+    Assert.Null(exception);
+    Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Canceled));
+    var job = Instance(harness, jobId);
+    Assert.Null(job.DueAt);
+    Assert.Equal(now, job.FinishedAt);
+    Assert.Equal(1, job.CurrentAttempt);
+    Assert.Equal(ResultOf(reason), Assert.Single(job.Attempts).Result);
+    Assert.Empty(SentRunJobs(harness, jobId));
+  }
+
+  [Theory]
+  [InlineData("queued")]
+  [InlineData("running")]
+  public async Task JobFinished_succeeded_after_cancel_request_moves_to_succeeded(string state)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.GetState(state), attempt: 1,
+      job => job.CancelRequestedAt = harness.Time.GetUtcNow());
+
+    var consumed = await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Succeeded));
+
+    Assert.Null(consumed.Exception);
+    Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Succeeded));
+    Assert.Equal(JobResult.Succeeded, Assert.Single(Instance(harness, jobId).Attempts).Result);
+  }
+
+  [Theory]
+  [InlineData("queued", "running")]
+  [InlineData("running", "running")]
+  public async Task JobStarted_after_cancel_request_publishes_CancelJob_again(string state, string expectedState)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.GetState(state), attempt: 1);
+
+    await PublishAndWaitAsync(harness, new CancelJobRequested(jobId));
+    Assert.True(await harness.Harness.Published.Any<CancelJob>(x => x.Context.Message.JobId == jobId, Ct));
+
+    var started = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1));
+
+    Assert.Null(started.Exception);
+    Assert.Equal(2, PublishedCancelJobs(harness, jobId).Count);
+    var job = Instance(harness, jobId);
+    Assert.Equal(expectedState, job.CurrentState);
+    Assert.Equal(WorkerId, Assert.Single(job.Attempts).WorkerId);
+  }
+
+  [Theory]
+  [InlineData("queued")]
+  [InlineData("running")]
+  public async Task JobStarted_without_cancel_request_does_not_publish_CancelJob(string state)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.GetState(state), attempt: 1);
+
+    var started = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1));
+
+    Assert.Null(started.Exception);
+    Assert.Empty(PublishedCancelJobs(harness, jobId));
+  }
+
+  [Fact]
+  public async Task Late_events_in_canceled_do_not_change_job_and_JobStarted_only_records_start_time()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Canceled, attempt: 1, job =>
+    {
+      job.MaxAttempts = 3;
+      job.RetryOn = AllRetryReasons;
+      job.CancelRequestedAt = harness.Time.GetUtcNow();
+      job.FinishedAt = harness.Time.GetUtcNow();
+      job.Attempts[0].Result = JobResult.Canceled;
+    });
+    var updatedAt = harness.Time.GetUtcNow();
+    var startedAt = harness.Time.GetUtcNow();
+    harness.Time.Advance(Step);
+
+    var due = await PublishAndWaitAsync(harness, new JobDue(jobId));
+    var finished = await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Failed));
+    var lost = await PublishAndWaitAsync(harness, new AttemptLost(jobId, 1, OtherWorkerId));
+    var cancel = await PublishAndWaitAsync(harness, new CancelJobRequested(jobId));
+
+    Assert.Null(due.Exception);
+    Assert.Null(finished.Exception);
+    Assert.Null(lost.Exception);
+    Assert.Null(cancel.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(harness.Machine.Canceled.Name, job.CurrentState);
+    Assert.Equal(updatedAt, job.UpdatedAt);
+    Assert.Equal(1, job.CurrentAttempt);
+    Assert.Equal(JobResult.Canceled, Assert.Single(job.Attempts).Result);
+
+    var started = await PublishAndWaitAsync(harness, Started(jobId, attempt: 1, startedAt));
+
+    Assert.Null(started.Exception);
+    job = Instance(harness, jobId);
+    Assert.Equal(harness.Machine.Canceled.Name, job.CurrentState);
+    var attempt = Assert.Single(job.Attempts);
+    Assert.Equal(startedAt, attempt.StartedAt);
+    Assert.Equal(JobResult.Canceled, attempt.Result);
+    Assert.Empty(SentRunJobs(harness, jobId));
+    Assert.Empty(PublishedCancelJobs(harness, jobId));
+  }
+
+  [Theory]
+  [InlineData("succeeded")]
+  [InlineData("failed")]
+  [InlineData("timed_out")]
+  [InlineData("lost")]
+  public async Task CancelJobRequested_in_terminal_state_is_ignored(string state)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.GetState(state), attempt: 1);
+    var updatedAt = harness.Time.GetUtcNow();
+    harness.Time.Advance(Step);
+
+    var cancel = await PublishAndWaitAsync(harness, new CancelJobRequested(jobId));
+
+    Assert.Null(cancel.Exception);
+    var job = Instance(harness, jobId);
+    Assert.Equal(state, job.CurrentState);
+    Assert.Equal(updatedAt, job.UpdatedAt);
+    Assert.Null(job.CancelRequestedAt);
+    Assert.Empty(PublishedCancelJobs(harness, jobId));
   }
 
   private const RetryOn AllRetryReasons = RetryOn.Lost | RetryOn.Failed | RetryOn.TimedOut;
@@ -653,6 +922,9 @@ public sealed class JobStateMachineTests
 
   private static List<RunJob> SentRunJobs(JobStateMachineHarness harness, Guid jobId) =>
     [.. harness.Harness.Sent.Select<RunJob>(x => x.Context.Message.JobId == jobId, Ct).Select(x => x.Context.Message)];
+
+  private static List<CancelJob> PublishedCancelJobs(JobStateMachineHarness harness, Guid jobId) =>
+    [.. harness.Harness.Published.Select<CancelJob>(x => x.Context.Message.JobId == jobId, Ct).Select(x => x.Context.Message)];
 
   private static JobStarted Started(Guid jobId, int attempt, DateTimeOffset? startedAt = null) =>
     new(jobId, attempt, WorkerId, startedAt ?? DateTimeOffset.UnixEpoch);
