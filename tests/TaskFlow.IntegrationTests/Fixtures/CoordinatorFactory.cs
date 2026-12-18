@@ -3,7 +3,6 @@ using System.Globalization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Persistence;
@@ -15,11 +14,16 @@ public sealed class CoordinatorFactory(string postgresConnectionString, InfraFix
 {
   public static async Task<CoordinatorFactory> CreateAsync(InfraFixture infra, CancellationToken ct)
   {
-    var factory = new CoordinatorFactory(await infra.CreateDatabaseAsync(ct), infra);
+    var connectionString = await infra.CreateDatabaseAsync(ct);
 
-    await using var scope = factory.Services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Database.MigrateAsync(ct);
-    return factory;
+    var options = new DbContextOptionsBuilder<TaskFlowDbContext>();
+    TaskFlowDbContext.ConfigureOptions(options, connectionString);
+    await using (var db = new TaskFlowDbContext(options.Options))
+    {
+      await db.Database.MigrateAsync(ct);
+    }
+
+    return new CoordinatorFactory(connectionString, infra);
   }
 
   protected override void ConfigureWebHost(IWebHostBuilder builder)
