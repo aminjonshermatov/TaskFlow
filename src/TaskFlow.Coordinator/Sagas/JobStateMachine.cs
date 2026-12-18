@@ -66,7 +66,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       e.OnMissingInstance(m => m.Discard());
     });
 
-    State[] terminal = [Succeeded, Failed, TimedOut, Lost, Canceled];
+    State[] terminal = [.. JobStatus.Terminal.Select(GetState)];
 
     WhenEnterAny(x => x.Publish(ctx =>
       new JobStatusChanged(ctx.Saga.CorrelationId, ctx.Saga.CurrentState, ctx.Saga.CurrentAttempt)));

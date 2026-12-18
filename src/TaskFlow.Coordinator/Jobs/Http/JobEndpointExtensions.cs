@@ -1,7 +1,10 @@
+using MassTransit;
+
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Persistence;
 
 namespace TaskFlow.Coordinator.Jobs.Http;
@@ -28,6 +31,11 @@ public static class JobEndpointRouteBuilderExtensions
 
     group.MapGet("/{jobId:guid}", GetByIdAsync)
         .WithName(GetJobRouteName);
+
+    group.MapPost("/{jobId:guid}/cancel", CancelAsync)
+        .WithName("CancelJob")
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
 
     return endpoints;
   }
@@ -153,5 +161,36 @@ public static class JobEndpointRouteBuilderExtensions
     return job is null
         ? TypedResults.NotFound()
         : TypedResults.Ok(JobHttpResponse.WithAttempts(job));
+  }
+
+  private static async Task<Results<AcceptedAtRoute, NotFound, ProblemHttpResult>> CancelAsync(
+      Guid jobId,
+      TaskFlowDbContext dbContext,
+      IPublishEndpoint publishEndpoint,
+      CancellationToken ct)
+  {
+    var status = await dbContext.Jobs
+      .AsNoTracking()
+      .Where(job => job.CorrelationId == jobId)
+      .Select(job => job.CurrentState)
+      .SingleOrDefaultAsync(ct);
+
+    if (status is null)
+    {
+      return TypedResults.NotFound();
+    }
+
+    if (JobStatus.Terminal.Contains(status))
+    {
+      return TypedResults.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Job is already finished.",
+        detail: $"Job {jobId} is '{status}'; only a job that has not finished can be canceled.");
+    }
+
+    await publishEndpoint.Publish(new CancelJobRequested(jobId), CancellationToken.None);
+    await dbContext.SaveChangesAsync(CancellationToken.None);
+
+    return TypedResults.AcceptedAtRoute(GetJobRouteName, new { jobId });
   }
 }

@@ -17,4 +17,8 @@ internal static class JobStatus
   public static readonly FrozenSet<string> All = FrozenSet.Create(
     StringComparer.Ordinal,
     Scheduled, Queued, Running, Succeeded, Failed, TimedOut, Lost, Retrying, Canceled);
+
+  public static readonly FrozenSet<string> Terminal = FrozenSet.Create(
+    StringComparer.Ordinal,
+    Succeeded, Failed, TimedOut, Lost, Canceled);
 }
