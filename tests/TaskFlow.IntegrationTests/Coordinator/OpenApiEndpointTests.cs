@@ -49,6 +49,25 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
   }
 
   [Fact]
+  public async Task OpenApiDocument_DescribesCancelResponses()
+  {
+    using var response = await coordinator.Client.GetAsync("/openapi/v1.json", Ct);
+    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+
+    var cancel = document.RootElement.GetProperty("paths").GetProperty("/api/jobs/{jobId}/cancel").GetProperty("post");
+    var responses = cancel.GetProperty("responses");
+    foreach (var code in new[] { "202", "404", "409", "503" })
+    {
+      Assert.True(responses.TryGetProperty(code, out _), $"Response {code} is not described.");
+    }
+    foreach (var code in new[] { "404", "409" })
+    {
+      Assert.True(responses.GetProperty(code).GetProperty("content").TryGetProperty("application/problem+json", out _),
+        $"Response {code} is not described as ProblemDetails.");
+    }
+  }
+
+  [Fact]
   public async Task OpenApiDocument_DescribesSubmitLimits()
   {
     using var response = await coordinator.Client.GetAsync("/openapi/v1.json", Ct);
