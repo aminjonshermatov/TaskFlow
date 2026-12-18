@@ -1,10 +1,16 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+
+using MassTransit.EntityFrameworkCoreIntegration;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
+
+using Npgsql;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Coordinator.Jobs;
@@ -40,12 +46,13 @@ public sealed class JobServiceTests(InfraFixture infra)
     return key;
   }
 
-  private async Task<IHost> StartHostAsync()
+  private async Task<IHost> StartHostAsync(Action<IServiceCollection>? configureServices = null)
   {
     var host = await infra.BuildHostAsync(services =>
     {
       services.AddSingleton<TimeProvider>(_time);
       services.AddScoped<JobService>();
+      configureServices?.Invoke(services);
     }, Ct);
 
     await using var scope = host.Services.CreateAsyncScope();
@@ -65,6 +72,76 @@ public sealed class JobServiceTests(InfraFixture infra)
   {
     await using var scope = host.Services.CreateAsyncScope();
     return await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Jobs.CountAsync(Ct);
+  }
+
+  private static async Task<List<JobStatusChanged>> OutboxStatusChangesAsync(IHost host)
+  {
+    await using var scope = host.Services.CreateAsyncScope();
+    var bodies = await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Set<OutboxMessage>()
+      .AsNoTracking()
+      .Where(m => m.MessageType.Contains(nameof(JobStatusChanged)))
+      .OrderBy(m => m.SequenceNumber)
+      .Select(m => m.Body)
+      .ToListAsync(Ct);
+
+    return [.. bodies.Select(body =>
+    {
+      using var envelope = JsonDocument.Parse(body);
+      return envelope.RootElement.GetProperty("message").Deserialize<JobStatusChanged>(JsonSerializerOptions.Web)!;
+    })];
+  }
+
+  [Fact]
+  public async Task NewJob_PublishesScheduledStatusChangedThroughOutbox()
+  {
+    using var host = await StartHostAsync();
+
+    var created = Assert.IsType<SubmitJobResult.Created>(await SubmitAsync(host, Key("key-event"), HashA, Command()));
+
+    var changed = Assert.Single(await OutboxStatusChangesAsync(host));
+    Assert.Equal(new JobStatusChanged(created.Job.CorrelationId, JobStatus.Scheduled, 0), changed);
+  }
+
+  [Fact]
+  public async Task ReplayAndMismatch_DoNotPublishAnotherStatusChanged()
+  {
+    using var host = await StartHostAsync();
+
+    var created = Assert.IsType<SubmitJobResult.Created>(await SubmitAsync(host, Key("key-replay-event"), HashA, Command()));
+    Assert.IsType<SubmitJobResult.Replayed>(await SubmitAsync(host, Key("key-replay-event"), HashA, Command()));
+    Assert.IsType<SubmitJobResult.FingerprintMismatch>(await SubmitAsync(host, Key("key-replay-event"), HashB, Command()));
+
+    var changed = Assert.Single(await OutboxStatusChangesAsync(host));
+    Assert.Equal(created.Job.CorrelationId, changed.JobId);
+  }
+
+  [Fact]
+  public async Task WithoutKey_EverySubmitPublishesItsOwnStatusChanged()
+  {
+    using var host = await StartHostAsync();
+
+    var first = Assert.IsType<SubmitJobResult.Created>(await SubmitAsync(host, null, HashA, Command()));
+    var second = Assert.IsType<SubmitJobResult.Created>(await SubmitAsync(host, null, HashA, Command()));
+
+    Assert.Equal(
+      [first.Job.CorrelationId, second.Job.CorrelationId],
+      (await OutboxStatusChangesAsync(host)).Select(c => c.JobId));
+  }
+
+  [Fact]
+  public async Task TransientFailureInSaveChanges_IsRetried_AndPublishesOneStatusChanged()
+  {
+    var failOnce = new FailFirstSaveChangesInterceptor();
+    using var host = await StartHostAsync(services => services.ConfigureDbContext<TaskFlowDbContext>(options => options
+      .UseNpgsql(npgsql => npgsql.EnableRetryOnFailure(3, TimeSpan.FromMilliseconds(10), null))
+      .AddInterceptors(failOnce)));
+
+    var created = Assert.IsType<SubmitJobResult.Created>(await SubmitAsync(host, Key("key-retry"), HashA, Command()));
+
+    Assert.True(failOnce.Failed);
+    Assert.Equal(1, await CountJobsAsync(host));
+    var changed = Assert.Single(await OutboxStatusChangesAsync(host));
+    Assert.Equal(created.Job.CorrelationId, changed.JobId);
   }
 
   [Fact]
@@ -235,5 +312,22 @@ public sealed class JobServiceTests(InfraFixture infra)
       .SingleAsync(job => job.CorrelationId == created.Job.CorrelationId, Ct);
     Assert.Equal(startAt, stored.StartAt);
     Assert.Equal(TimeSpan.Zero, stored.StartAt.Offset);
+  }
+}
+
+file sealed class FailFirstSaveChangesInterceptor : SaveChangesInterceptor
+{
+  private int _failed;
+
+  public bool Failed => Volatile.Read(ref _failed) == 1;
+
+  public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+    DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+  {
+    if (Interlocked.Exchange(ref _failed, 1) == 0)
+    {
+      throw new NpgsqlException("Injected transient failure.", new TimeoutException());
+    }
+    return ValueTask.FromResult(result);
   }
 }

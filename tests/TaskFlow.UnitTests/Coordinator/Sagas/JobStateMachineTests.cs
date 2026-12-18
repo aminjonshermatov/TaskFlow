@@ -856,6 +856,113 @@ public sealed class JobStateMachineTests
     Assert.Empty(PublishedCancelJobs(harness, jobId));
   }
 
+  private sealed record StatusCase(
+    Func<JobStateMachine, State> State, int Attempt, Action<JobState>? Configure, Func<Guid, JobStateMachineHarness, object> Event);
+
+  private static readonly Dictionary<string, (StatusCase Case, string Status, int Attempt)> StatusTransitions = new()
+  {
+    ["scheduled -JobDue-> queued"] = (new(m => m.Scheduled, 0, null, (id, _) => new JobDue(id)), "queued", 1),
+    ["retrying -JobDue-> queued"] = (new(m => m.Retrying, 1,
+      j => { j.MaxAttempts = 2; j.RetryOn = RetryOn.Failed; j.Attempts[0].Result = JobResult.Failed; },
+      (id, _) => new JobDue(id)), "queued", 2),
+    ["queued -JobStarted-> running"] = (new(m => m.Queued, 1, null, (id, _) => Started(id, attempt: 1)), "running", 1),
+    ["queued -JobFinished-> succeeded"] = (new(m => m.Queued, 1, null,
+      (id, h) => Finished(h, id, attempt: 1, JobResult.Succeeded)), "succeeded", 1),
+    ["running -JobFinished-> succeeded"] = (new(m => m.Running, 1, null,
+      (id, h) => Finished(h, id, attempt: 1, JobResult.Succeeded)), "succeeded", 1),
+    ["running -JobFinished-> failed"] = (new(m => m.Running, 1, null,
+      (id, h) => Finished(h, id, attempt: 1, JobResult.Failed)), "failed", 1),
+    ["running -JobFinished-> timed_out"] = (new(m => m.Running, 1, null,
+      (id, h) => Finished(h, id, attempt: 1, JobResult.TimedOut)), "timed_out", 1),
+    ["running -AttemptLost-> lost"] = (new(m => m.Running, 1, null, (id, _) => new AttemptLost(id, 1, OtherWorkerId)), "lost", 1),
+    ["running -JobFinished-> retrying"] = (new(m => m.Running, 1,
+      j => { j.MaxAttempts = 2; j.RetryOn = RetryOn.Failed; },
+      (id, h) => Finished(h, id, attempt: 1, JobResult.Failed)), "retrying", 1),
+    ["scheduled -CancelJobRequested-> canceled"] = (new(m => m.Scheduled, 0, null, (id, _) => new CancelJobRequested(id)), "canceled", 0),
+    ["retrying -CancelJobRequested-> canceled"] = (new(m => m.Retrying, 1,
+      j => j.Attempts[0].Result = JobResult.Failed, (id, _) => new CancelJobRequested(id)), "canceled", 1),
+    ["running -JobFinished-> canceled"] = (new(m => m.Running, 1, j => j.CancelRequestedAt = DateTimeOffset.UnixEpoch,
+      (id, h) => Finished(h, id, attempt: 1, JobResult.Canceled)), "canceled", 1),
+    ["running -JobFinished(failed) after cancel-> canceled"] = (new(m => m.Running, 1,
+      j => { j.MaxAttempts = 2; j.RetryOn = RetryOn.Failed; j.CancelRequestedAt = DateTimeOffset.UnixEpoch; },
+      (id, h) => Finished(h, id, attempt: 1, JobResult.Failed)), "canceled", 1),
+  };
+
+  public static TheoryData<string> StatusTransitionCases() => [.. StatusTransitions.Keys];
+
+  [Theory]
+  [MemberData(nameof(StatusTransitionCases))]
+  public async Task Status_transition_publishes_exactly_one_JobStatusChanged(string transition)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var (@case, expectedStatus, expectedAttempt) = StatusTransitions[transition];
+    var jobId = Seed(harness, @case.State, @case.Attempt, @case.Configure);
+
+    var exception = await PublishObjectAndWaitAsync(harness, @case.Event(jobId, harness));
+
+    Assert.Null(exception);
+    Assert.Equal(expectedStatus, Instance(harness, jobId).CurrentState);
+    var changed = Assert.Single(PublishedStatusChanges(harness, jobId));
+    Assert.Equal(new JobStatusChanged(jobId, expectedStatus, expectedAttempt), changed);
+  }
+
+  private static readonly Dictionary<string, StatusCase> NonTransitions = new()
+  {
+    ["duplicate JobStarted in running"] = new(m => m.Running, 1, null, (id, _) => Started(id, attempt: 1)),
+    ["late JobStarted in retrying"] = new(m => m.Retrying, 1, null, (id, _) => Started(id, attempt: 1)),
+    ["late JobStarted in succeeded"] = new(m => m.Succeeded, 1, null, (id, _) => Started(id, attempt: 1)),
+    ["stale JobStarted in queued"] = new(m => m.Queued, 2, null, (id, _) => Started(id, attempt: 1)),
+    ["duplicate JobDue in queued"] = new(m => m.Queued, 1, null, (id, _) => new JobDue(id)),
+    ["stale JobFinished in running"] = new(m => m.Running, 2, null,
+      (id, h) => Finished(h, id, attempt: 1, JobResult.Failed)),
+    ["JobFinished in retrying"] = new(m => m.Retrying, 1, null,
+      (id, h) => Finished(h, id, attempt: 1, JobResult.Succeeded)),
+    ["CancelJobRequested in queued"] = new(m => m.Queued, 1, null, (id, _) => new CancelJobRequested(id)),
+    ["CancelJobRequested in running"] = new(m => m.Running, 1, null, (id, _) => new CancelJobRequested(id)),
+    ["CancelJobRequested in failed"] = new(m => m.Failed, 1, null, (id, _) => new CancelJobRequested(id)),
+    ["JobDue in canceled"] = new(m => m.Canceled, 1, null, (id, _) => new JobDue(id)),
+    ["AttemptLost in canceled"] = new(m => m.Canceled, 1, null, (id, _) => new AttemptLost(id, 1, OtherWorkerId)),
+    ["JobFinished in lost"] = new(m => m.Lost, 1, null, (id, h) => Finished(h, id, attempt: 1, JobResult.Succeeded)),
+  };
+
+  public static TheoryData<string> NonTransitionCases() => [.. NonTransitions.Keys];
+
+  [Theory]
+  [MemberData(nameof(NonTransitionCases))]
+  public async Task Event_without_status_change_publishes_no_JobStatusChanged(string @event)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var @case = NonTransitions[@event];
+    var jobId = Seed(harness, @case.State, @case.Attempt, @case.Configure);
+    var stateBefore = @case.State(harness.Machine).Name;
+
+    var exception = await PublishObjectAndWaitAsync(harness, @case.Event(jobId, harness));
+
+    Assert.Null(exception);
+    Assert.Equal(stateBefore, Instance(harness, jobId).CurrentState);
+    Assert.Empty(PublishedStatusChanges(harness, jobId));
+  }
+
+  [Fact]
+  public async Task Happy_path_publishes_one_JobStatusChanged_per_status()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Scheduled);
+
+    await PublishAndWaitAsync(harness, new JobDue(jobId));
+    await PublishAndWaitAsync(harness, Started(jobId, attempt: 1));
+    await PublishAndWaitAsync(harness, Started(jobId, attempt: 1));
+    await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Succeeded));
+
+    Assert.Equal(
+      [
+        new JobStatusChanged(jobId, "queued", 1),
+        new JobStatusChanged(jobId, "running", 1),
+        new JobStatusChanged(jobId, "succeeded", 1),
+      ],
+      PublishedStatusChanges(harness, jobId));
+  }
+
   private const RetryOn AllRetryReasons = RetryOn.Lost | RetryOn.Failed | RetryOn.TimedOut;
 
   private static async Task<Exception?> PublishFailureAsync(
@@ -922,6 +1029,20 @@ public sealed class JobStateMachineTests
 
   private static List<RunJob> SentRunJobs(JobStateMachineHarness harness, Guid jobId) =>
     [.. harness.Harness.Sent.Select<RunJob>(x => x.Context.Message.JobId == jobId, Ct).Select(x => x.Context.Message)];
+
+  private static async Task<Exception?> PublishObjectAndWaitAsync(JobStateMachineHarness harness, object message) =>
+    message switch
+    {
+      JobDue m => (await PublishAndWaitAsync(harness, m)).Exception,
+      JobStarted m => (await PublishAndWaitAsync(harness, m)).Exception,
+      JobFinished m => (await PublishAndWaitAsync(harness, m)).Exception,
+      AttemptLost m => (await PublishAndWaitAsync(harness, m)).Exception,
+      CancelJobRequested m => (await PublishAndWaitAsync(harness, m)).Exception,
+      _ => throw new ArgumentOutOfRangeException(nameof(message), message.GetType(), null),
+    };
+
+  private static List<JobStatusChanged> PublishedStatusChanges(JobStateMachineHarness harness, Guid jobId) =>
+    [.. harness.Harness.Published.Select<JobStatusChanged>(x => x.Context.Message.JobId == jobId, Ct).Select(x => x.Context.Message)];
 
   private static List<CancelJob> PublishedCancelJobs(JobStateMachineHarness harness, Guid jobId) =>
     [.. harness.Harness.Published.Select<CancelJob>(x => x.Context.Message.JobId == jobId, Ct).Select(x => x.Context.Message)];

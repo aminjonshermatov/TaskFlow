@@ -1,14 +1,17 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 
+using MassTransit;
+
 using Microsoft.EntityFrameworkCore;
 
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
 
 namespace TaskFlow.Coordinator.Jobs;
 
-public sealed class JobService(TaskFlowDbContext dbContext, TimeProvider timeProvider)
+public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory scopeFactory, TimeProvider timeProvider)
 {
   public async Task<SubmitJobResult> SubmitAsync(
     IdempotencyKey? idempotencyKey,
@@ -43,6 +46,28 @@ public sealed class JobService(TaskFlowDbContext dbContext, TimeProvider timePro
       UpdatedAt = now,
     };
 
+    var strategy = dbContext.Database.CreateExecutionStrategy();
+    return await strategy.ExecuteAsync(
+      async ct =>
+      {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        return await InsertOrReplayAsync(
+          scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>(),
+          scope.ServiceProvider.GetRequiredService<IPublishEndpoint>(),
+          job,
+          ct);
+      },
+      cancellationToken);
+  }
+
+  private static async Task<SubmitJobResult> InsertOrReplayAsync(
+    TaskFlowDbContext dbContext,
+    IPublishEndpoint publishEndpoint,
+    JobState job,
+    CancellationToken ct)
+  {
+    await using var tx = await dbContext.Database.BeginTransactionAsync(ct);
+
     var inserted = await dbContext.Database
       .SqlQuery<Guid>($"""
         insert into jobs (
@@ -53,27 +78,39 @@ public sealed class JobService(TaskFlowDbContext dbContext, TimeProvider timePro
           {job.CorrelationId}, {job.CurrentState}, {job.Command}, {job.StartAt}, {job.DueAt},
           {job.TimeoutSeconds}, {job.MaxAttempts}, {(int)job.RetryOn}, {job.BackoffSeconds}, {job.CurrentAttempt},
           {job.IdempotencyKey}, {job.RequestHash}, {job.CreatedAt}, {job.UpdatedAt})
-        on conflict (idempotency_key) where idempotency_key is not null do nothing
+        on conflict do nothing
         returning correlation_id as "Value"
         """)
-      .ToListAsync(cancellationToken);
+      .ToListAsync(ct);
 
     if (inserted.Count == 1)
     {
+      await publishEndpoint.Publish(new JobStatusChanged(job.CorrelationId, JobStatus.Scheduled, job.CurrentAttempt), ct);
+      await dbContext.SaveChangesAsync(ct);
+      await tx.CommitAsync(ct);
       return new SubmitJobResult.Created(job);
     }
 
-    if (idempotencyKey is not { } key)
+    var own = await dbContext.Jobs
+      .AsNoTracking()
+      .SingleOrDefaultAsync(j => j.CorrelationId == job.CorrelationId, ct);
+    if (own is not null)
     {
-      throw new UnreachableException("A job without an idempotency key cannot conflict on insert.");
+      return new SubmitJobResult.Created(own);
+    }
+
+    if (job.IdempotencyKey is not { } key)
+    {
+      throw new UnreachableException(
+        $"Insert of job {job.CorrelationId} without an idempotency key conflicted on another unique index of jobs.");
     }
 
     var existing = await dbContext.Jobs
       .AsNoTracking()
-      .SingleAsync(j => j.IdempotencyKey == key.Value, cancellationToken);
+      .SingleAsync(j => j.IdempotencyKey == key, ct);
 
     return existing.RequestHash is not null
-        && CryptographicOperations.FixedTimeEquals(existing.RequestHash, requestHash)
+        && CryptographicOperations.FixedTimeEquals(existing.RequestHash, job.RequestHash)
       ? new SubmitJobResult.Replayed(existing)
       : new SubmitJobResult.FingerprintMismatch();
   }
