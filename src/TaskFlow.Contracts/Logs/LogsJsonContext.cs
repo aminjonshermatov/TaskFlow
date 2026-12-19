@@ -6,4 +6,5 @@ namespace TaskFlow.Contracts.Logs;
   PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
   UseStringEnumConverter = true)]
 [JsonSerializable(typeof(LogBatch))]
+[JsonSerializable(typeof(IReadOnlyList<LogLine>))]
 public sealed partial class LogsJsonContext : JsonSerializerContext;

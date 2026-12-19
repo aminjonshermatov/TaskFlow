@@ -34,5 +34,8 @@ public sealed class CoordinatorFactory(string postgresConnectionString, InfraFix
     builder.UseSetting("RabbitMq:Port", rabbit.Port.ToString(CultureInfo.InvariantCulture));
     builder.UseSetting("RabbitMq:Username", rabbit.Username);
     builder.UseSetting("RabbitMq:Password", rabbit.Password);
+    builder.UseSetting("RabbitMq:StreamPort", rabbit.StreamPort.ToString(CultureInfo.InvariantCulture));
+    builder.UseSetting("RabbitMq:StreamAddressResolver", rabbit.StreamAddressResolver.ToString());
+    builder.UseSetting("LogArchive:Enabled", "false");
   }
 }

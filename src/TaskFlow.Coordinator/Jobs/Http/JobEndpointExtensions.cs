@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Coordinator.Logs;
 using TaskFlow.Persistence;
 
 namespace TaskFlow.Coordinator.Jobs.Http;
@@ -14,6 +15,8 @@ public static class JobEndpointRouteBuilderExtensions
   private const string GetJobRouteName = "GetJob";
   private const int DefaultPageSize = 50;
   private const int MaxPageSize = 200;
+  private const int DefaultLogPageSize = 200;
+  private const int MaxLogPageSize = 1000;
 
   public static IEndpointRouteBuilder MapJobEndpoints(
       this IEndpointRouteBuilder endpoints)
@@ -31,6 +34,10 @@ public static class JobEndpointRouteBuilderExtensions
 
     group.MapGet("/{jobId:guid}", GetByIdAsync)
         .WithName(GetJobRouteName);
+
+    group.MapGet("/{jobId:guid}/logs", GetLogsAsync)
+        .WithName("GetJobLogs")
+        .ProducesProblem(StatusCodes.Status404NotFound);
 
     group.MapPost("/{jobId:guid}/cancel", CancelAsync)
         .WithName("CancelJob")
@@ -192,5 +199,52 @@ public static class JobEndpointRouteBuilderExtensions
     await dbContext.SaveChangesAsync(CancellationToken.None);
 
     return TypedResults.AcceptedAtRoute(GetJobRouteName, new { jobId });
+  }
+
+  private static async Task<Results<Ok<JobLogPageHttpResponse>, ValidationProblem, NotFound>> GetLogsAsync(
+      Guid jobId,
+      int? beforeAttempt,
+      long? beforeSeq,
+      int? limit,
+      LogArchiveStore archive,
+      CancellationToken ct)
+  {
+    var errors = new Dictionary<string, string[]>();
+    var pageSize = limit ?? DefaultLogPageSize;
+    if (pageSize is < 1 or > MaxLogPageSize)
+    {
+      errors["limit"] = [$"Limit must be between 1 and {MaxLogPageSize}."];
+    }
+
+    LogLineKey? before = null;
+    if (beforeAttempt is null != beforeSeq is null)
+    {
+      errors[beforeAttempt is null ? "beforeAttempt" : "beforeSeq"] = ["beforeAttempt and beforeSeq must be given together."];
+    }
+    else if (beforeAttempt is { } attempt && beforeSeq is { } seq)
+    {
+      if (attempt < 1)
+      {
+        errors["beforeAttempt"] = ["beforeAttempt must be at least 1."];
+      }
+      if (seq < 0)
+      {
+        errors["beforeSeq"] = ["beforeSeq must not be negative."];
+      }
+      before = new LogLineKey(attempt, seq);
+    }
+
+    if (errors.Count > 0)
+    {
+      return TypedResults.ValidationProblem(errors);
+    }
+
+    if (!await archive.JobExistsAsync(jobId, ct))
+    {
+      return TypedResults.NotFound();
+    }
+
+    var page = await archive.ReadPageAsync(jobId, before, pageSize, ct);
+    return TypedResults.Ok(JobLogPageHttpResponse.FromPage(page));
   }
 }

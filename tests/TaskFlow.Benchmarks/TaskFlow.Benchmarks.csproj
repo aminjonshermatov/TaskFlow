@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TaskFlow.Coordinator\TaskFlow.Coordinator.csproj" />
+    <ProjectReference Include="..\..\src\TaskFlow.Worker\TaskFlow.Worker.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -527,6 +527,7 @@
           "MassTransit.EntityFrameworkCore": "[8.5.12, )",
           "Microsoft.AspNetCore.OpenApi": "[10.0.15, )",
           "Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore": "[10.0.15, )",
+          "RabbitMQ.Stream.Client": "[1.14.0, )",
           "Scalar.AspNetCore": "[3.5.0, )",
           "TaskFlow.Contracts": "[1.0.0, )",
           "TaskFlow.Persistence": "[1.0.0, )",
