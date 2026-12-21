@@ -179,7 +179,7 @@ jobs:
           if-no-files-found: ignore
 
   e2e:
-    name: e2e (M1 + M2 acceptance)
+    name: e2e (M1 + M2 + M3 acceptance)
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
@@ -217,47 +217,6 @@ jobs:
       - name: Run M2 acceptance scenario
         run: python3 tests/e2e/m2_acceptance.py
 
-      - name: Compose logs
-        if: ${{ failure() }}
-        run: |
-          docker compose --profile full ps -a
-          docker compose --profile full logs --no-color --timestamps coordinator worker migrator > compose.log
-          tail -n 300 compose.log
-
-      - name: Upload compose logs
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-compose-logs
-          path: compose.log
-          if-no-files-found: ignore
-
-  e2e-m3:
-    name: e2e (M3 acceptance)
-    needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Environment
-        shell: bash
-        run: |
-          {
-            echo "POSTGRES_PASSWORD=ci-postgres"
-            echo "RABBITMQ_USER=taskflow"
-            echo "RABBITMQ_PASSWORD=ci-rabbitmq"
-          } > .env
-
-      - name: Build images
-        run: docker compose --profile full build
-
-      - name: Start stack
-        run: docker compose --profile full up -d --scale worker=3 coordinator worker
-
       - name: Run M3 acceptance scenario
         run: python3 tests/e2e/m3_acceptance.py
 
@@ -272,7 +231,7 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-m3-compose-logs
+          name: e2e-compose-logs
           path: compose.log
           if-no-files-found: ignore
 
@@ -306,7 +265,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: ${{ always() }}
-    needs: [changes, build-and-test, e2e, e2e-m3, docker]
+    needs: [changes, build-and-test, e2e, docker]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -326,7 +285,7 @@ jobs:
   publish:
     name: publish
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-    needs: [build-and-test, e2e, e2e-m3, docker]
+    needs: [build-and-test, e2e, docker]
     permissions:
       contents: read
       packages: write
