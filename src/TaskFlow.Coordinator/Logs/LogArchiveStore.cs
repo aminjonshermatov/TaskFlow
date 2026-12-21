@@ -79,9 +79,27 @@ internal sealed class LogArchiveStore(TaskFlowDbContext dbContext)
     return collector.Build();
   }
 
+  public async Task<ArchiveTail> ReadTailAsync(Guid jobId, int currentAttempt, CancellationToken ct)
+  {
+    var batches = dbContext.JobLogBatches.AsNoTracking().Where(b => b.JobId == jobId);
+    var newestOffset = await batches
+      .OrderByDescending(b => b.Attempt)
+      .ThenByDescending(b => b.FirstSeq)
+      .Select(b => (long?)b.StreamOffset)
+      .FirstOrDefaultAsync(ct);
+    var currentAttemptFinished = await batches
+      .Where(b => b.Attempt == currentAttempt)
+      .OrderByDescending(b => b.FirstSeq)
+      .Select(b => b.IsLast)
+      .FirstOrDefaultAsync(ct);
+    return new ArchiveTail(newestOffset, currentAttemptFinished);
+  }
+
   public Task<int> DeleteArchivedBeforeAsync(DateTimeOffset cutoff, int chunk, CancellationToken ct) =>
     dbContext.Database.ExecuteSqlAsync($"""
       delete from job_log_batches
       where ctid in (select ctid from job_log_batches where archived_at < {cutoff} limit {chunk})
       """, ct);
 }
+
+internal sealed record ArchiveTail(long? NewestStreamOffset, bool CurrentAttemptFinished);

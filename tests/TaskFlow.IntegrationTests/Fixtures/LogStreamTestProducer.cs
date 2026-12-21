@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using System.Text.Json;
 
@@ -67,6 +68,55 @@ internal static class LogStreamTestProducer
     finally
     {
       await producer.Close();
+    }
+  }
+
+  public static async Task<List<(ulong Offset, LogBatch Batch)>> ReadAsync(
+    InfraFixture infra, Guid jobId, int count, CancellationToken ct)
+  {
+    var rabbit = infra.CreateRabbitMqOptions();
+    var endpoint = new DnsEndPoint(rabbit.Host, rabbit.StreamPort);
+    await using var system = await StreamSystem.Create(new StreamSystemConfig
+    {
+      UserName = rabbit.Username,
+      Password = rabbit.Password,
+      Endpoints = [endpoint],
+      AddressResolver = new AddressResolver(endpoint),
+    }, NullLogger<StreamSystem>.Instance);
+
+    var found = new List<(ulong, LogBatch)>();
+    var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var consumer = await Consumer.Create(new ConsumerConfig(system, JobLogStream.StreamName)
+    {
+      OffsetSpec = new OffsetTypeFirst(),
+      MessageHandler = (_, _, context, message) =>
+      {
+        var batch = JsonSerializer.Deserialize(message.Data.Contents.ToArray(), LogsJsonContext.Default.LogBatch);
+        if (batch?.JobId == jobId)
+        {
+          lock (found)
+          {
+            found.Add((context.Offset, batch));
+            if (found.Count >= count)
+            {
+              done.TrySetResult();
+            }
+          }
+        }
+        return Task.CompletedTask;
+      },
+    }, NullLogger<Consumer>.Instance);
+    try
+    {
+      await done.Task.WaitAsync(ConfirmTimeout, ct);
+      lock (found)
+      {
+        return [.. found.OrderBy(f => f.Item1)];
+      }
+    }
+    finally
+    {
+      await consumer.Close();
     }
   }
 }

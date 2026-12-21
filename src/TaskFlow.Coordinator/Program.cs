@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Scalar.AspNetCore;
 
 using TaskFlow.Coordinator.Bootstrap;
+using TaskFlow.Coordinator.Events;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Coordinator.Logs;
@@ -14,13 +15,19 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContextHealthCheck();
 builder.AddServiceDefaults();
 builder.AddPostgres();
-builder.AddMessaging(c => c.AddJobSaga());
+builder.AddMessaging(c =>
+{
+  c.AddJobSaga();
+  c.AddJobStatusEvents();
+});
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<JobService>();
 
 builder.Services.AddJobDispatcher();
 builder.Services.AddLogArchive();
+builder.Services.AddJobLogStreaming();
+builder.Services.AddJobStatusHub();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DatabaseUnavailableExceptionHandler>();
