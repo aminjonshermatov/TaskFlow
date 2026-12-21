@@ -39,6 +39,10 @@ public static class JobEndpointRouteBuilderExtensions
         .WithName("GetJobLogs")
         .ProducesProblem(StatusCodes.Status404NotFound);
 
+    group.MapGet("/{jobId:guid}/logs/stream", JobLogStreamEndpoint.HandleAsync)
+        .WithName(JobLogStreamEndpoint.OperationId)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
     group.MapPost("/{jobId:guid}/cancel", CancelAsync)
         .WithName("CancelJob")
         .ProducesProblem(StatusCodes.Status404NotFound)

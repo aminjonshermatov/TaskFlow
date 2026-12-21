@@ -24,6 +24,17 @@ public sealed class LogArchiveRegistrationTests
   }
 
   [Fact]
+  public void AddLogArchive_AfterLogStreaming_StillRegistersTheArchiver()
+  {
+    var services = new ServiceCollection();
+
+    services.AddJobLogStreaming();
+    services.AddLogArchive();
+
+    Assert.Equal(2, services.Count(d => d.ServiceType == typeof(IHostedService)));
+  }
+
+  [Fact]
   public async Task StreamConnection_AfterDispose_ThrowsObjectDisposed()
   {
     var connection = new LogStreamConnection(

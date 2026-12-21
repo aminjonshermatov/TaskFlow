@@ -9,7 +9,7 @@ internal static class LogArchiveServiceCollectionExtensions
   {
     public IServiceCollection AddLogArchive()
     {
-      if (services.Any(d => d.ServiceType == typeof(LogArchiveStore)))
+      if (services.Any(d => d.ServiceType == typeof(LogArchiveMetrics)))
       {
         return services;
       }
@@ -26,6 +26,20 @@ internal static class LogArchiveServiceCollectionExtensions
       services.TryAddSingleton<LogArchiveCleanup>();
       services.AddHostedService<LogArchiver>();
       services.AddHostedService(sp => sp.GetRequiredService<LogArchiveCleanup>());
+
+      return services;
+    }
+
+    public IServiceCollection AddJobLogStreaming()
+    {
+      services
+        .AddOptions<LogStreamOptions>()
+        .BindConfiguration(LogStreamOptions.SectionName)
+        .ValidateOnStart();
+      services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<LogStreamOptions>, ValidateLogStreamOptions>());
+      services.TryAddSingleton<LogStreamConnection>();
+      services.TryAddSingleton<JobLogStreamReader>();
+      services.TryAddScoped<LogArchiveStore>();
 
       return services;
     }

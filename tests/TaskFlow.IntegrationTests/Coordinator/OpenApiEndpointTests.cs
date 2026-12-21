@@ -65,6 +65,24 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
   }
 
   [Fact]
+  public async Task OpenApiDocument_DescribesLogStreamEvents()
+  {
+    using var response = await coordinator.Client.GetAsync("/openapi/v1.json", Ct);
+    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+    var root = document.RootElement;
+
+    var responses = root.GetProperty("paths").GetProperty("/api/jobs/{jobId}/logs/stream").GetProperty("get").GetProperty("responses");
+    var events = responses.GetProperty("200").GetProperty("content").GetProperty("text/event-stream").GetProperty("schema").GetProperty("oneOf");
+    Assert.Equal(
+      ["#/components/schemas/JobLogEventHttpResponse", "#/components/schemas/JobLogEndHttpResponse", "#/components/schemas/JobLogPingHttpResponse"],
+      events.EnumerateArray().Select(e => e.GetProperty("$ref").GetString()));
+    Assert.True(responses.GetProperty("404").GetProperty("content").TryGetProperty("application/problem+json", out _));
+
+    var log = root.GetProperty("components").GetProperty("schemas").GetProperty("JobLogEventHttpResponse").GetProperty("properties");
+    Assert.Equal(["attempt", "firstSeq", "lines"], log.EnumerateObject().Select(p => p.Name));
+  }
+
+  [Fact]
   public async Task OpenApiDocument_DescribesCancelResponses()
   {
     using var response = await coordinator.Client.GetAsync("/openapi/v1.json", Ct);
