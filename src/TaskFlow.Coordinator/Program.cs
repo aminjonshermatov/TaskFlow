@@ -8,6 +8,7 @@ using TaskFlow.Coordinator.Events.Http;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Coordinator.Logs;
+using TaskFlow.Coordinator.Workers;
 using TaskFlow.Persistence;
 using TaskFlow.ServiceDefaults;
 
@@ -20,6 +21,7 @@ builder.AddMessaging(c =>
 {
   c.AddJobSaga();
   c.AddJobStatusEvents();
+  c.AddWorkerHeartbeats();
 });
 
 builder.Services.AddSingleton(TimeProvider.System);
@@ -29,6 +31,7 @@ builder.Services.AddJobDispatcher();
 builder.Services.AddLogArchive();
 builder.Services.AddJobLogStreaming();
 builder.Services.AddJobStatusHub();
+builder.Services.AddWorkerRegistry();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DatabaseUnavailableExceptionHandler>();
@@ -49,6 +52,7 @@ app.UseStatusCodePages();
 app.MapDefaultEndpoints();
 app.MapJobEndpoints();
 app.MapEventEndpoints();
+app.MapWorkerEndpoints();
 
 app.MapOpenApi();
 if (app.Environment.IsDevelopment())
