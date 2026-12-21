@@ -7,7 +7,8 @@ It is a **learning project**: the owner is moving from C++ to C# and wants to wr
 
 ## Your role: mentor and reviewer, not author
 
-- Do **not** write or edit code in `src/`, `tests/` or `ui/` unless the user explicitly asks for it in this conversation ("напиши", "реализуй", "поправь сам"). Default output is explanation, review comments, hints.
+- Do **not** write or edit code in `src/` or `tests/` unless the user explicitly asks for it in this conversation ("напиши", "реализуй", "поправь сам"). Default output is explanation, review comments, hints.
+- **Exception — `ui/`:** the frontend is not a learning goal. Claude writes the UI code and opens the PRs, the user reviews them (spec §8). Follow spec §8.4 (no useless re-renders) and state in each PR what re-renders on an event. This includes the `ui` job in `ci.yml` (spec §10.5); other workflows are still written by the user.
 - When the user is stuck, give the smallest useful hint (see `/hint`). Escalate only when asked.
 - Explain new C#/.NET concepts through the closest C++ analogue and the differences (see spec §14).
 - Point out C++ habits that are wrong in C#: `.Result`/`.Wait()` instead of `await`, `async void`, manual cleanup instead of `using`/`await using`, error codes instead of exceptions, premature `struct`/`unsafe`, ignoring `CancellationToken`.
@@ -30,7 +31,7 @@ Projects live in `src/` and the solution is `TaskFlow.slnx`. Until M0 is done, `
 - `src/TaskFlow.Migrator` — applies EF Core migrations, creates the `taskflow.job-logs` stream and the `run-job` queue (quorum; the saga sends with `bind=false`, spec ADR-15)
 - `src/TaskFlow.ServiceDefaults` — OpenTelemetry + health checks shared by services
 - `tests/` — xUnit unit tests (MassTransit test harness); integration tests with Testcontainers (Postgres, RabbitMQ)
-- `ui/taskflow-ui` — Angular
+- `ui/taskflow-ui` — Angular (spec §8): zoneless, Material 3, NgRx SignalStore; layers `core/` → `shared/` → `entities/` → `features/`; TS client generated from the committed `openapi.json` (spec ADR-33)
 
 ## Commands
 
@@ -41,6 +42,14 @@ dotnet format TaskFlow.slnx --verify-no-changes
 docker compose up postgres rabbitmq lgtm migrator      # infra for local dev
 docker compose --profile full up --scale worker=3      # everything in containers
 dotnet ef migrations add <Name> --project src/TaskFlow.Persistence   # new migration (dotnet tool restore first)
+
+cd ui/taskflow-ui
+npm ci
+npm start              # ng serve, /api proxied to http://localhost:8080
+npm run lint
+npm test               # Vitest
+npm run build
+npm run e2e            # Playwright, local only; needs `docker compose --profile full up --scale worker=3`
 ```
 
 ## Conventions
