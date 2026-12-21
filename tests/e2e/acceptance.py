@@ -5,9 +5,12 @@ import json
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
+from http.client import HTTPResponse
 from pathlib import Path
 from typing import Any, Callable
 
@@ -84,11 +87,88 @@ class Api:
         expect(response.status == 200, f"GET /api/jobs/{job_id}: expected 200, got {response.status}: {response.body}")
         return response.body
 
+    def cancel(self, job_id: str) -> Response:
+        return self.request("POST", f"/api/jobs/{job_id}/cancel")
+
+    def log_history(self, job_id: str, limit: int = 1000) -> tuple[list[dict[str, Any]], int]:
+        lines: list[dict[str, Any]] = []
+        query: dict[str, Any] = {"limit": limit}
+        pages = 0
+        while True:
+            response = self.request("GET", f"/api/jobs/{job_id}/logs?{urllib.parse.urlencode(query)}")
+            expect(response.status == 200, f"GET logs of {job_id}: expected 200, got {response.status}: {response.body}")
+            pages += 1
+            lines = response.body["lines"] + lines
+            cursor = response.body["nextBefore"]
+            if cursor is None:
+                return lines, pages
+            query = {"limit": limit, "beforeAttempt": cursor["attempt"], "beforeSeq": cursor["seq"]}
+
+    def workers(self) -> list[dict[str, Any]]:
+        response = self.request("GET", "/api/workers")
+        expect(response.status == 200, f"GET /api/workers: expected 200, got {response.status}: {response.body}")
+        return response.body
+
+    def open_sse(self, path: str, read_timeout: float = 30) -> "SseStream":
+        request = urllib.request.Request(self._base_url + path, headers={"Accept": "text/event-stream"})
+        try:
+            response = urllib.request.urlopen(request, timeout=read_timeout)
+        except urllib.error.HTTPError as error:
+            with error:
+                raise CheckFailed(f"GET {path}: expected 200, got {error.code}: {_parse_body(error.read())}") from None
+        return SseStream(path, response)
+
     def is_ready(self) -> bool:
         try:
             return self.request("GET", "/healthz/ready").status == 200
         except (urllib.error.URLError, ConnectionError, TimeoutError):
             return False
+
+
+@dataclass(frozen=True)
+class SseEvent:
+    type: str
+    data: Any
+    received_at: datetime
+
+
+class SseStream:
+    def __init__(self, path: str, response: HTTPResponse) -> None:
+        self._path = path
+        self._response = response
+        content_type = response.headers.get("Content-Type", "")
+        expect(content_type.startswith("text/event-stream"), f"GET {path}: expected text/event-stream, got {content_type}")
+
+    def __enter__(self) -> "SseStream":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._response.close()
+
+    def events(self, timeout: float) -> Iterator[SseEvent]:
+        deadline = time.monotonic() + timeout
+        event_type: str | None = None
+        data: list[str] = []
+        while True:
+            if time.monotonic() > deadline:
+                raise CheckFailed(f"{self._path}: stream still open after {timeout:.0f} s")
+            try:
+                raw = self._response.readline()
+            except TimeoutError:
+                raise CheckFailed(f"{self._path}: nothing received for the socket read timeout") from None
+            if not raw:
+                return
+            line = raw.decode().rstrip("\r\n")
+            if line.startswith(":"):
+                continue
+            if line.startswith("event:"):
+                event_type = line[len("event:"):].strip()
+            elif line.startswith("data:"):
+                data.append(line[len("data:"):].lstrip())
+            elif not line and (event_type is not None or data):
+                yield SseEvent(event_type or "message", json.loads("\n".join(data)) if data else None,
+                               datetime.now(timezone.utc))
+                event_type, data = None, []
 
 
 def _lower_keys(headers: Any) -> dict[str, str]:
