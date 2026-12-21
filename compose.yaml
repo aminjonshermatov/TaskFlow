@@ -80,6 +80,10 @@ services:
     environment:
       <<: [*rabbitmq-env, *postgres-env]
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      # The log archiver reads the stream; the broker advertises localhost:5552, which is the
+      # container itself here: connect to rabbitmq:5552 instead (spec ADR-22).
+      RabbitMq__StreamPort: "5552"
+      RabbitMq__StreamAddressResolver: "true"
     ports:
       - "8080-8084:8080"
     depends_on:

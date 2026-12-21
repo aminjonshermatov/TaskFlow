@@ -5,6 +5,7 @@ using Scalar.AspNetCore;
 using TaskFlow.Coordinator.Bootstrap;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
+using TaskFlow.Coordinator.Logs;
 using TaskFlow.Persistence;
 using TaskFlow.ServiceDefaults;
 
@@ -19,6 +20,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<JobService>();
 
 builder.Services.AddJobDispatcher();
+builder.Services.AddLogArchive();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DatabaseUnavailableExceptionHandler>();

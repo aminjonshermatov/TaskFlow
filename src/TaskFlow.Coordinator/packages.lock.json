@@ -30,6 +30,15 @@
           "Microsoft.EntityFrameworkCore.Relational": "10.0.15"
         }
       },
+      "RabbitMQ.Stream.Client": {
+        "type": "Direct",
+        "requested": "[1.14.0, )",
+        "resolved": "1.14.0",
+        "contentHash": "ipjrJiWPvdmMgRrZMFDfbGpvcRTSOwh8NLdcxgoBjLNqy9hFS2BOCIYYUlu9qPzG/7Jz0VUZzvdBgCtVgghjbQ==",
+        "dependencies": {
+          "System.IO.Hashing": "10.0.3"
+        }
+      },
       "Scalar.AspNetCore": {
         "type": "Direct",
         "requested": "[3.5.0, )",
@@ -93,6 +102,11 @@
         "type": "Transitive",
         "resolved": "11.0.0",
         "contentHash": "+boRR9uSKiIPtFeRLGwO5xylhDF80xpwM+dmk5jgIqqeUKLbujGkGICMTKqQrBzKO6fIp8BU8DV6YZkQukqo3A=="
+      },
+      "System.IO.Hashing": {
+        "type": "Transitive",
+        "resolved": "10.0.3",
+        "contentHash": "La6ICwsdTKhVX+LKN+pvFjQRR3LhLwq3uKdi2knjLzRyPYBSydF4cjXidYxIiTcDD6XVYdsBWQEI8ZxiZ/OdIg=="
       },
       "taskflow.contracts": {
         "type": "Project"

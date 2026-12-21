@@ -280,6 +280,51 @@ namespace TaskFlow.Persistence.Migrations
                     b.ToTable("job_attempts", (string)null);
                 });
 
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.JobLogBatch", b =>
+                {
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt");
+
+                    b.Property<long>("FirstSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("first_seq");
+
+                    b.Property<DateTimeOffset>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<bool>("IsLast")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_last");
+
+                    b.Property<int>("LineCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_count");
+
+                    b.Property<string>("Lines")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("lines")
+                        .HasAnnotation("Npgsql:Compression:", "lz4");
+
+                    b.Property<long>("StreamOffset")
+                        .HasColumnType("bigint")
+                        .HasColumnName("stream_offset");
+
+                    b.HasKey("JobId", "Attempt", "FirstSeq")
+                        .HasName("pk_job_log_batches");
+
+                    b.HasIndex("ArchivedAt")
+                        .HasDatabaseName("ix_job_log_batches_archived_at");
+
+                    b.ToTable("job_log_batches", (string)null);
+                });
+
             modelBuilder.Entity("TaskFlow.Persistence.Entities.JobState", b =>
                 {
                     b.Property<Guid>("CorrelationId")

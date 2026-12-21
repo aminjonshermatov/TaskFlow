@@ -20,11 +20,14 @@
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
     <PackageReference Include="MassTransit.EntityFrameworkCore" />
+    <PackageReference Include="RabbitMQ.Stream.Client" />
     <PackageReference Include="Scalar.AspNetCore" />
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="TaskFlow.UnitTests" />
     <InternalsVisibleTo Include="TaskFlow.IntegrationTests" />
+    <InternalsVisibleTo Include="TaskFlow.Benchmarks" />
   </ItemGroup>
 
 </Project>

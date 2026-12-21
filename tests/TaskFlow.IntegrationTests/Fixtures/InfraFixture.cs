@@ -23,6 +23,7 @@ public sealed class InfraFixture : IAsyncLifetime
   public PostgreSqlContainer Postgres { get; } = new PostgreSqlBuilder(Constants.Postgres.DockerImage)
     .WithUsername(Constants.Postgres.Username)
     .WithPassword(Constants.Postgres.Password)
+    .WithCommand("-c", "max_connections=500")
     .Build();
 
   public RabbitMqContainer RabbitMq { get; } = new RabbitMqBuilder(Constants.RabbitMq.DockerImage)
@@ -79,18 +80,27 @@ public sealed class InfraFixture : IAsyncLifetime
     return new NpgsqlConnectionStringBuilder(connectionString) { Database = dbName }.ConnectionString;
   }
 
-  public async Task<IHost> BuildHostAsync(Action<IServiceCollection>? configureServices = null, CancellationToken ct = default)
+  public Task<IHost> BuildHostAsync(Action<IServiceCollection>? configureServices = null, CancellationToken ct = default) =>
+    BuildHostAsync(new Dictionary<string, string?>(), configureServices, ct);
+
+  public async Task<IHost> BuildHostAsync(
+    IReadOnlyDictionary<string, string?> settings,
+    Action<IServiceCollection>? configureServices,
+    CancellationToken ct)
   {
     var rabbit = CreateRabbitMqOptions();
     var builder = Host.CreateApplicationBuilder();
     builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     {
-      ["Postgres:ConnectionString"] = await CreateDatabaseAsync(ct),
+      ["Postgres:ConnectionString"] = settings.GetValueOrDefault("Postgres:ConnectionString") ?? await CreateDatabaseAsync(ct),
       ["RabbitMq:Host"] = rabbit.Host,
       ["RabbitMq:Port"] = rabbit.Port.ToString(CultureInfo.InvariantCulture),
       ["RabbitMq:Username"] = rabbit.Username,
       ["RabbitMq:Password"] = rabbit.Password,
+      ["RabbitMq:StreamPort"] = rabbit.StreamPort.ToString(CultureInfo.InvariantCulture),
+      ["RabbitMq:StreamAddressResolver"] = rabbit.StreamAddressResolver.ToString(),
     });
+    builder.Configuration.AddInMemoryCollection(settings);
 
     builder.AddServiceDefaults();
     builder.AddPostgres();

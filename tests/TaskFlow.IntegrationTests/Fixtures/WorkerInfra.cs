@@ -36,6 +36,14 @@ internal static class WorkerInfra
 
   extension(InfraFixture infra)
   {
+    public Task EnsureMessagingTopologyAsync(CancellationToken ct) =>
+      DatabaseAndMessagingInitializer.ConfigureRabbitMqAsync(
+        infra.CreateRabbitMqOptions(),
+        new BackoffOptions { MaxRetry = 2, InitialDelayInSeconds = 1 },
+        TimeProvider.System,
+        NullLogger.Instance,
+        ct);
+
     public async Task PrepareRunJobQueueAsync(CancellationToken ct)
     {
       await DatabaseAndMessagingInitializer.ConfigureRabbitMqAsync(

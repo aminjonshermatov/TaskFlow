@@ -14,3 +14,6 @@ docs/issues/
 
 # Python
 __pycache__/
+
+# BenchmarkDotNet output (tests/TaskFlow.Benchmarks)
+BenchmarkDotNet.Artifacts/

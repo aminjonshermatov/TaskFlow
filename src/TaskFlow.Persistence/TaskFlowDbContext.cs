@@ -12,6 +12,8 @@ public sealed class TaskFlowDbContext(DbContextOptions<TaskFlowDbContext> option
 {
   public DbSet<JobState> Jobs { get; set; } = null!;
 
+  public DbSet<JobLogBatch> JobLogBatches { get; set; } = null!;
+
   public static void ConfigureOptions(DbContextOptionsBuilder builder, string connectionString)
   {
     builder.UseNpgsql(connectionString).UseSnakeCaseNamingConvention();
