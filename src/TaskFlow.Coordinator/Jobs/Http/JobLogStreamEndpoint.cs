@@ -12,6 +12,7 @@ using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Logs;
 using TaskFlow.Coordinator.Events;
 using TaskFlow.Coordinator.Logs;
+using TaskFlow.Coordinator.Sse;
 using TaskFlow.Persistence;
 
 namespace TaskFlow.Coordinator.Jobs.Http;
@@ -22,14 +23,11 @@ public sealed record JobLogEventHttpResponse(int Attempt, long FirstSeq, IReadOn
 
 public sealed record JobLogEndHttpResponse(string Status, string Reason);
 
-public sealed record JobLogPingHttpResponse;
-
 internal static partial class JobLogStreamEndpoint
 {
   public const string OperationId = "StreamJobLogs";
   public const string LogEvent = "log";
   public const string EndEvent = "end";
-  public const string PingEvent = "ping";
 
   public static async Task<Results<ServerSentEventsResult<object>, NotFound>> HandleAsync(
     Guid jobId,
@@ -86,8 +84,7 @@ internal static partial class JobLogStreamEndpoint
     ILogger logger,
     [EnumeratorCancellation] CancellationToken ct)
   {
-    await response.StartAsync(ct);
-    await response.Body.FlushAsync(ct);
+    await SseStream.StartAsync(response, ct);
 
     using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
     var signals = Channel.CreateBounded<object>(new BoundedChannelOptions(options.ConnectionBuffer)
@@ -96,7 +93,7 @@ internal static partial class JobLogStreamEndpoint
       SingleReader = true,
     });
 
-    List<Task> pumps = [PumpStatusesAsync(subscription.Reader, signals.Writer, stop.Token)];
+    List<Task> pumps = [PumpStatusesAsync(subscription, signals.Writer, stop.Token)];
     if (closer.Decide() == LogStreamEnd.None)
     {
       pumps.Add(PumpLogsAsync(jobId, start, reader, signals.Writer, logger, stop.Token));
@@ -121,7 +118,8 @@ internal static partial class JobLogStreamEndpoint
           wait = untilTimeout;
         }
 
-        var signal = await NextSignalAsync(signals.Reader, wait, timeProvider, ct);
+        var signal = await SseStream.WaitAsync(signals.Reader, wait, timeProvider, ct) == SseWait.Ready
+          && signals.Reader.TryRead(out var next) ? next : null;
         switch (signal)
         {
           case LogBatch batch:
@@ -140,10 +138,13 @@ internal static partial class JobLogStreamEndpoint
             closer.OnStatus(change.Status, change.Attempt);
             break;
 
+          case StatusFeedReset:
+            yield break;
+
           default:
             if (timeProvider.GetElapsedTime(lastSent) >= options.KeepAliveInterval)
             {
-              yield return new SseItem<object>(new JobLogPingHttpResponse(), PingEvent);
+              yield return new SseItem<object>(new SsePingHttpResponse(), SseStream.PingEvent);
               lastSent = timeProvider.GetTimestamp();
             }
             break;
@@ -158,34 +159,18 @@ internal static partial class JobLogStreamEndpoint
     }
   }
 
-  private static async Task<object?> NextSignalAsync(
-    ChannelReader<object> signals, TimeSpan wait, TimeProvider timeProvider, CancellationToken ct)
-  {
-    if (wait <= TimeSpan.Zero)
-    {
-      return signals.TryRead(out var ready) ? ready : null;
-    }
-
-    using var timeout = new CancellationTokenSource(wait, timeProvider);
-    using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
-    try
-    {
-      return await signals.WaitToReadAsync(linked.Token) && signals.TryRead(out var signal) ? signal : null;
-    }
-    catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
-    {
-      return null;
-    }
-  }
-
   private static async Task PumpStatusesAsync(
-    ChannelReader<JobStatusChanged> statuses, ChannelWriter<object> signals, CancellationToken ct)
+    JobStatusSubscription subscription, ChannelWriter<object> signals, CancellationToken ct)
   {
     try
     {
-      await foreach (var change in statuses.ReadAllAsync(ct))
+      await foreach (var change in subscription.Reader.ReadAllAsync(ct))
       {
         await signals.WriteAsync(change, ct);
+      }
+      if (subscription.End == SubscriptionEnd.Reset)
+      {
+        await signals.WriteAsync(StatusFeedReset.Instance, ct);
       }
     }
     catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -210,6 +195,11 @@ internal static partial class JobLogStreamEndpoint
     {
       LogStreamFailed(logger, e, jobId);
     }
+  }
+
+  private sealed class StatusFeedReset
+  {
+    public static readonly StatusFeedReset Instance = new();
   }
 
   private static JobLogEventHttpResponse ToEvent(LogBatch batch) => new(
