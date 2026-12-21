@@ -179,7 +179,7 @@ jobs:
           if-no-files-found: ignore
 
   e2e:
-    name: e2e (M1 + M2 acceptance)
+    name: e2e (M1 + M2 + M3 acceptance)
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
@@ -216,6 +216,9 @@ jobs:
 
       - name: Run M2 acceptance scenario
         run: python3 tests/e2e/m2_acceptance.py
+
+      - name: Run M3 acceptance scenario
+        run: python3 tests/e2e/m3_acceptance.py
 
       - name: Compose logs
         if: ${{ failure() }}
