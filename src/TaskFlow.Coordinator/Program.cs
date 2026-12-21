@@ -4,6 +4,7 @@ using Scalar.AspNetCore;
 
 using TaskFlow.Coordinator.Bootstrap;
 using TaskFlow.Coordinator.Events;
+using TaskFlow.Coordinator.Events.Http;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Coordinator.Logs;
@@ -47,6 +48,7 @@ app.UseStatusCodePages();
 
 app.MapDefaultEndpoints();
 app.MapJobEndpoints();
+app.MapEventEndpoints();
 
 app.MapOpenApi();
 if (app.Environment.IsDevelopment())

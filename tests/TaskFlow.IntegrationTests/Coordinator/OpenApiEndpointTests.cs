@@ -74,12 +74,30 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
     var responses = root.GetProperty("paths").GetProperty("/api/jobs/{jobId}/logs/stream").GetProperty("get").GetProperty("responses");
     var events = responses.GetProperty("200").GetProperty("content").GetProperty("text/event-stream").GetProperty("schema").GetProperty("oneOf");
     Assert.Equal(
-      ["#/components/schemas/JobLogEventHttpResponse", "#/components/schemas/JobLogEndHttpResponse", "#/components/schemas/JobLogPingHttpResponse"],
+      ["#/components/schemas/JobLogEventHttpResponse", "#/components/schemas/JobLogEndHttpResponse", "#/components/schemas/SsePingHttpResponse"],
       events.EnumerateArray().Select(e => e.GetProperty("$ref").GetString()));
     Assert.True(responses.GetProperty("404").GetProperty("content").TryGetProperty("application/problem+json", out _));
 
     var log = root.GetProperty("components").GetProperty("schemas").GetProperty("JobLogEventHttpResponse").GetProperty("properties");
     Assert.Equal(["attempt", "firstSeq", "lines"], log.EnumerateObject().Select(p => p.Name));
+  }
+
+  [Fact]
+  public async Task OpenApiDocument_DescribesEventStream()
+  {
+    using var response = await coordinator.Client.GetAsync("/openapi/v1.json", Ct);
+    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+    var root = document.RootElement;
+
+    var get = root.GetProperty("paths").GetProperty("/api/events/stream").GetProperty("get");
+    Assert.Equal("Events", Assert.Single(get.GetProperty("tags").EnumerateArray()).GetString());
+    var events = get.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("text/event-stream").GetProperty("schema").GetProperty("oneOf");
+    Assert.Equal(
+      ["#/components/schemas/JobUpdatedHttpResponse", "#/components/schemas/SsePingHttpResponse"],
+      events.EnumerateArray().Select(e => e.GetProperty("$ref").GetString()));
+
+    var update = root.GetProperty("components").GetProperty("schemas").GetProperty("JobUpdatedHttpResponse").GetProperty("properties");
+    Assert.Equal(["jobId", "status", "attempt"], update.EnumerateObject().Select(p => p.Name));
   }
 
   [Fact]

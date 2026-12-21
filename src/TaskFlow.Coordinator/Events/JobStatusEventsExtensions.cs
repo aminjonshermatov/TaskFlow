@@ -1,6 +1,7 @@
 using MassTransit;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace TaskFlow.Coordinator.Events;
 
@@ -10,7 +11,13 @@ internal static class JobStatusEventsExtensions
   {
     public IServiceCollection AddJobStatusHub()
     {
+      services
+        .AddOptions<EventStreamOptions>()
+        .BindConfiguration(EventStreamOptions.SectionName)
+        .ValidateOnStart();
+      services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<EventStreamOptions>, ValidateEventStreamOptions>());
       services.TryAddSingleton(_ => CoordinatorInstance.Create());
+      services.TryAddSingleton<EventStreamMetrics>();
       services.TryAddSingleton<JobStatusHub>();
       return services;
     }
@@ -21,6 +28,7 @@ internal static class JobStatusEventsExtensions
     public IBusRegistrationConfigurator AddJobStatusEvents()
     {
       configurator.AddConsumer<JobStatusChangedConsumer, JobStatusChangedConsumerDefinition>();
+      configurator.AddReceiveEndpointObserver<StatusEventsEndpointObserver>();
       return configurator;
     }
   }
