@@ -12,6 +12,8 @@ namespace TaskFlow.IntegrationTests.Fixtures;
 public sealed class CoordinatorFactory(string postgresConnectionString, InfraFixture infra)
   : WebApplicationFactory<JobService>
 {
+  public string PostgresConnectionString { get; } = postgresConnectionString;
+
   public static async Task<CoordinatorFactory> CreateAsync(InfraFixture infra, CancellationToken ct)
   {
     var connectionString = await infra.CreateDatabaseAsync(ct);
@@ -29,7 +31,7 @@ public sealed class CoordinatorFactory(string postgresConnectionString, InfraFix
   protected override void ConfigureWebHost(IWebHostBuilder builder)
   {
     var rabbit = infra.CreateRabbitMqOptions();
-    builder.UseSetting("Postgres:ConnectionString", postgresConnectionString);
+    builder.UseSetting("Postgres:ConnectionString", PostgresConnectionString);
     builder.UseSetting("RabbitMq:Host", rabbit.Host);
     builder.UseSetting("RabbitMq:Port", rabbit.Port.ToString(CultureInfo.InvariantCulture));
     builder.UseSetting("RabbitMq:Username", rabbit.Username);
