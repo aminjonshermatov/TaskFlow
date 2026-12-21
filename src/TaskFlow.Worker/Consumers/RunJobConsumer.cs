@@ -1,5 +1,7 @@
 using MassTransit;
 
+using RabbitMQ.Client;
+
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Diagnostics;
@@ -86,7 +88,8 @@ internal sealed partial class RunJobConsumer(
 
     if (fence.IsLost)
     {
-      LogFenced(result.Result);
+      var reason = fence.Reason;
+      LogFenced(result.Result, fence.TrippedBy, reason?.Initiator, reason?.ReplyText);
       return;
     }
 
@@ -135,6 +138,6 @@ internal sealed partial class RunJobConsumer(
   [LoggerMessage(7, LogLevel.Information, "Job attempt stopped because the job was canceled.")]
   private partial void LogStoppedByCancel();
 
-  [LoggerMessage(5, LogLevel.Warning, "Connection to RabbitMQ lost during the attempt ({Result}); the attempt was killed, JobFinished is not published and RunJob is not acked.")]
-  private partial void LogFenced(JobResult result);
+  [LoggerMessage(5, LogLevel.Warning, "Connection to RabbitMQ lost during the attempt ({Result}); noticed by {Signal}, closed by {Initiator}: {CloseReason}. The attempt was killed, JobFinished is not published and RunJob is not acked.")]
+  private partial void LogFenced(JobResult result, FenceSignal signal, ShutdownInitiator? initiator, string? closeReason);
 }

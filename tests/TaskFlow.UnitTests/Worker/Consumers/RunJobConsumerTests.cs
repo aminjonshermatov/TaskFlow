@@ -440,7 +440,7 @@ public sealed class RunJobConsumerTests
       .AddSingleton<WorkerMetrics>()
       .AddSingleton(lifetime ?? new FakeHostApplicationLifetime())
       .AddSingleton<WorkerShutdownSignal>()
-      .AddSingleton(watcher ?? new ConnectionWatcher())
+      .AddSingleton(watcher ?? new ConnectionWatcher(time))
       .AddOptions()
       .AddSingleton<TimeProvider>(time)
       .AddSingleton<JobCancellationRegistry>()
