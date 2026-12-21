@@ -354,8 +354,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     using var neighbour = Process.Start(neighbourInfo)!;
     try
     {
-      string neighbourEnviron = await File.ReadAllTextAsync($"/proc/{neighbour.Id}/environ", Ct);
-      Assert.Contains(secret, neighbourEnviron, StringComparison.Ordinal);
+      await WaitForEnvironAsync(neighbour.Id, secret);
       var sink = new CollectingOutputSink();
 
       var result = await RunAsync("cat /proc/[0-9]*/environ | tr '\\0' '\\n'", sink);
@@ -368,6 +367,24 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     {
       neighbour.Kill();
       await neighbour.WaitForExitAsync(CancellationToken.None);
+    }
+  }
+
+  private static async Task WaitForEnvironAsync(int pid, string value)
+  {
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+    timeout.CancelAfter(TimeSpan.FromSeconds(5));
+    var environ = string.Empty;
+    try
+    {
+      while (!(environ = await File.ReadAllTextAsync($"/proc/{pid}/environ", timeout.Token)).Contains(value, StringComparison.Ordinal))
+      {
+        await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
+      }
+    }
+    catch (OperationCanceledException) when (!Ct.IsCancellationRequested)
+    {
+      Assert.Fail($"/proc/{pid}/environ has no '{value}' after 5 s: '{environ.Replace('\0', ' ')}'");
     }
   }
 
