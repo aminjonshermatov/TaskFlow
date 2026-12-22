@@ -23,3 +23,6 @@ export function requestContext(options: RequestOptions): HttpContext {
   }
   return context;
 }
+
+export const SHOWS_OWN_ERRORS = requestContext({ noGlobalError: true });
+export const BACKGROUND_REQUEST = requestContext({ silent: true, noGlobalError: true });

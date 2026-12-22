@@ -56,10 +56,10 @@
       <button matButton="tonal" type="button" (click)="follow()" i18n="@@logTerminal.follow">
         Следить{store.newCount(), plural,
           =0 {}
-          one {· {{ store.newCount() }} новая}
-          few {· {{ store.newCount() }} новые}
-          many {· {{ store.newCount() }} новых}
-          other {· {{ store.newCount() }} новых}
+          one {· {{ store.newCount() | tfNumber }} новая}
+          few {· {{ store.newCount() | tfNumber }} новые}
+          many {· {{ store.newCount() | tfNumber }} новых}
+          other {· {{ store.newCount() | tfNumber }} новых}
         }
       </button>
     }

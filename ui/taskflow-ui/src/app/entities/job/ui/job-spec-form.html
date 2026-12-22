@@ -1,10 +1,10 @@
 <p class="tf-visually-hidden" aria-live="polite">
   @if (errorCount() > 0) {
     <span i18n="@@jobSpec.errorCount">{errorCount(), plural,
-      one {В форме {{ errorCount() }} ошибка}
-      few {В форме {{ errorCount() }} ошибки}
-      many {В форме {{ errorCount() }} ошибок}
-      other {В форме {{ errorCount() }} ошибки}
+      one {В форме {{ errorCount() | tfNumber }} ошибка}
+      few {В форме {{ errorCount() | tfNumber }} ошибки}
+      many {В форме {{ errorCount() | tfNumber }} ошибок}
+      other {В форме {{ errorCount() | tfNumber }} ошибки}
     }</span>
   }
 </p>

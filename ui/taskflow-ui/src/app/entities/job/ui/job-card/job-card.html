@@ -88,9 +88,12 @@
       <div class="tf-job-card__logs-placeholder"></div>
     }
   </section>
-} @else if (store.error()) {
-  <div class="tf-job-card__problem" role="alert">
-    <span i18n="@@jobCard.loadFailed">Не удалось загрузить job.</span>
+} @else if (loadError(); as error) {
+  <div class="tf-job-card__problem tf-job-card__problem--load" role="alert">
+    <span class="tf-job-card__problem-text">
+      <span i18n="@@jobCard.loadFailed">Не удалось загрузить job.</span>
+      <tf-error-text [error]="error" />
+    </span>
     <button matButton type="button" (click)="store.retry()" i18n="@@jobCard.retry">
       Повторить
     </button>

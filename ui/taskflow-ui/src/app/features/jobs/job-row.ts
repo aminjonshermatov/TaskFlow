@@ -5,10 +5,11 @@ import type { JobStatus } from '@entities/job/model/job';
 import { JobStatusChip } from '@entities/job/ui/job-status-chip';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
 import { matchesFilter } from './job-list-query';
+import { NumberPipe } from '@shared/format/number.pipe';
 
 @Component({
   selector: 'tf-job-row',
-  imports: [DateTimePipe, JobStatusChip, RouterLink],
+  imports: [DateTimePipe, JobStatusChip, NumberPipe, RouterLink],
   host: {
     role: 'row',
     class: 'tf-job-row',
@@ -23,7 +24,7 @@ import { matchesFilter } from './job-list-query';
         }}</a>
       </div>
       <div role="cell" class="tf-job-row__number">
-        {{ job.currentAttempt }} / {{ job.retry.maxAttempts }}
+        {{ job.currentAttempt | tfNumber }} / {{ job.retry.maxAttempts | tfNumber }}
       </div>
       <div role="cell" class="tf-job-row__number">{{ job.createdAt | dateTime }}</div>
       <div role="cell" class="tf-job-row__number">{{ job.startAt | dateTime }}</div>

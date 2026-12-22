@@ -5,7 +5,7 @@ import { cancelJob } from '@core/api/generated/fn/jobs/cancel-job';
 import { getJob } from '@core/api/generated/fn/jobs/get-job';
 import type { JobHttpResponse } from '@core/api/generated/models/job-http-response';
 import { ApiError, toUserError } from '@core/http/api-error';
-import { requestContext } from '@core/http/request-options';
+import { BACKGROUND_REQUEST, SHOWS_OWN_ERRORS } from '@core/http/request-options';
 import type { UserError } from '@shared/ui/error-text';
 import {
   setError,
@@ -47,8 +47,6 @@ export const ATTEMPTS_REFRESH_MS = 1_000;
 
 const NOT_FOUND: number = HttpStatusCode.NotFound;
 const CONFLICT: number = HttpStatusCode.Conflict;
-const BACKGROUND = requestContext({ silent: true, noGlobalError: true });
-const CANCEL = requestContext({ noGlobalError: true });
 
 export type CancelState = 'idle' | 'requesting' | 'requested' | 'too-late';
 
@@ -111,7 +109,7 @@ export const JobCardStore = signalStore(
     };
 
     const fetch = (id: string, foreground: boolean): Observable<JobHttpResponse> =>
-      api.invoke(getJob, { jobId: id }, foreground ? undefined : BACKGROUND).pipe(
+      api.invoke(getJob, { jobId: id }, foreground ? SHOWS_OWN_ERRORS : BACKGROUND_REQUEST).pipe(
         tap((response) => {
           apply(id, response);
         }),
@@ -175,7 +173,7 @@ export const JobCardStore = signalStore(
             return EMPTY;
           }
           patchState(store, { cancelState: 'requesting', cancelError: null });
-          return api.invoke(cancelJob, { jobId: id }, CANCEL).pipe(
+          return api.invoke(cancelJob, { jobId: id }, SHOWS_OWN_ERRORS).pipe(
             tap(() => {
               if (store.jobId() === id) {
                 patchState(store, { cancelState: 'requested' });

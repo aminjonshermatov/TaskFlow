@@ -4,10 +4,11 @@ import { Clock } from '@core/time/clock';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
 import type { JobSpecTerms } from '../model/job-spec';
 import { JobRetryPolicy } from './job-retry-policy';
+import { NumberPipe } from '@shared/format/number.pipe';
 
 @Component({
   selector: 'tf-job-spec-summary',
-  imports: [DateTimePipe, JobRetryPolicy],
+  imports: [DateTimePipe, JobRetryPolicy, NumberPipe],
   host: { class: 'tf-job-spec-summary' },
   template: `
     @if (startUnset()) {
@@ -25,7 +26,7 @@ import { JobRetryPolicy } from './job-retry-policy';
     <tf-job-retry-policy [retry]="terms().retry" />
     ·
     <span class="tf-job-spec-summary__timeout" i18n="@@jobSpec.summary.timeout"
-      >таймаут {{ terms().timeoutSeconds }} с</span
+      >таймаут {{ terms().timeoutSeconds | tfNumber }} с</span
     >
   `,
   styles: `

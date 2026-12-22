@@ -1,3 +1,4 @@
+import { LOCALE_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Clock } from '@core/time/clock';
 import { BehaviorSubject } from 'rxjs';
@@ -62,5 +63,20 @@ describe('JobSpecSummary', () => {
     fixture.detectChanges();
 
     expect(has(fixture, '.tf-job-spec-summary__now')).toBe(true);
+  });
+
+  it('formats numbers for the locale', () => {
+    const fixture = render(
+      terms({
+        timeoutSeconds: 86_400,
+        retry: { maxAttempts: 3, retryOn: ['lost'], backoffSeconds: 3_600 },
+      }),
+    );
+
+    const intl = new Intl.NumberFormat(TestBed.inject(LOCALE_ID));
+    const format = { format: (value: number) => intl.format(value).replace(/\s+/g, ' ') };
+    expect(textOf(fixture, '.tf-job-spec-summary__timeout')).toContain(format.format(86_400));
+    expect(textOf(fixture, '.tf-job-spec-summary__timeout')).not.toContain('86400');
+    expect(textOf(fixture, '.tf-job-retry-policy__retries')).toContain(format.format(3_600));
   });
 });

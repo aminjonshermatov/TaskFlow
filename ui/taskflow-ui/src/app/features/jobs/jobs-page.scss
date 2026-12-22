@@ -25,6 +25,12 @@
   }
 }
 
+.tf-jobs__problem-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
 .tf-jobs__notice,
 .tf-jobs__problem {
   display: flex;

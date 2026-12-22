@@ -3,6 +3,7 @@ import { computed, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { PageVisibility } from '@core/browser/page-visibility';
 import { Api } from '@core/api/generated/api';
+import { SHOWS_OWN_ERRORS } from '@core/http/request-options';
 import { listJobs } from '@core/api/generated/fn/jobs/list-jobs';
 import {
   setError,
@@ -82,6 +83,12 @@ export const JobListStore = signalStore(
         const start = rangeStart();
         return start === null ? null : start + ids().length - 1;
       }),
+      range: computed((): { readonly start: number; readonly end: number } | null => {
+        const start = rangeStart();
+        return start === null || ids().length === 0
+          ? null
+          : { start, end: start + ids().length - 1 };
+      }),
       newCount: computed(() => newOnFirstPage().length),
     };
   }),
@@ -120,11 +127,15 @@ export const JobListStore = signalStore(
       defer(() => {
         loadStarted = true;
         patchState(store, setLoading());
-        return api.invoke(listJobs, {
-          status: query.status ?? undefined,
-          limit: query.limit,
-          after: query.after ?? undefined,
-        });
+        return api.invoke(
+          listJobs,
+          {
+            status: query.status ?? undefined,
+            limit: query.limit,
+            after: query.after ?? undefined,
+          },
+          SHOWS_OWN_ERRORS,
+        );
       }).pipe(
         tap((page) => {
           jobs.upsert(page.items);

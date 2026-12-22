@@ -6,6 +6,7 @@ import { DateTimePipe } from '@shared/format/date-time.pipe';
 import { Elapsed } from '@core/time/elapsed';
 import type { Job } from '../../model/job';
 import { JobRetryPolicy } from '../job-retry-policy';
+import { NumberPipe } from '@shared/format/number.pipe';
 
 export const COPIED_FEEDBACK_MS = 1_500;
 
@@ -34,7 +35,15 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
 
 @Component({
   selector: 'tf-job-card-fields',
-  imports: [CdkCopyToClipboard, DateTimePipe, Elapsed, JobRetryPolicy, MatIcon, MatIconButton],
+  imports: [
+    CdkCopyToClipboard,
+    DateTimePipe,
+    Elapsed,
+    JobRetryPolicy,
+    MatIcon,
+    MatIconButton,
+    NumberPipe,
+  ],
   host: { class: 'tf-job-card-fields' },
   template: `
     <div class="tf-job-card-fields__command">
@@ -74,7 +83,7 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
       </div>
       <div>
         <dt i18n="@@jobCard.timeout">Таймаут</dt>
-        <dd i18n="@@jobCard.timeoutValue">{{ fields().timeoutSeconds }} с</dd>
+        <dd i18n="@@jobCard.timeoutValue">{{ fields().timeoutSeconds | tfNumber }} с</dd>
       </div>
       <div class="tf-job-card-fields__wide">
         <dt i18n="@@jobCard.retries">Ретраи</dt>

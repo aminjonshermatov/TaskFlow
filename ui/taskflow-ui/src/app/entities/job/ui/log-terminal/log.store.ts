@@ -6,7 +6,7 @@ import type { JobLogPageHttpResponse } from '@core/api/generated/models/job-log-
 import { type JobLogStreamMessages, jobLogStream } from '@core/api/sse-streams';
 import { toUserError } from '@core/http/api-error';
 import type { UserError } from '@shared/ui/error-text';
-import { requestContext } from '@core/http/request-options';
+import { SHOWS_OWN_ERRORS } from '@core/http/request-options';
 import { FRAME_SCHEDULER, bufferPerFrame } from '@core/rx/buffer-per-frame';
 import { SseClient, type SseNotification } from '@core/sse/sse-client';
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
@@ -36,8 +36,6 @@ export const MAX_CATCH_UP_PAGES = Math.ceil(MAX_LOG_LINES / LOG_PAGE_SIZE);
 export const LOG_STREAM_RETRY_MS = 5_000;
 export const RECENT_LINES = 1_000;
 export const WINDOW_LINES = MAX_LOG_LINES - RECENT_LINES;
-
-const HISTORY = requestContext({ noGlobalError: true });
 
 interface LogState {
   readonly jobId: string | null;
@@ -116,7 +114,7 @@ export const LogStore = signalStore(
                 ? {}
                 : { beforeAttempt: before.attempt, beforeSeq: before.seq }),
             },
-            HISTORY,
+            SHOWS_OWN_ERRORS,
           ),
         );
 

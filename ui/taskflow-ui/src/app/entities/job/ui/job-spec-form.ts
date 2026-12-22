@@ -5,12 +5,13 @@ import { Clock } from '@core/time/clock';
 import { FieldErrors } from '@shared/forms/field-errors';
 import { CodeEditor } from '@shared/ui/code-editor/code-editor';
 import { type JobSpecDraft, RETRY_REASONS } from '../model/job-spec';
+import { NumberPipe } from '@shared/format/number.pipe';
 
 let nextId = 0;
 
 @Component({
   selector: 'tf-job-spec-form',
-  imports: [CodeEditor, FieldErrors, FormField],
+  imports: [CodeEditor, FieldErrors, FormField, NumberPipe],
   host: { class: 'tf-job-spec-form' },
   templateUrl: './job-spec-form.html',
   styleUrl: './job-spec-form.scss',

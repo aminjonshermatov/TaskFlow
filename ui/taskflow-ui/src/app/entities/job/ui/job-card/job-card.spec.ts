@@ -3,6 +3,7 @@ import { DeferBlockBehavior, TestBed } from '@angular/core/testing';
 import { APP_CONFIG } from '@core/config/app-config';
 import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
+import { API_ERROR_MESSAGES } from '@core/http/api-error';
 import { Notifier } from '@core/notifications/notifier';
 import { Subject } from 'rxjs';
 import { JobEvents } from '../../data/job-events';
@@ -15,8 +16,10 @@ const ID = '0194f3a2-0000-7000-8000-0000000000c1';
 
 describe('JobCard', () => {
   let backend: HttpTestingController;
+  let notifier: { error: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
+    notifier = { error: vi.fn() };
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
       providers: [
@@ -28,7 +31,7 @@ describe('JobCard', () => {
           useValue: { apiBaseUrl: '', httpRetryDelaysMs: [], workersPollIntervalMs: 5_000 },
         },
         { provide: JobEvents, useValue: { updates$: new Subject(), opened$: new Subject() } },
-        { provide: Notifier, useValue: { error: vi.fn() } },
+        { provide: Notifier, useValue: notifier },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -183,9 +186,21 @@ describe('JobCard', () => {
     expect(element.querySelector('.tf-job-card__note--requested')).not.toBeNull();
   });
 
-  it('says the job does not exist on 404', async () => {
+  it('says the job does not exist on 404, without a second message in a snack bar', async () => {
     const { element } = await render(null, 404);
 
     expect(element.querySelector('.tf-job-card__message')).not.toBeNull();
+    expect(notifier.error).not.toHaveBeenCalled();
+  });
+
+  it('shows why loading failed in the card itself', async () => {
+    const { element } = await render({ title: 'Error', detail: 'Boom.', status: 500 }, 500);
+
+    const problem = element.querySelector('.tf-job-card__problem--load');
+    expect(problem?.querySelector('.tf-error-text__message')?.textContent.trim()).toBe(
+      API_ERROR_MESSAGES.server,
+    );
+    expect(problem?.querySelector('.tf-error-text__detail')?.textContent.trim()).toBe('Boom.');
+    expect(notifier.error).not.toHaveBeenCalled();
   });
 });
