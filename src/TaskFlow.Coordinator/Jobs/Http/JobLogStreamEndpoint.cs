@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
@@ -112,7 +113,9 @@ internal static partial class JobLogStreamEndpoint
         if (end != LogStreamEnd.None)
         {
           var reason = end == LogStreamEnd.Completed ? CompletedReason : TimeoutReason;
-          yield return new SseItem<object>(new JobLogEndHttpResponse(closer.Status ?? string.Empty, reason), EndEvent);
+          yield return new SseItem<object>(new JobLogEndHttpResponse(
+            closer.Status ?? throw new UnreachableException("A log stream ends only after a terminal status, so the status is known."),
+            reason), EndEvent);
           yield break;
         }
 

@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
@@ -26,7 +25,7 @@ internal static class OpenApiExtensions
       {
         options.AddSchemaTransformer((schema, context, _) =>
         {
-          DescribeEnums(schema, context.JsonTypeInfo);
+          OpenApiEnums.Describe(schema, context.JsonTypeInfo, OpenApiEnums.Properties);
           MarkOmittedWhenNullAsOptional(schema, context.JsonTypeInfo);
           return Task.CompletedTask;
         });
@@ -37,7 +36,7 @@ internal static class OpenApiExtensions
           {
             if (parameter is { In: ParameterLocation.Query, Name: StatusName, Schema: OpenApiSchema schema })
             {
-              schema.Enum = EnumNodes(JobStatus.All, nullable: false);
+              schema.Enum = OpenApiEnums.Nodes(JobStatus.All, nullable: false);
             }
           }
 
@@ -54,39 +53,6 @@ internal static class OpenApiExtensions
           return Task.CompletedTask;
         });
       });
-  }
-
-  private static readonly Dictionary<(Type Type, string Property), IEnumerable<string>> EnumProperties = new()
-  {
-    [(typeof(JobHttpResponse), "status")] = JobStatus.All,
-    [(typeof(JobAttemptHttpResponse), "result")] = JobStatus.Terminal,
-    [(typeof(JobUpdatedHttpResponse), "status")] = JobStatus.All,
-    [(typeof(JobLogEndHttpResponse), "status")] = JobStatus.Terminal,
-    [(typeof(JobLogEndHttpResponse), "reason")] = JobLogStreamEndpoint.EndReasons,
-    [(typeof(JobLogLineHttpResponse), "stream")] = LogStreamNames.All,
-    [(typeof(JobLogStreamLineHttpResponse), "stream")] = LogStreamNames.All,
-    [(typeof(RetryHttpRequest), "retryOn")] = RetryOnNames.All,
-    [(typeof(RetryHttpResponse), "retryOn")] = RetryOnNames.All,
-  };
-
-  private static void DescribeEnums(OpenApiSchema schema, JsonTypeInfo typeInfo)
-  {
-    if (schema.Properties is not { } properties)
-    {
-      return;
-    }
-
-    foreach (var (name, property) in properties)
-    {
-      if (!EnumProperties.TryGetValue((typeInfo.Type, name), out var values) || property is not OpenApiSchema target)
-      {
-        continue;
-      }
-
-      var schemaWithValues = target.Items as OpenApiSchema ?? target;
-      var nullable = schemaWithValues.Type?.HasFlag(JsonSchemaType.Null) == true;
-      schemaWithValues.Enum = EnumNodes(values, nullable);
-    }
   }
 
   private static void MarkOmittedWhenNullAsOptional(OpenApiSchema schema, JsonTypeInfo typeInfo)
@@ -181,15 +147,5 @@ internal static class OpenApiExtensions
     {
       response.Description = "Server-sent events. " + string.Join("; ", events.Select(e => $"`{e.Event}` → {e.Data.Name} ({e.Meaning})")) + ".";
     }
-  }
-
-  private static List<JsonNode> EnumNodes(IEnumerable<string> values, bool nullable)
-  {
-    List<JsonNode> nodes = [.. values.Order(StringComparer.Ordinal).Select(value => (JsonNode)JsonValue.Create(value))];
-    if (nullable)
-    {
-      nodes.Add(JsonNullSentinel.JsonNull);
-    }
-    return nodes;
   }
 }

@@ -197,17 +197,18 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
   }
 
   [Fact]
-  public async Task ServedDocument_MatchesTheCommittedOne()
+  public async Task BuildTimeDocument_MatchesTheServedOne()
   {
     var served = JsonNode.Parse(await coordinator.Client.GetStringAsync("/openapi/v1.json", Ct))!.AsObject();
-    var committed = JsonNode.Parse(await File.ReadAllTextAsync(CommittedDocumentPath(), Ct))!.AsObject();
+    var buildTime = JsonNode.Parse(await File.ReadAllTextAsync(BuildTimeDocumentPath(), Ct))!.AsObject();
     served.Remove("servers");
 
-    Assert.True(JsonNode.DeepEquals(committed, served),
-      "The served OpenAPI document differs from src/TaskFlow.Coordinator/openapi.json: run 'dotnet build' and commit the file.");
+    Assert.True(JsonNode.DeepEquals(buildTime, served),
+      "The document generated at build time (src/TaskFlow.Coordinator/openapi.json) differs from the one the running coordinator serves: " +
+      "the BuildTimeOpenApi branches in Program.cs change what the document describes.");
   }
 
-  private static string CommittedDocumentPath()
+  private static string BuildTimeDocumentPath()
   {
     for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
     {
