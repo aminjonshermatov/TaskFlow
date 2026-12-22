@@ -61,6 +61,17 @@ describe('bash support', () => {
       expect(bashIndentColumns('start) run', 4, '', 4)).toBe(8);
     });
 
+    it.each(['start)', '-h|--help)', '*.log)', '(stop)'])('treats %j as a case branch', (line) => {
+      expect(bashIndentColumns(line, 4, '', 4)).toBe(8);
+    });
+
+    it.each(['echo "smile :)"', '[[ $a ]] && echo ok)', 'printf "%s)" x'])(
+      'does not treat %j as a case branch',
+      (line) => {
+        expect(bashIndentColumns(line, 0, '', 4)).toBe(0);
+      },
+    );
+
     it('treats a trailing then or do in plain text as an opener (known heuristic limit)', () => {
       expect(bashIndentColumns('echo then', 0, '', 4)).toBe(4);
     });

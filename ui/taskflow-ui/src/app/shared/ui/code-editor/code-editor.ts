@@ -45,6 +45,7 @@ let nextId = 0;
         [attr.aria-expanded]="settingsOpen()"
         [attr.aria-controls]="settingsId"
         (click)="toggleSettings()"
+        (focusout)="onSettingsFocusOut($event)"
       >
         <mat-icon svgIcon="tf:settings" />
       </button>
@@ -54,6 +55,7 @@ let nextId = 0;
           [id]="settingsId"
           role="dialog"
           (keydown.escape)="closeSettings($event)"
+          (focusout)="onSettingsFocusOut($event)"
           i18n-aria-label="@@codeEditor.settings"
           aria-label="Настройки редактора"
         >
@@ -300,14 +302,25 @@ export class CodeEditor implements FormValueControl<string> {
     this.host.querySelector<HTMLElement>('.tf-code-editor__toggle')?.focus();
   }
 
+  protected onSettingsFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget as Node | null;
+    if (next !== null && !this.inSettings(next)) {
+      this.settingsOpen.set(false);
+    }
+  }
+
+  private inSettings(node: Node): boolean {
+    const panel = this.host.querySelector('.tf-code-editor__settings');
+    const toggle = this.host.querySelector('.tf-code-editor__toggle');
+    return panel?.contains(node) === true || toggle?.contains(node) === true;
+  }
+
   protected onDocumentPointer(event: Event): void {
     if (!this.settingsOpen()) {
       return;
     }
     const target = event.target as Node | null;
-    const panel = this.host.querySelector('.tf-code-editor__settings');
-    const toggle = this.host.querySelector('.tf-code-editor__toggle');
-    if (target !== null && panel?.contains(target) !== true && toggle?.contains(target) !== true) {
+    if (target !== null && !this.inSettings(target)) {
       this.settingsOpen.set(false);
     }
   }

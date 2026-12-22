@@ -236,6 +236,15 @@ describe('CodeEditor', () => {
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     await fixture.whenStable();
     expect(panel()).toBeNull();
+
+    toggle?.click();
+    await fixture.whenStable();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    panel()?.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outside }));
+    await fixture.whenStable();
+    expect(panel()).toBeNull();
+    outside.remove();
     element.remove();
   });
 

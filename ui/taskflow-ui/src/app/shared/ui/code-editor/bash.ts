@@ -9,7 +9,7 @@ import { shell } from '@codemirror/legacy-modes/mode/shell';
 import type { Extension } from '@codemirror/state';
 
 const OPENS = /(?:^|[\s;])(?:then|do|else|in)$|[{(]$/;
-const CASE_BRANCH = /^[^()\s][^()]*\)/;
+const CASE_BRANCH = /^\(?[^\s()]+\)/;
 const ENDS_CASE_BRANCH = /(?:;;&?|;&)$/;
 const CLOSES = /^(?:(?:fi|done|esac|else|elif)\b|[})])/;
 const INDENT_ON_INPUT = /^\s*(?:fi|done|esac|else|elif|\}|\)|;;)$/;
