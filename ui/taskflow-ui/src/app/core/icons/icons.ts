@@ -7,14 +7,18 @@ import {
 import { MatIconRegistry } from '@angular/material/icon';
 import { DomSanitizer } from '@angular/platform-browser';
 import add from '@material-symbols/svg-400/outlined/add.svg';
+import arrowBack from '@material-symbols/svg-400/outlined/arrow_back.svg';
 import autorenew from '@material-symbols/svg-400/outlined/autorenew.svg';
 import brightnessAuto from '@material-symbols/svg-400/outlined/brightness_auto.svg';
 import cancel from '@material-symbols/svg-400/outlined/cancel.svg';
+import check from '@material-symbols/svg-400/outlined/check.svg';
 import checkCircle from '@material-symbols/svg-400/outlined/check_circle.svg';
+import contentCopy from '@material-symbols/svg-400/outlined/content_copy.svg';
 import darkMode from '@material-symbols/svg-400/outlined/dark_mode.svg';
 import dns from '@material-symbols/svg-400/outlined/dns.svg';
 import error from '@material-symbols/svg-400/outlined/error.svg';
 import hourglassTop from '@material-symbols/svg-400/outlined/hourglass_top.svg';
+import info from '@material-symbols/svg-400/outlined/info.svg';
 import lightMode from '@material-symbols/svg-400/outlined/light_mode.svg';
 import linkOff from '@material-symbols/svg-400/outlined/link_off.svg';
 import list from '@material-symbols/svg-400/outlined/list.svg';
@@ -27,14 +31,18 @@ export const ICON_NAMESPACE = 'tf';
 
 const ICONS: Readonly<Record<string, string>> = {
   add,
+  arrow_back: arrowBack,
   autorenew,
   brightness_auto: brightnessAuto,
   cancel,
+  check,
   check_circle: checkCircle,
+  content_copy: contentCopy,
   dark_mode: darkMode,
   dns,
   error,
   hourglass_top: hourglassTop,
+  info,
   light_mode: lightMode,
   link_off: linkOff,
   list,

@@ -1,0 +1,215 @@
+import { HttpStatusCode } from '@angular/common/http';
+import { computed, inject } from '@angular/core';
+import { Api } from '@core/api/generated/api';
+import { cancelJob } from '@core/api/generated/fn/jobs/cancel-job';
+import { getJob } from '@core/api/generated/fn/jobs/get-job';
+import type { JobHttpResponse } from '@core/api/generated/models/job-http-response';
+import { ApiError } from '@core/http/api-error';
+import { requestContext } from '@core/http/request-options';
+import {
+  setError,
+  setLoaded,
+  setLoading,
+  withRequestStatus,
+} from '@core/store/with-request-status';
+import {
+  patchState,
+  signalStore,
+  withComputed,
+  withHooks,
+  withMethods,
+  withProps,
+  withState,
+} from '@ngrx/signals';
+import { rxMethod } from '@ngrx/signals/rxjs-interop';
+import {
+  EMPTY,
+  type Observable,
+  Subject,
+  asyncScheduler,
+  catchError,
+  exhaustMap,
+  filter,
+  merge,
+  pipe,
+  startWith,
+  switchMap,
+  tap,
+  throttleTime,
+} from 'rxjs';
+import { JobEvents } from '../../data/job-events';
+import { JobsStore } from '../../data/jobs.store';
+import { type Job, isAhead, isTerminal, progressOf } from '../../model/job';
+import { type JobAttempt, mergeAttempts, mismatchedAttempt } from '../../model/job-attempt';
+
+export const ATTEMPTS_REFRESH_MS = 1_000;
+
+const NOT_FOUND: number = HttpStatusCode.NotFound;
+const CONFLICT: number = HttpStatusCode.Conflict;
+const BACKGROUND = requestContext({ silent: true, noGlobalError: true });
+const CANCEL = requestContext({ noGlobalError: true });
+
+export type CancelState = 'idle' | 'requesting' | 'requested' | 'too-late';
+
+interface JobCardState {
+  readonly jobId: string | null;
+  readonly attempts: readonly JobAttempt[];
+  readonly notFound: boolean;
+  readonly cancelState: CancelState;
+  readonly cancelError: string | null;
+}
+
+const initialState: JobCardState = {
+  jobId: null,
+  attempts: [],
+  notFound: false,
+  cancelState: 'idle',
+  cancelError: null,
+};
+
+export const JobCardStore = signalStore(
+  withState(initialState),
+  withRequestStatus(),
+  withComputed((store, jobs = inject(JobsStore)) => {
+    const job = computed((): Job | undefined => {
+      const id = store.jobId();
+      return id === null ? undefined : jobs.entityMap()[id];
+    });
+    return {
+      job,
+      isTerminal: computed(() => {
+        const current = job();
+        return current !== undefined && isTerminal(current.status);
+      }),
+      mismatch: computed(() => mismatchedAttempt(job(), store.attempts())),
+    };
+  }),
+  withComputed((store) => ({
+    canCancel: computed(
+      () => store.job() !== undefined && !store.isTerminal() && store.cancelState() === 'idle',
+    ),
+    cancelPending: computed(() => store.cancelState() === 'requested' && !store.isTerminal()),
+  })),
+  withProps(() => ({ _cancels: new Subject<void>() })),
+  withMethods((store, api = inject(Api), jobs = inject(JobsStore), events = inject(JobEvents)) => {
+    const refreshes = new Subject<void>();
+    const retries = new Subject<void>();
+    let release = (): void => undefined;
+
+    const apply = (id: string, response: JobHttpResponse): void => {
+      if (store.jobId() !== id) {
+        return;
+      }
+      const { attempts, ...job } = response;
+      jobs.upsert([job]);
+      patchState(store, { attempts: mergeAttempts(store.attempts(), attempts ?? []) }, setLoaded());
+      const cached = jobs.byId(id);
+      if (cached !== undefined && isAhead(progressOf(cached), progressOf(job))) {
+        refreshes.next();
+      }
+    };
+
+    const fetch = (id: string, foreground: boolean): Observable<JobHttpResponse> =>
+      api.invoke(getJob, { jobId: id }, foreground ? undefined : BACKGROUND).pipe(
+        tap((response) => {
+          apply(id, response);
+        }),
+      );
+
+    const load = (id: string): Observable<unknown> => {
+      patchState(store, setLoading());
+      return fetch(id, true).pipe(
+        catchError((error: unknown) => {
+          if (error instanceof ApiError && error.status === NOT_FOUND) {
+            patchState(store, { notFound: true }, setLoaded());
+          } else {
+            patchState(store, setError(error));
+          }
+          return EMPTY;
+        }),
+      );
+    };
+
+    const live = (id: string): Observable<unknown> =>
+      merge(
+        events.updates$.pipe(filter((updates) => updates.some((update) => update.jobId === id))),
+        events.opened$,
+        refreshes,
+      ).pipe(
+        filter(() => store.isLoaded() && !store.notFound()),
+        throttleTime(ATTEMPTS_REFRESH_MS, asyncScheduler, { leading: true, trailing: true }),
+        switchMap(() => fetch(id, false).pipe(catchError(() => EMPTY))),
+      );
+
+    return {
+      show: rxMethod<string>(
+        pipe(
+          filter((id) => id !== store.jobId()),
+          tap((id) => {
+            release();
+            release = jobs.retain([id]);
+            patchState(store, { ...initialState, jobId: id });
+          }),
+          switchMap((id) =>
+            merge(
+              retries.pipe(
+                startWith(undefined),
+                switchMap(() => load(id)),
+              ),
+              live(id),
+            ),
+          ),
+        ),
+      ),
+      retry(): void {
+        retries.next();
+      },
+      cancel(): void {
+        store._cancels.next();
+      },
+      _handleCancels: rxMethod<unknown>(
+        exhaustMap(() => {
+          const id = store.jobId();
+          if (id === null || !store.canCancel()) {
+            return EMPTY;
+          }
+          patchState(store, { cancelState: 'requesting', cancelError: null });
+          return api.invoke(cancelJob, { jobId: id }, CANCEL).pipe(
+            tap(() => {
+              if (store.jobId() === id) {
+                patchState(store, { cancelState: 'requested' });
+              }
+            }),
+            catchError((error: unknown) => {
+              if (store.jobId() !== id) {
+                return EMPTY;
+              }
+              if (error instanceof ApiError && error.status === CONFLICT) {
+                patchState(store, { cancelState: 'too-late' });
+                refreshes.next();
+              } else {
+                patchState(store, {
+                  cancelState: 'idle',
+                  cancelError: error instanceof ApiError ? error.userMessage : String(error),
+                });
+              }
+              return EMPTY;
+            }),
+          );
+        }),
+      ),
+      _release(): void {
+        release();
+        release = (): void => undefined;
+      },
+    };
+  }),
+  withHooks({
+    onInit(store) {
+      store._handleCancels(store._cancels);
+    },
+    onDestroy(store) {
+      store._release();
+    },
+  }),
+);

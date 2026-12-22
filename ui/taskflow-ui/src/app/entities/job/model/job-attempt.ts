@@ -1,0 +1,47 @@
+import type { JobAttemptHttpResponse } from '@core/api/generated/models/job-attempt-http-response';
+import type { Job } from './job';
+import { isTerminal } from './job';
+
+export type JobAttempt = JobAttemptHttpResponse;
+
+function sameAttempt(a: JobAttempt, b: JobAttempt): boolean {
+  return (
+    a.attempt === b.attempt &&
+    a.workerId === b.workerId &&
+    a.result === b.result &&
+    a.exitCode === b.exitCode &&
+    a.error === b.error &&
+    a.startedAt === b.startedAt &&
+    a.finishedAt === b.finishedAt
+  );
+}
+
+export function mergeAttempts(
+  current: readonly JobAttempt[],
+  next: readonly JobAttempt[],
+): readonly JobAttempt[] {
+  const byNumber = new Map(current.map((attempt) => [attempt.attempt, attempt]));
+  const merged = [...next]
+    .sort((a, b) => a.attempt - b.attempt)
+    .map((attempt) => {
+      const previous = byNumber.get(attempt.attempt);
+      return previous !== undefined && sameAttempt(previous, attempt) ? previous : attempt;
+    });
+  const unchanged =
+    merged.length === current.length &&
+    merged.every((attempt, index) => attempt === current[index]);
+  return unchanged ? current : merged;
+}
+
+export function mismatchedAttempt(
+  job: Job | undefined,
+  attempts: readonly JobAttempt[],
+): JobAttempt | null {
+  if (job === undefined || !isTerminal(job.status)) {
+    return null;
+  }
+  const last = attempts.at(-1);
+  return last?.attempt === job.currentAttempt && last.result !== null && last.result !== job.status
+    ? last
+    : null;
+}
