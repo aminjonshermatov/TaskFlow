@@ -4,7 +4,8 @@ COPY . .
 RUN dotnet publish src/TaskFlow.Coordinator/TaskFlow.Coordinator.csproj \
     -c Release \
     -o /app/publish \
-    /p:UseAppHost=false
+    /p:UseAppHost=false \
+    /p:OpenApiGenerateDocuments=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app

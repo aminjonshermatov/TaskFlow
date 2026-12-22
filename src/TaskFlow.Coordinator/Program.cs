@@ -13,6 +13,10 @@ using TaskFlow.Persistence;
 using TaskFlow.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
+if (BuildTimeOpenApi.IsGenerating)
+{
+  builder.Configuration.AddInMemoryCollection(BuildTimeOpenApi.PlaceholderSettings);
+}
 
 builder.Services.AddDbContextHealthCheck();
 builder.AddServiceDefaults();
@@ -43,6 +47,11 @@ builder.Services.Configure<ExceptionHandlerOptions>(options =>
 builder.Services.ConfigureHttpJsonOptions(options =>
   options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict);
 builder.Services.AddTaskFlowOpenApi();
+
+if (BuildTimeOpenApi.IsGenerating)
+{
+  BuildTimeOpenApi.RemoveBackgroundServices(builder.Services);
+}
 
 var app = builder.Build();
 

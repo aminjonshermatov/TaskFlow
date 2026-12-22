@@ -11,6 +11,8 @@ public static class RetryOnNames
     (RetryOn.TimedOut, "timed_out"),
   ];
 
+  public static IReadOnlyList<string> All { get; } = [.. Names.Select(entry => entry.Name)];
+
   public static RetryOn? Parse(string name)
   {
     foreach (var (flag, flagName) in Names)
