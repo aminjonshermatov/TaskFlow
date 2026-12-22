@@ -1,6 +1,7 @@
 import { Location } from '@angular/common';
 import { computed, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { PageVisibility } from '@core/browser/page-visibility';
 import { Api } from '@core/api/generated/api';
 import { listJobs } from '@core/api/generated/fn/jobs/list-jobs';
 import {
@@ -29,20 +30,24 @@ import {
   debounceTime,
   defer,
   map,
+  skip,
   startWith,
   switchMap,
   tap,
+  timer,
 } from 'rxjs';
 import {
   DEFAULT_PAGE_SIZE,
   type JobListQuery,
   type PageSize,
   cursorsFrom,
+  matchesFilter,
   parseJobListQuery,
   toQueryParams,
 } from './job-list-query';
 
 export const RELOAD_DEBOUNCE_MS = 300;
+export const RELOAD_AFTER_HIDDEN_MS = 60_000;
 
 interface JobListState {
   readonly query: JobListQuery;
@@ -59,10 +64,6 @@ const initialState: JobListState = {
   nextAfter: null,
   newOnFirstPage: [],
 };
-
-function matchesFilter(status: JobStatus | null, update: JobUpdate): boolean {
-  return status === null || update.status === status;
-}
 
 export const JobListStore = signalStore(
   withState(initialState),
@@ -82,6 +83,19 @@ export const JobListStore = signalStore(
         return start === null ? null : start + ids().length - 1;
       }),
       newCount: computed(() => newOnFirstPage().length),
+    };
+  }),
+  withComputed(({ query, ids }) => {
+    const jobs = inject(JobsStore);
+    return {
+      staleCount: computed(() => {
+        const status = query().status;
+        const entities = jobs.entityMap();
+        return ids().filter((id) => {
+          const job = entities[id];
+          return job !== undefined && !isTerminal(job.status) && !matchesFilter(status, job.status);
+        }).length;
+      }),
     };
   }),
   withMethods((store) => {
@@ -187,6 +201,26 @@ export const JobListStore = signalStore(
           }
         }),
       ),
+      _reloadFirstPageAfterLongAbsence: rxMethod<boolean>((visibility) => {
+        let longAbsence = false;
+        return visibility.pipe(
+          skip(1),
+          switchMap((visible) => {
+            if (!visible) {
+              return timer(RELOAD_AFTER_HIDDEN_MS).pipe(
+                tap(() => {
+                  longAbsence = true;
+                }),
+              );
+            }
+            if (longAbsence && loadStarted && store.isFirstPage()) {
+              reloads.next();
+            }
+            longAbsence = false;
+            return EMPTY;
+          }),
+        );
+      }),
       _reloadOnLiveChanges: rxMethod<readonly JobUpdate[]>(
         tap((updates) => {
           const visible = new Set(store.ids());
@@ -198,7 +232,7 @@ export const JobListStore = signalStore(
       _trackUnknownJobs: rxMethod<readonly JobUpdate[]>(
         tap((unknown) => {
           const status = store.query().status;
-          const matching = unknown.filter((update) => matchesFilter(status, update));
+          const matching = unknown.filter((update) => matchesFilter(status, update.status));
           if (matching.length === 0) {
             return;
           }
@@ -232,6 +266,7 @@ export const JobListStore = signalStore(
       const events = inject(JobEvents);
       store._reloadWhenStreamOpens(events.opened$);
       store._reloadOnLiveChanges(events.updates$);
+      store._reloadFirstPageAfterLongAbsence(inject(PageVisibility).visible$);
       store._trackUnknownJobs(events.unknownJobs$);
       store._loadOnNavigationAndReload(store._followUrl());
     },
