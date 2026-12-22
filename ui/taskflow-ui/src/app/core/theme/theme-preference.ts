@@ -1,4 +1,5 @@
 import { DOCUMENT, DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { BROWSER_WINDOW } from '@shared/browser/browser-window';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -12,12 +13,13 @@ export function parseThemeMode(stored: string | null | undefined): ThemeMode {
 @Injectable({ providedIn: 'root' })
 export class ThemePreference {
   private readonly document = inject(DOCUMENT);
+  private readonly window = inject(BROWSER_WINDOW);
   private readonly modeState = signal<ThemeMode>(this.readStoredMode());
 
   readonly mode = this.modeState.asReadonly();
 
   constructor() {
-    const view = this.document.defaultView;
+    const view = this.window;
     const onStorage = (event: StorageEvent): void => {
       if (event.key === THEME_STORAGE_KEY || event.key === null) {
         this.apply(parseThemeMode(event.newValue));
@@ -46,7 +48,7 @@ export class ThemePreference {
 
   private readStoredMode(): ThemeMode {
     try {
-      return parseThemeMode(this.document.defaultView?.localStorage.getItem(THEME_STORAGE_KEY));
+      return parseThemeMode(this.window?.localStorage.getItem(THEME_STORAGE_KEY));
     } catch {
       return 'system';
     }
@@ -54,7 +56,7 @@ export class ThemePreference {
 
   private writeStoredMode(mode: ThemeMode): void {
     try {
-      const storage = this.document.defaultView?.localStorage;
+      const storage = this.window?.localStorage;
       if (mode === 'system') {
         storage?.removeItem(THEME_STORAGE_KEY);
       } else {

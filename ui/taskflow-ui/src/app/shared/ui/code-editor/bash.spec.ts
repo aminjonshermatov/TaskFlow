@@ -1,6 +1,6 @@
 import { CompletionContext } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
-import { bash, bashCompletions, bashIndentColumns, declaredVariables, lastCommand } from './bash';
+import { bash, bashCompletions, bashIndentColumns, declaredVariables, scanLine } from './bash';
 
 function complete(doc: string, explicit = false) {
   const state = EditorState.create({ doc, extensions: [bash()] });
@@ -94,9 +94,30 @@ describe('bash support', () => {
     });
 
     it('splits the line into commands outside quotes', () => {
-      expect(lastCommand('if a "b; c"; then # x').words).toEqual(['then']);
-      expect(lastCommand('echo "a b" c').words).toEqual(['echo', 'a b', 'c']);
-      expect(lastCommand("f() { # '").endsWithBracket).toBe(true);
+      expect(scanLine('if a "b; c"; then # x').words).toEqual(['then']);
+      expect(scanLine('echo "a b" c').words).toEqual(['echo', 'a b', 'c']);
+      expect(scanLine("f() { # '").endsWithBracket).toBe(true);
+    });
+
+    it('keeps redirections with & inside one command', () => {
+      expect(scanLine('make 2>&1').words).toEqual(['make', '2>&1']);
+      expect(scanLine('make &>log').words).toEqual(['make', '&>log']);
+      expect(scanLine('echo x >&2').words).toEqual(['echo', 'x', '>&2']);
+      expect(scanLine('sleep 1 & wait').words).toEqual(['wait']);
+    });
+
+    it('cuts the comment only outside quotes', () => {
+      expect(scanLine('echo "a #1" # note')).toMatchObject({
+        code: 'echo "a #1"',
+        inComment: true,
+      });
+      expect(scanLine('echo a#b')).toMatchObject({ code: 'echo a#b', inComment: false });
+      expect(scanLine('echo "open')).toMatchObject({ quote: '"', inComment: false });
+    });
+
+    it('closes a case branch whose command has # in quotes', () => {
+      expect(bashIndentColumns('*) echo "a #1" ;;', 4, 'esac', 4)).toBe(0);
+      expect(bashIndentColumns('start) echo "#" ;;', 4, 'stop)', 4)).toBe(4);
     });
 
     it('ignores comments when looking for then/do', () => {
@@ -135,6 +156,10 @@ describe('bash support', () => {
 
     it('completes ${NAME} after the brace', () => {
       expect(complete('X=1; echo ${')?.from).toBe('X=1; echo ${'.length);
+    });
+
+    it('stays quiet in a comment that starts after a separator', () => {
+      expect(complete('echo x;# ec', true)).toBeNull();
     });
 
     it('stays quiet inside comments and single quotes', () => {

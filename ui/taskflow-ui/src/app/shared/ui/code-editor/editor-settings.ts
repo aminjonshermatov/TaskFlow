@@ -1,13 +1,5 @@
-import { isPlatformBrowser } from '@angular/common';
-import {
-  DOCUMENT,
-  DestroyRef,
-  Injectable,
-  InjectionToken,
-  PLATFORM_ID,
-  inject,
-  signal,
-} from '@angular/core';
+import { DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { BROWSER_WINDOW } from '@shared/browser/browser-window';
 
 export const TAB_SIZES = [2, 4, 8] as const;
 export const EDITOR_KEYMAPS = ['default', 'vim', 'emacs'] as const;
@@ -31,16 +23,13 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettingsValue = {
 
 export const EDITOR_SETTINGS_KEY = 'tf.editor-settings';
 
-const browserWindow = (): Window | null =>
-  isPlatformBrowser(inject(PLATFORM_ID)) ? inject(DOCUMENT).defaultView : null;
-
 export const EDITOR_SETTINGS_STORAGE = new InjectionToken<Storage | null>(
   'EDITOR_SETTINGS_STORAGE',
   {
     providedIn: 'root',
     factory: () => {
       try {
-        return browserWindow()?.localStorage ?? null;
+        return inject(BROWSER_WINDOW)?.localStorage ?? null;
       } catch {
         return null;
       }
@@ -50,7 +39,7 @@ export const EDITOR_SETTINGS_STORAGE = new InjectionToken<Storage | null>(
 
 export const EDITOR_SETTINGS_EVENTS = new InjectionToken<EventTarget | null>(
   'EDITOR_SETTINGS_EVENTS',
-  { providedIn: 'root', factory: browserWindow },
+  { providedIn: 'root', factory: () => inject(BROWSER_WINDOW) },
 );
 
 function oneOf<T>(allowed: readonly T[], value: unknown, fallback: T): T {
