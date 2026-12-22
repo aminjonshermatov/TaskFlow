@@ -25,6 +25,8 @@ export const LOG_ROW_HEIGHT = 20;
 export const HISTORY_PREFETCH_ROWS = 50;
 export const OVERSCAN_ROWS = 20;
 
+let nextId = 0;
+
 interface Anchor {
   readonly key: string;
   readonly within: number;
@@ -42,6 +44,7 @@ export class LogTerminal {
   readonly jobId = input.required<string>();
   readonly currentAttempt = input(0);
 
+  protected readonly id = `tf-log-terminal-${String(nextId++)}`;
   protected readonly store = inject(LogStore);
   protected readonly rowHeight = LOG_ROW_HEIGHT;
   protected readonly maxChars = MAX_RENDERED_CHARS;

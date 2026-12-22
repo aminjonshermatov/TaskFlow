@@ -10,7 +10,7 @@ import { Notifier } from '@core/notifications/notifier';
 import { FRAME_SCHEDULER } from '@core/rx/buffer-per-frame';
 import { SseClient, type SseNotification, SseStaleError } from '@core/sse/sse-client';
 import { Observable, type Subscriber } from 'rxjs';
-import { LOG_STREAM_RETRY_MS, LogStore } from './log.store';
+import { LOG_STREAM_RETRY_MS, LogStore, WINDOW_LINES } from './log.store';
 
 const ID = '0194f3a2-0000-7000-8000-0000000000e1';
 
@@ -326,6 +326,33 @@ describe('LogStore', () => {
     await frame();
 
     expect(store.rows().at(-1)?.kind).toBe('line');
+  });
+
+  it('keeps the window within the budget left after the recent buffer', async () => {
+    await openWith([]);
+
+    connection().next(log(1, 0, 12_000));
+    await frame();
+
+    expect(store.window().lines.length + store.window().tail.length).toBeLessThanOrEqual(
+      WINDOW_LINES,
+    );
+  });
+
+  it('does not lose fresh lines of an attempt when switching away and back', async () => {
+    await openWith(lines(1, 0, 1));
+    connection().next(log(1, 2, 2));
+    await frame();
+
+    store.setLastAttempt(2);
+    store.selectAttempt(2);
+    pageRequest().flush({ lines: [], nextBefore: null });
+    await settle();
+    store.selectAttempt(1);
+    pageRequest().flush({ lines: lines(1, 0, 1), nextBefore: null });
+    await settle();
+
+    expect(keys()).toEqual(['1:0', '1:1', '1:2', '1:3']);
   });
 
   it('closes the stream when the job changes', async () => {

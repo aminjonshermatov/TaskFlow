@@ -39,6 +39,32 @@ describe('bash support', () => {
       expect(bashIndentColumns(previous, indent, after, 4)).toBe(expected);
     });
 
+    it('keeps one-line case branches on the same level', () => {
+      const lines = ['case "$1" in'];
+      let indent = 0;
+      for (const next of ['start) run ;;', 'stop) halt ;;', 'status) show ;;', 'esac']) {
+        const previous = lines.at(-1) ?? '';
+        indent = bashIndentColumns(previous.trim(), indent, next, 4);
+        lines.push(' '.repeat(indent) + next);
+      }
+
+      expect(lines).toEqual([
+        'case "$1" in',
+        '    start) run ;;',
+        '    stop) halt ;;',
+        '    status) show ;;',
+        'esac',
+      ]);
+    });
+
+    it('indents the body of a branch whose command starts on the pattern line', () => {
+      expect(bashIndentColumns('start) run', 4, '', 4)).toBe(8);
+    });
+
+    it('treats a trailing then or do in plain text as an opener (known heuristic limit)', () => {
+      expect(bashIndentColumns('echo then', 0, '', 4)).toBe(4);
+    });
+
     it('ignores comments when looking for then/do', () => {
       expect(bashIndentColumns('echo x # then', 0, '', 4)).toBe(0);
       expect(bashIndentColumns('if x; then # comment', 0, '', 4)).toBe(4);

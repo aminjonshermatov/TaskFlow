@@ -11,6 +11,8 @@ import {
   type TabSize,
 } from './editor-settings';
 
+export const ESCAPE_TAB_WINDOW_MS = 2_000;
+
 @Component({
   selector: 'tf-code-editor',
   imports: [CodeMirrorView, MatIcon, MatIconButton],
@@ -115,6 +117,8 @@ import {
           (keyup)="rememberFocus($event)"
           (click)="rememberFocus($event)"
           (blur)="onFallbackBlur()"
+          (keydown.tab)="onFallbackTab($event)"
+          (keydown.escape)="onFallbackEscape()"
           (keydown.control.enter)="onFallbackSubmit($event)"
           (keydown.meta.enter)="onFallbackSubmit($event)"
         ></textarea>
@@ -233,6 +237,7 @@ export class CodeEditor implements FormValueControl<string> {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   protected readonly settings = inject(EditorSettings);
   protected readonly settingsOpen = signal(false);
+  private escapeUntil = 0;
   protected readonly tabSizes = TAB_SIZES;
   protected readonly keymaps = EDITOR_KEYMAPS;
   protected readonly keymapLabels: Readonly<Record<EditorKeymap, string>> = {
@@ -284,6 +289,28 @@ export class CodeEditor implements FormValueControl<string> {
   protected onFallbackBlur(): void {
     this.fallbackFocus.set(null);
     this.touch.emit();
+  }
+
+  protected onFallbackEscape(): void {
+    this.escapeUntil = Date.now() + ESCAPE_TAB_WINDOW_MS;
+  }
+
+  protected onFallbackTab(event: Event): void {
+    if (Date.now() <= this.escapeUntil) {
+      this.escapeUntil = 0;
+      return;
+    }
+    event.preventDefault();
+    const textarea = event.target as HTMLTextAreaElement;
+    const { tabSize, indentWithTabs } = this.settings.value();
+    textarea.setRangeText(
+      indentWithTabs ? '\t' : ' '.repeat(tabSize),
+      textarea.selectionStart,
+      textarea.selectionEnd,
+      'end',
+    );
+    this.value.set(textarea.value);
+    this.rememberFocus(event);
   }
 
   protected onFallbackSubmit(event: Event): void {

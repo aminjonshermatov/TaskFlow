@@ -61,6 +61,27 @@ describe('CodeEditor', () => {
     expect(host.submits).toBe(1);
   });
 
+  it('indents with Tab in the textarea too, and lets Escape then Tab leave it', async () => {
+    const { fixture, host, element } = await render();
+    const textarea = element.querySelector('textarea');
+    if (textarea === null) {
+      throw new Error('no textarea');
+    }
+    textarea.setSelectionRange(0, 0);
+
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
+    textarea.dispatchEvent(tab);
+    await fixture.whenStable();
+    expect(tab.defaultPrevented).toBe(true);
+    expect(host.command()).toBe('\techo hi');
+
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    const leave = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
+    textarea.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(false);
+    expect(host.command()).toBe('\techo hi');
+  });
+
   it('loads CodeMirror lazily and keeps the value in sync both ways', async () => {
     const { fixture, host, element } = await render();
     const [block] = await fixture.getDeferBlocks();

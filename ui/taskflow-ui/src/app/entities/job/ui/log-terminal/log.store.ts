@@ -34,6 +34,7 @@ export const LOG_PAGE_SIZE = 500;
 export const MAX_CATCH_UP_PAGES = Math.ceil(MAX_LOG_LINES / LOG_PAGE_SIZE);
 export const LOG_STREAM_RETRY_MS = 5_000;
 export const RECENT_LINES = 1_000;
+export const WINDOW_LINES = MAX_LOG_LINES - RECENT_LINES;
 
 const HISTORY = requestContext({ noGlobalError: true });
 
@@ -156,7 +157,7 @@ export const LogStore = signalStore(
           return;
         }
         patchState(store, {
-          window: applyCatchUp(store.window(), fetched, gapAfter, reached, exhausted),
+          window: applyCatchUp(store.window(), fetched, gapAfter, reached, exhausted, WINDOW_LINES),
           historyError: null,
         });
       };
@@ -172,7 +173,8 @@ export const LogStore = signalStore(
           if (lines.length === 0) {
             return;
           }
-          recent = keepNewest(mergeLines(recent, sortLines([...lines])), RECENT_LINES);
+          const others = lines.filter((line) => line.attempt !== store.attempt());
+          recent = keepNewest(mergeLines(recent, sortLines(others)), RECENT_LINES);
           const latest = Math.max(store.latestSeen(), ...lines.map((line) => line.attempt));
           if (latest !== store.latestSeen()) {
             patchState(store, { latestSeen: latest });
@@ -190,7 +192,7 @@ export const LogStore = signalStore(
               ? own.length
               : own.filter((line) => compareKeys(line, last) > 0).length;
           patchState(store, {
-            window: applyLive(before, own, store.evict()),
+            window: applyLive(before, own, store.evict(), WINDOW_LINES),
             newCount: store.following() ? 0 : store.newCount() + fresh,
           });
         };
@@ -246,7 +248,12 @@ export const LogStore = signalStore(
             const own = ownLines(page.lines, attempt);
             const crossed = own.length < page.lines.length;
             patchState(store, {
-              window: applyOlder(store.window(), own, page.nextBefore === null || crossed),
+              window: applyOlder(
+                store.window(),
+                own,
+                page.nextBefore === null || crossed,
+                WINDOW_LINES,
+              ),
               historyError: null,
             });
           }
@@ -296,6 +303,12 @@ export const LogStore = signalStore(
           if (attempt === store.attempt()) {
             return;
           }
+          const leaving = store.window();
+          const leavingLines = leaving.atTail ? leaving.lines : leaving.tail;
+          recent = keepNewest(
+            mergeLines(recent, keepNewest(leavingLines, RECENT_LINES)),
+            RECENT_LINES,
+          );
           generation++;
           retryHistory = null;
           pendingGap = null;
@@ -323,7 +336,11 @@ export const LogStore = signalStore(
           again?.();
         },
         follow(): void {
-          patchState(store, { window: reattach(store.window()), following: true, newCount: 0 });
+          patchState(store, {
+            window: reattach(store.window(), WINDOW_LINES),
+            following: true,
+            newCount: 0,
+          });
           const id = store.jobId();
           if (pendingGap !== null && id !== null) {
             const gapAfter = pendingGap;

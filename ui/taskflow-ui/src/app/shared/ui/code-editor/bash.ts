@@ -9,7 +9,7 @@ import { shell } from '@codemirror/legacy-modes/mode/shell';
 import type { Extension } from '@codemirror/state';
 
 const OPENS = /(?:^|[\s;])(?:then|do|else|in)$|[{(]$/;
-const CASE_PATTERN = /^[^()\s][^()]*\)$/;
+const CASE_BRANCH = /^[^()\s][^()]*\)/;
 const ENDS_CASE_BRANCH = /(?:;;&?|;&)$/;
 const CLOSES = /^(?:(?:fi|done|esac|else|elif)\b|[})])/;
 const INDENT_ON_INPUT = /^\s*(?:fi|done|esac|else|elif|\}|\)|;;)$/;
@@ -27,9 +27,13 @@ export function bashIndentColumns(
   let columns = previousIndent;
   if (previousLine !== null) {
     const previous = code(previousLine);
-    if (OPENS.test(previous) || CASE_PATTERN.test(previous)) {
+    const branch = CASE_BRANCH.test(previous);
+    const endsBranch = ENDS_CASE_BRANCH.test(previous);
+    if (branch && !endsBranch) {
       columns += unit;
-    } else if (ENDS_CASE_BRANCH.test(previous)) {
+    } else if (!branch && OPENS.test(previous)) {
+      columns += unit;
+    } else if (!branch && endsBranch) {
       columns -= unit;
     }
   }
