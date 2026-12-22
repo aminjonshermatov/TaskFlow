@@ -17,7 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      code: ${{ steps.diff.outputs.code }}
+      dotnet: ${{ steps.diff.outputs.dotnet }}
+      ui: ${{ steps.diff.outputs.ui }}
 
     steps:
       - name: Checkout
@@ -25,7 +26,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect changes outside docs
+      - name: Detect .NET and UI changes
         id: diff
         shell: bash
         env:
@@ -43,34 +44,45 @@ jobs:
             base="$PUSH_BEFORE"
           fi
 
-          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            echo "No usable base commit ($base): running everything."
-            echo "code=true" >> "$GITHUB_OUTPUT"
+          run_everything() {
+            echo "$1: running everything."
+            { echo "dotnet=true"; echo "ui=true"; } >> "$GITHUB_OUTPUT"
             exit 0
+          }
+
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            run_everything "No usable base commit ($base)"
           fi
 
           if ! changed=$(git diff --name-only "$range"); then
-            echo "git diff $range failed: running everything."
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
+            run_everything "git diff $range failed"
           fi
 
-          code=false
+          dotnet=false
+          ui=false
           while IFS= read -r file; do
             [ -n "$file" ] || continue
             case "$file" in
-              docs/*|*.md|.claude/*|LICENSE) echo "  skip: $file" ;;
-              *) echo "  code: $file"; code=true ;;
+              docs/*|*.md|.claude/*|LICENSE)
+                echo "  skip:   $file" ;;
+              .github/workflows/ci.yml)
+                echo "  both:   $file"; dotnet=true; ui=true ;;
+              src/TaskFlow.Coordinator/openapi.json)
+                echo "  both:   $file (API contract)"; dotnet=true; ui=true ;;
+              ui/*)
+                echo "  ui:     $file"; ui=true ;;
+              *)
+                echo "  dotnet: $file"; dotnet=true ;;
             esac
           done <<< "$changed"
 
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "### Changes outside docs: $code" >> "$GITHUB_STEP_SUMMARY"
+          { echo "dotnet=$dotnet"; echo "ui=$ui"; } >> "$GITHUB_OUTPUT"
+          { echo "### Changes"; echo "- .NET: $dotnet"; echo "- UI: $ui"; } >> "$GITHUB_STEP_SUMMARY"
 
   build-and-test:
     name: build-and-test
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ needs.changes.outputs.dotnet == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -190,7 +202,7 @@ jobs:
   e2e:
     name: e2e (M1 + M2 + M3 acceptance)
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ needs.changes.outputs.dotnet == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -247,7 +259,7 @@ jobs:
   docker:
     name: docker (${{ matrix.service }})
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ needs.changes.outputs.dotnet == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -274,7 +286,7 @@ jobs:
   ui:
     name: ui
     needs: changes
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ needs.changes.outputs.ui == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
