@@ -28,7 +28,8 @@
     "prelint": "npm run -s gen:api",
     "lint": "ng lint",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@angular/cdk": "^22.3.4",
@@ -60,6 +61,8 @@
     "@angular/localize": "^22.3.4",
     "@eslint/js": "^10.0.1",
     "@material-symbols/svg-400": "^0.51.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
     "angular-eslint": "22.8.0",
     "eslint": "^10.14.0",
     "eslint-import-resolver-typescript": "^4.4.6",
