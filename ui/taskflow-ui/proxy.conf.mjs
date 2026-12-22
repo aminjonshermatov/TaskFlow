@@ -5,5 +5,14 @@ export default {
     target,
     secure: false,
     changeOrigin: false,
+    configure: (proxy) => {
+      proxy.on('proxyRes', (proxyRes, _request, response) => {
+        proxyRes.on('close', () => {
+          if (!response.writableEnded) {
+            response.destroy();
+          }
+        });
+      });
+    },
   },
 };

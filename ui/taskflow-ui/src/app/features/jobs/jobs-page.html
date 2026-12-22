@@ -1,0 +1,121 @@
+<h1 class="tf-page-title" i18n="@@jobs.title">Jobs</h1>
+
+<div
+  class="tf-jobs__filter"
+  role="group"
+  i18n-aria-label="@@jobs.filter"
+  aria-label="Фильтр по статусу"
+>
+  <button
+    type="button"
+    class="tf-jobs__chip"
+    [attr.aria-pressed]="store.query().status === null"
+    (click)="store.setStatus(null)"
+    i18n="@@jobs.filter.all"
+  >
+    Все
+  </button>
+  @for (status of statuses; track status) {
+    <button
+      type="button"
+      class="tf-jobs__chip"
+      [attr.aria-pressed]="store.query().status === status"
+      (click)="store.setStatus(status)"
+    >
+      {{ views[status].label }}
+    </button>
+  }
+</div>
+
+@if (store.newCount() > 0 && !store.isFirstPage()) {
+  <div class="tf-jobs__notice" role="status">
+    <span i18n="@@jobs.newOnFirstPage"
+      >{store.newCount(), plural,
+        one {{{ store.newCount() }} новый job}
+        few {{{ store.newCount() }} новых job-а}
+        many {{{ store.newCount() }} новых job-ов}
+        other {{{ store.newCount() }} новых job-а}
+      }
+      на первой странице</span
+    >
+    <button matButton type="button" (click)="store.first()" i18n="@@jobs.toFirstPage">
+      В начало
+    </button>
+  </div>
+}
+
+@if (store.error()) {
+  <div class="tf-jobs__problem" role="status">
+    <span i18n="@@jobs.loadFailed">Не удалось загрузить список job-ов.</span>
+    <button matButton="tonal" type="button" (click)="store.reload()" i18n="@@jobs.retry">
+      Повторить
+    </button>
+  </div>
+}
+
+<div class="tf-jobs__table" role="table" i18n-aria-label="@@jobs.table" aria-label="Job-ы">
+  <div role="rowgroup">
+    <div class="tf-jobs__header" role="row">
+      <div role="columnheader" i18n="@@jobs.column.status">Статус</div>
+      <div role="columnheader" i18n="@@jobs.column.command">Команда</div>
+      <div role="columnheader" i18n="@@jobs.column.attempt">Попытка</div>
+      <div role="columnheader" i18n="@@jobs.column.created">Создан</div>
+      <div role="columnheader" i18n="@@jobs.column.startAt">Старт</div>
+      <div role="columnheader" i18n="@@jobs.column.finished">Завершён</div>
+    </div>
+  </div>
+  <div role="rowgroup">
+    @for (id of store.ids(); track id) {
+      <tf-job-row [jobId]="id" [statusFilter]="store.query().status" />
+    }
+  </div>
+</div>
+
+@if (store.ids().length === 0) {
+  @if (store.isLoading()) {
+    <p class="tf-jobs__hint" i18n="@@jobs.loading">Загружаем job-ы…</p>
+  } @else if (!store.error()) {
+    <p class="tf-jobs__hint" i18n="@@jobs.empty">Job-ов нет.</p>
+  }
+}
+
+<nav class="tf-jobs__pager" i18n-aria-label="@@jobs.pager" aria-label="Страницы">
+  <label class="tf-jobs__size">
+    <span i18n="@@jobs.pageSize">На странице</span>
+    <select (change)="changeLimit($event)">
+      @for (size of pageSizes; track size) {
+        <option [value]="size" [selected]="size === store.query().limit">{{ size }}</option>
+      }
+    </select>
+  </label>
+  @if (store.rangeStart() !== null && store.ids().length > 0) {
+    <span class="tf-jobs__range">{{ store.rangeStart() }}–{{ store.rangeEnd() }}</span>
+  }
+  <button
+    matButton
+    type="button"
+    [disabled]="store.isFirstPage()"
+    (click)="store.first()"
+    i18n="@@jobs.first"
+  >
+    В начало
+  </button>
+  <button
+    matButton="tonal"
+    type="button"
+    [disabled]="store.isFirstPage()"
+    (click)="store.previous()"
+    i18n="@@jobs.previous"
+  >
+    Назад
+  </button>
+  <button
+    matButton="tonal"
+    type="button"
+    [disabled]="store.nextAfter() === null"
+    (click)="store.next()"
+    i18n="@@jobs.next"
+  >
+    Вперёд
+  </button>
+</nav>

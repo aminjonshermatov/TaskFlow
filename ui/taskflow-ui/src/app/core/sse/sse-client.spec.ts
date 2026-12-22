@@ -8,6 +8,8 @@ import {
   SseClosedError,
   type SseNotification,
   SseParseError,
+  SSE_STALE_AFTER_MS,
+  SseStaleError,
 } from './sse-client';
 
 interface TestMessages {
@@ -159,5 +161,32 @@ describe('SseClient', () => {
     source.emit('update', 'not json');
 
     expect(outcome.error).toBeInstanceOf(SseParseError);
+  });
+
+  it('gives up on a connection that stays silent, even without a close from the server', () => {
+    vi.useFakeTimers();
+    const { outcome, source } = connect();
+    source.emit('open');
+
+    vi.advanceTimersByTime(SSE_STALE_AFTER_MS - 1);
+    source.emit('ping', '{}');
+    vi.advanceTimersByTime(SSE_STALE_AFTER_MS - 1);
+    expect(outcome.error).toBeUndefined();
+
+    vi.advanceTimersByTime(1);
+    expect(outcome.error).toBeInstanceOf(SseStaleError);
+    expect(source.closed).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it('stops watching after the subscriber leaves', () => {
+    vi.useFakeTimers();
+    const { outcome, subscription } = connect();
+
+    subscription.unsubscribe();
+    vi.advanceTimersByTime(SSE_STALE_AFTER_MS * 2);
+
+    expect(outcome.error).toBeUndefined();
+    vi.useRealTimers();
   });
 });
