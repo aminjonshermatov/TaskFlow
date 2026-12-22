@@ -7,6 +7,7 @@ import {
   draftToSpec,
   jobSpecSchema,
   jobSpecServerErrors,
+  parseLocalDateTime,
   sameTerms,
   specToDraft,
   termsOf,
@@ -74,6 +75,26 @@ describe('job spec', () => {
   it('treats an invalid start time as missing instead of throwing', () => {
     expect(() => draftToSpec(draft({ startMode: 'at', startAt: 'not a date' }))).not.toThrow();
     expect(draftToSpec(draft({ startMode: 'at', startAt: 'not a date' })).startAt).toBeNull();
+  });
+
+  it.each([
+    ['a number', '1'],
+    ['a month name', 'May 1'],
+    ['a date without time', '2030-05-01'],
+    ['a day past the end of the month', '2030-02-30T10:00'],
+    ['hour 24', '2030-05-01T24:00'],
+    ['minute 60', '2030-05-01T10:60'],
+    ['an offset', '2030-05-01T10:00Z'],
+  ])('rejects %s instead of guessing a date', (_case, value) => {
+    expect(parseLocalDateTime(value)).toBeNull();
+  });
+
+  it('reads the date-time field format as local time, seconds and milliseconds included', () => {
+    expect(parseLocalDateTime('2030-05-01T09:30')).toEqual(new Date(2030, 4, 1, 9, 30));
+    expect(parseLocalDateTime('2030-05-01T09:30:15.5')).toEqual(
+      new Date(2030, 4, 1, 9, 30, 15, 500),
+    );
+    expect(parseLocalDateTime('2028-02-29T00:00')).toEqual(new Date(2028, 1, 29));
   });
 
   it('round-trips a spec through the draft', () => {

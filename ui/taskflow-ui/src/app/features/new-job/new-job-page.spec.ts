@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { ApplicationRef, Component } from '@angular/core';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { DeferBlockBehavior, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
@@ -11,6 +11,7 @@ import { Notifier } from '@core/notifications/notifier';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import { jobFixture } from '@entities/job/testing/job-fixtures';
 import type NewJobPage from './new-job-page';
+import { firstValueFrom } from 'rxjs';
 
 @Component({ template: '' })
 class JobCardStub {}
@@ -314,16 +315,13 @@ describe('NewJobPage', () => {
     await typeCommand('echo hi');
 
     clickCreate();
-    let stable = false;
-    void settle().then(() => {
-      stable = true;
-    });
-    await new Promise((resolve) => setTimeout(resolve));
-    expect(stable).toBe(false);
+    const isStable = (): Promise<boolean> =>
+      firstValueFrom(TestBed.inject(ApplicationRef).isStable);
+    expect(await isStable()).toBe(false);
 
     submitRequest().flush(jobFixture({ id: JOB_ID }));
     await settle();
-    expect(stable).toBe(true);
+    expect(await isStable()).toBe(true);
     expect(TestBed.inject(Router).url).toBe(`/jobs/${JOB_ID}`);
   });
 

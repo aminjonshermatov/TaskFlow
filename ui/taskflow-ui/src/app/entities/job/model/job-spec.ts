@@ -67,12 +67,30 @@ export function defaultJobSpecDraft(): JobSpecDraft {
   };
 }
 
+const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
+
 export function parseLocalDateTime(value: string): Date | null {
-  if (value === '') {
+  const match = LOCAL_DATE_TIME.exec(value);
+  if (match === null) {
     return null;
   }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  const part = (index: number): number => Number(match[index] ?? 0);
+  const [year, month, day, hours, minutes, seconds] = [
+    part(1),
+    part(2),
+    part(3),
+    part(4),
+    part(5),
+    part(6),
+  ];
+  if (hours > 23 || minutes > 59 || seconds > 59) {
+    return null;
+  }
+  const milliseconds = Number((match[7] ?? '').padEnd(3, '0'));
+  const date = new Date(year, month - 1, day, hours, minutes, seconds, milliseconds);
+  const sameDay =
+    date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+  return sameDay ? date : null;
 }
 
 export function draftToSpec(draft: JobSpecDraft): JobSpec {
