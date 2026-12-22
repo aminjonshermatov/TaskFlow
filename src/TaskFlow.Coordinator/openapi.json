@@ -25,6 +25,10 @@
                       "$ref": "#/components/schemas/SsePingHttpResponse"
                     }
                   ]
+                },
+                "x-sse-events": {
+                  "job-updated": "JobUpdatedHttpResponse",
+                  "ping": "SsePingHttpResponse"
                 }
               }
             }
@@ -419,6 +423,11 @@
                       "$ref": "#/components/schemas/SsePingHttpResponse"
                     }
                   ]
+                },
+                "x-sse-events": {
+                  "log": "JobLogEventHttpResponse",
+                  "end": "JobLogEndHttpResponse",
+                  "ping": "SsePingHttpResponse"
                 }
               }
             }

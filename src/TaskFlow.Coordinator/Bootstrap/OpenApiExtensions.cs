@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
@@ -14,6 +15,7 @@ namespace TaskFlow.Coordinator.Bootstrap;
 internal static class OpenApiExtensions
 {
   public const string DocumentTitle = "TaskFlow Coordinator API";
+  public const string SseEventsExtension = "x-sse-events";
 
   private const string StatusName = "status";
   private const string SseItemSchemaPrefix = "SseItemOf";
@@ -143,6 +145,9 @@ internal static class OpenApiExtensions
     }
 
     eventStream.Schema = new OpenApiSchema { OneOf = schemas };
+    eventStream.Extensions ??= new Dictionary<string, IOpenApiExtension>();
+    eventStream.Extensions[SseEventsExtension] = new JsonNodeExtension(
+      new JsonObject(events.Select(e => KeyValuePair.Create(e.Event, (JsonNode?)JsonValue.Create(e.Data.Name)))));
     if (ok is OpenApiResponse response)
     {
       response.Description = "Server-sent events. " + string.Join("; ", events.Select(e => $"`{e.Event}` → {e.Data.Name} ({e.Meaning})")) + ".";

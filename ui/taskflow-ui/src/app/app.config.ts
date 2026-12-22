@@ -12,6 +12,7 @@ import {
 } from '@angular/router';
 import { provideAppConfig } from '@core/config/app-config';
 import { GlobalErrorHandler } from '@core/errors/global-error-handler';
+import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
 import { AppTitleStrategy } from '@core/routing/app-title-strategy';
 import { IntentPreloading } from '@core/routing/intent-preloading';
@@ -22,6 +23,7 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     { provide: ErrorHandler, useClass: GlobalErrorHandler },
     provideAppConfig(),
+    provideTaskFlowHttp(),
     provideIcons(),
     provideRouter(
       routes,
