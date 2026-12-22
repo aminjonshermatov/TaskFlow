@@ -28,7 +28,7 @@
 </div>
 
 @if (store.newCount() > 0 && !store.isFirstPage()) {
-  <div class="tf-jobs__notice" role="status">
+  <div class="tf-jobs__notice tf-jobs__notice--new" role="status">
     <span i18n="@@jobs.newOnFirstPage"
       >{store.newCount(), plural,
         one {{{ store.newCount() }} новый job}
@@ -40,6 +40,26 @@
     >
     <button matButton type="button" (click)="store.first()" i18n="@@jobs.toFirstPage">
       В начало
+    </button>
+  </div>
+}
+
+@if (store.staleCount() > 0) {
+  <div class="tf-jobs__notice tf-jobs__notice--stale" role="status">
+    <span i18n="@@jobs.staleRows">{store.staleCount(), plural,
+      one {{{ store.staleCount() }} job больше не подходит под фильтр}
+      few {{{ store.staleCount() }} job-а больше не подходят под фильтр}
+      many {{{ store.staleCount() }} job-ов больше не подходят под фильтр}
+      other {{{ store.staleCount() }} job-а больше не подходят под фильтр}
+    }</span>
+    <button
+      matButton
+      type="button"
+      [disabled]="store.isLoading()"
+      (click)="store.reload()"
+      i18n="@@jobs.refresh"
+    >
+      Обновить
     </button>
   </div>
 }

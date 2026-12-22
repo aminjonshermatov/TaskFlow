@@ -6,13 +6,14 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { JobPageHttpResponse } from '@core/api/generated/models/job-page-http-response';
 import { provideApi } from '@core/api/provide-api';
+import { PageVisibility } from '@core/browser/page-visibility';
 import { APP_CONFIG } from '@core/config/app-config';
 import { provideIcons } from '@core/icons/icons';
 import { JobEvents } from '@entities/job/data/job-events';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import type { JobUpdate } from '@entities/job/model/job';
 import { jobFixture, updateFixture } from '@entities/job/testing/job-fixtures';
-import { Subject } from 'rxjs';
+import { BehaviorSubject, Subject } from 'rxjs';
 import { JobListStore, RELOAD_DEBOUNCE_MS } from './job-list.store';
 import JobsPage from './jobs-page';
 
@@ -30,9 +31,11 @@ describe('JobsPage', () => {
     updates$: Subject<readonly JobUpdate[]>;
     unknownJobs$: Subject<readonly JobUpdate[]>;
   };
+  let visible$: BehaviorSubject<boolean>;
 
   beforeEach(() => {
     events = { opened$: new Subject(), updates$: new Subject(), unknownJobs$: new Subject() };
+    visible$ = new BehaviorSubject(true);
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'jobs', component: JobsPage }]),
@@ -45,6 +48,7 @@ describe('JobsPage', () => {
           useValue: { apiBaseUrl: '', httpRetryDelaysMs: [], workersPollIntervalMs: 5_000 },
         },
         { provide: JobEvents, useValue: events },
+        { provide: PageVisibility, useValue: { visible$ } },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -270,6 +274,62 @@ describe('JobsPage', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]?.classList.contains('tf-job-row--muted')).toBe(true);
     expect(rows[1]?.classList.contains('tf-job-row--muted')).toBe(false);
+  });
+
+  it('counts rows that left the filter and refreshes the page on request', async () => {
+    const { store, settle, element } = await open('/jobs?status=running');
+    backend.expectOne(listRequest(null)).flush(page(['j1', 'j2', 'j3'], null));
+    await settle();
+    const stale = (): HTMLElement | null => element().querySelector('.tf-jobs__notice--stale');
+    expect(stale()).toBeNull();
+
+    TestBed.inject(JobsStore).applyUpdates([
+      updateFixture('j1', 'retrying', 1),
+      updateFixture('j3', 'succeeded', 1),
+    ]);
+    await settle();
+    expect(store.staleCount()).toBe(2);
+    stale()?.querySelector('button')?.click();
+    await afterDebounce();
+
+    backend.expectOne(listRequest(null)).flush(page(['j2'], null));
+    await settle();
+    expect(store.staleCount()).toBe(0);
+    expect(stale()).toBeNull();
+  });
+
+  it('never counts rows as stale without a status filter', async () => {
+    const { store, settle } = await open('/jobs');
+    backend.expectOne(listRequest(null)).flush(page(['j1'], null));
+    await settle();
+
+    TestBed.inject(JobsStore).applyUpdates([updateFixture('j1', 'retrying', 1)]);
+    expect(store.staleCount()).toBe(0);
+  });
+
+  it('reloads the first page when the tab becomes visible again', async () => {
+    const { settle } = await open('/jobs?status=running');
+    backend.expectOne(listRequest(null)).flush(page(['j1'], null));
+    await settle();
+
+    visible$.next(false);
+    await afterDebounce();
+    backend.expectNone(listRequest(null));
+
+    visible$.next(true);
+    await afterDebounce();
+    backend.expectOne(listRequest(null)).flush(page(['j2'], null));
+  });
+
+  it('keeps later pages in place when the tab becomes visible again', async () => {
+    const { settle } = await open('/jobs?status=running&after=j5');
+    backend.expectOne(listRequest('j5')).flush(page(['j4'], null));
+    await settle();
+
+    visible$.next(false);
+    visible$.next(true);
+    await afterDebounce();
+    backend.expectNone(listRequest('j5'));
   });
 
   it('keeps the list and offers a retry when loading fails', async () => {
