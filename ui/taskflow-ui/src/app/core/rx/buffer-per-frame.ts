@@ -13,14 +13,29 @@ export const FRAME_SCHEDULER = new InjectionToken<FrameScheduler>('FRAME_SCHEDUL
   },
 });
 
-export function bufferPerFrame<T>(schedule: FrameScheduler): OperatorFunction<T, T[]> {
+export const MAX_FRAME_WAIT_MS = 1_000;
+
+export function bufferPerFrame<T>(
+  schedule: FrameScheduler,
+  maxWaitMs = MAX_FRAME_WAIT_MS,
+): OperatorFunction<T, T[]> {
   return (source) =>
     new Observable<T[]>((subscriber) => {
       let buffer: T[] = [];
       let cancelFrame: (() => void) | null = null;
+      let fallback: ReturnType<typeof setTimeout> | null = null;
+
+      const cancelPending = (): void => {
+        cancelFrame?.();
+        cancelFrame = null;
+        if (fallback !== null) {
+          clearTimeout(fallback);
+          fallback = null;
+        }
+      };
 
       const flush = (): void => {
-        cancelFrame = null;
+        cancelPending();
         if (buffer.length > 0) {
           const batch = buffer;
           buffer = [];
@@ -31,22 +46,23 @@ export function bufferPerFrame<T>(schedule: FrameScheduler): OperatorFunction<T,
       const subscription = source.subscribe({
         next: (value) => {
           buffer.push(value);
-          cancelFrame ??= schedule(flush);
+          if (cancelFrame === null) {
+            cancelFrame = schedule(flush);
+            fallback = setTimeout(flush, maxWaitMs);
+          }
         },
         error: (error: unknown) => {
-          cancelFrame?.();
           flush();
           subscriber.error(error);
         },
         complete: () => {
-          cancelFrame?.();
           flush();
           subscriber.complete();
         },
       });
 
       return () => {
-        cancelFrame?.();
+        cancelPending();
         subscription.unsubscribe();
       };
     });

@@ -119,5 +119,27 @@ describe('JobsStore', () => {
       fill(MAX_CACHED_JOBS, 'c');
       expect(store.byId(oldest ?? '')).toBeUndefined();
     });
+
+    it('stays within the limit when ids that were never cached were retained', () => {
+      const releases = Array.from({ length: 10 }, (_, index) =>
+        store.retain([`ghost-${String(index)}`]),
+      );
+      for (const release of releases) {
+        release();
+      }
+
+      fill(MAX_CACHED_JOBS + 5, 'a');
+
+      expect(store.ids()).toHaveLength(MAX_CACHED_JOBS);
+    });
+
+    it('keeps a job retained before it was loaded', () => {
+      store.retain(['early']);
+      store.upsert([jobFixture({ id: 'early' })]);
+
+      fill(MAX_CACHED_JOBS, 'a');
+
+      expect(store.byId('early')).toBeDefined();
+    });
   });
 });

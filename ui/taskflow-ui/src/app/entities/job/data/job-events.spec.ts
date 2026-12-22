@@ -100,7 +100,7 @@ describe('JobEvents', () => {
 
   it('shares one connection between all subscribers and closes it a moment after the last one leaves', () => {
     const first = events.updates$.subscribe();
-    const second = events.reconnected$.subscribe();
+    const second = events.opened$.subscribe();
     const third = events.unknownJobs$.subscribe();
     expect(sources).toHaveLength(1);
 
@@ -144,7 +144,7 @@ describe('JobEvents', () => {
 
   it('reports every (re)connect and updates for unknown jobs', () => {
     const seen: string[] = [];
-    const subscription = merge(events.reconnected$, events.unknownJobs$).subscribe((value) =>
+    const subscription = merge(events.opened$, events.unknownJobs$).subscribe((value) =>
       seen.push(value === undefined ? 'open' : 'unknown'),
     );
 
@@ -158,6 +158,42 @@ describe('JobEvents', () => {
 
     expect(seen).toEqual(['open', 'unknown', 'open']);
     subscription.unsubscribe();
+  });
+
+  it('tells a late subscriber right away that the stream is already open', () => {
+    const early = events.updates$.subscribe();
+    lastSource().emit('open');
+    nextFrame();
+
+    let opened = 0;
+    const late = events.opened$.subscribe(() => opened++);
+    expect(opened).toBe(1);
+
+    lastSource().emit('error');
+    lastSource().emit('open');
+    nextFrame();
+    expect(opened).toBe(2);
+    late.unsubscribe();
+    early.unsubscribe();
+  });
+
+  it('does not report an open stream while it reconnects or after it closed', () => {
+    const early = events.updates$.subscribe();
+    lastSource().emit('open');
+    nextFrame();
+    lastSource().emit('error');
+    nextFrame();
+
+    let opened = 0;
+    const late = events.opened$.subscribe(() => opened++);
+    expect(opened).toBe(0);
+    late.unsubscribe();
+
+    early.unsubscribe();
+    vi.advanceTimersByTime(EVENT_STREAM_CLOSE_DELAY_MS);
+    const afterClose = events.opened$.subscribe(() => opened++);
+    expect(opened).toBe(0);
+    afterClose.unsubscribe();
   });
 
   it('opens a new connection after the server closes it for good', () => {

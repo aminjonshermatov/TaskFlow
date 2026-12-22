@@ -2,7 +2,20 @@ import { Injectable, inject } from '@angular/core';
 import { EVENT_STREAM, type EventStreamMessages } from '@core/api/sse-streams';
 import { FRAME_SCHEDULER, bufferPerFrame } from '@core/rx/buffer-per-frame';
 import { SseClient, type SseNotification } from '@core/sse/sse-client';
-import { type Observable, defer, filter, map, retry, share, timer } from 'rxjs';
+import {
+  EMPTY,
+  type Observable,
+  concat,
+  defer,
+  filter,
+  finalize,
+  map,
+  of,
+  retry,
+  share,
+  tap,
+  timer,
+} from 'rxjs';
 import type { JobUpdate } from '../model/job';
 import { JobsStore } from './jobs.store';
 
@@ -20,9 +33,18 @@ export class JobEvents {
   private readonly store = inject(JobsStore);
   private readonly sse = inject(SseClient);
   private readonly frame = inject(FRAME_SCHEDULER);
+  private connected = false;
 
   readonly batches$: Observable<JobEventBatch> = defer(() => this.sse.connect(EVENT_STREAM)).pipe(
+    tap({
+      error: () => {
+        this.connected = false;
+      },
+    }),
     retry({ delay: () => timer(EVENT_STREAM_RECONNECT_DELAY_MS) }),
+    finalize(() => {
+      this.connected = false;
+    }),
     bufferPerFrame(this.frame),
     map((notifications) => this.apply(notifications)),
     share({ resetOnRefCountZero: () => timer(EVENT_STREAM_CLOSE_DELAY_MS) }),
@@ -38,12 +60,24 @@ export class JobEvents {
     filter((unknown) => unknown.length > 0),
   );
 
-  readonly reconnected$: Observable<void> = this.batches$.pipe(
-    filter((batch) => batch.opened),
-    map(() => undefined),
+  readonly opened$: Observable<void> = defer(() =>
+    concat(
+      this.connected ? of(undefined) : EMPTY,
+      this.batches$.pipe(
+        filter((batch) => batch.opened),
+        map(() => undefined),
+      ),
+    ),
   );
 
   private apply(notifications: readonly SseNotification<EventStreamMessages>[]): JobEventBatch {
+    for (const notification of notifications) {
+      if (notification.type === 'open') {
+        this.connected = true;
+      } else if (notification.type === 'reconnecting') {
+        this.connected = false;
+      }
+    }
     const updates = notifications.flatMap((notification) =>
       notification.type === 'message' ? [notification.data] : [],
     );

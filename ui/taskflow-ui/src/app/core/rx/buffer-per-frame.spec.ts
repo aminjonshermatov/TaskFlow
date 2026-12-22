@@ -14,6 +14,22 @@ describe('bufferPerFrame', () => {
     frames = [];
   });
 
+  it('flushes after the wait limit when no frame comes, as in a hidden tab', () => {
+    vi.useFakeTimers();
+    const source = new Subject<number>();
+    const batches: number[][] = [];
+    source.pipe(bufferPerFrame(schedule, 1_000)).subscribe((batch) => batches.push(batch));
+
+    source.next(1);
+    vi.advanceTimersByTime(999);
+    expect(batches).toEqual([]);
+    vi.advanceTimersByTime(1);
+
+    expect(batches).toEqual([[1]]);
+    expect(frames).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
   it('emits what arrived during a frame as one array and schedules no frame while idle', () => {
     const source = new Subject<number>();
     const batches: number[][] = [];

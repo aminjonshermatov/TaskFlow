@@ -28,16 +28,20 @@ export const JobsStore = signalStore(
       if (excess <= 0) {
         return;
       }
+      const map = store.entityMap();
       const victims: string[] = [];
+      const ghosts: string[] = [];
       for (const id of recent) {
         if (victims.length === excess) {
           break;
         }
-        if (!pins.has(id)) {
+        if (map[id] === undefined) {
+          ghosts.push(id);
+        } else if (!pins.has(id)) {
           victims.push(id);
         }
       }
-      for (const id of victims) {
+      for (const id of [...victims, ...ghosts]) {
         recent.delete(id);
       }
       if (victims.length > 0) {
@@ -107,9 +111,12 @@ export const JobsStore = signalStore(
       },
 
       retain(ids: readonly string[]): () => void {
+        const map = store.entityMap();
         for (const id of ids) {
           pins.set(id, (pins.get(id) ?? 0) + 1);
-          touch(id);
+          if (map[id] !== undefined) {
+            touch(id);
+          }
         }
         let released = false;
         return () => {
