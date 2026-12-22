@@ -40,12 +40,13 @@ dotnet build TaskFlow.slnx
 dotnet test TaskFlow.slnx
 dotnet format TaskFlow.slnx --verify-no-changes
 docker compose up postgres rabbitmq lgtm migrator      # infra for local dev
-docker compose --profile full up --scale worker=3      # everything in containers
+docker compose --profile full up --build --scale worker=3   # everything in containers; UI (ru/en) and API at http://localhost:8080
 dotnet ef migrations add <Name> --project src/TaskFlow.Persistence   # new migration (dotnet tool restore first)
 
 cd ui/taskflow-ui
 npm ci
 npm start              # ng serve, /api proxied to $TASKFLOW_API_URL (default http://localhost:8080; Rider: http://localhost:5282)
+npm run start:en       # same in English on :4201 (ng serve shows one locale at a time)
 npm run lint           # eslint: strict typed TS, layer boundaries, i18n markers
 npm run format:check   # prettier
 npm test               # Vitest (watch); npm run test:ci — single run

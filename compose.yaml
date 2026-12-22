@@ -95,7 +95,10 @@ services:
   gateway:
     profiles:
       - "full"
-    image: caddy:2-alpine
+    # Caddy with both UI locales built in (spec §8.7): /ru/, /en/ — static, the rest — coordinators.
+    build:
+      context: .
+      dockerfile: deploy/compose/gateway/Dockerfile
     ports:
       - "${TASKFLOW_API_PORT:-8080}:8080"
     volumes:

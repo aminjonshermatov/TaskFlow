@@ -11,6 +11,8 @@
     "gen:api": "ng-openapi-gen",
     "prestart": "npm run -s gen:api",
     "start": "ng serve",
+    "prestart:en": "npm run -s gen:api",
+    "start:en": "ng serve --configuration development-en --port 4201",
     "prebuild": "npm run -s gen:api",
     "build": "ng build",
     "check:bundles": "node scripts/check-bundles.mjs",

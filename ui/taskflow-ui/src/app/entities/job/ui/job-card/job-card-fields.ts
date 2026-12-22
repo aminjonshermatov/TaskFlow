@@ -77,7 +77,7 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
         <dd i18n="@@jobCard.timeoutValue">{{ fields().timeoutSeconds }} с</dd>
       </div>
       <div class="tf-job-card-fields__wide">
-        <dt i18n="@@jobCard.retry">Ретраи</dt>
+        <dt i18n="@@jobCard.retries">Ретраи</dt>
         <dd><tf-job-retry-policy [retry]="fields().retry" /></dd>
       </div>
     </dl>
