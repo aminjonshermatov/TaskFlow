@@ -1,4 +1,13 @@
-import { DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import {
+  DOCUMENT,
+  DestroyRef,
+  Injectable,
+  InjectionToken,
+  PLATFORM_ID,
+  inject,
+  signal,
+} from '@angular/core';
 
 export const TAB_SIZES = [2, 4, 8] as const;
 export const EDITOR_KEYMAPS = ['default', 'vim', 'emacs'] as const;
@@ -22,18 +31,26 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettingsValue = {
 
 export const EDITOR_SETTINGS_KEY = 'tf.editor-settings';
 
+const browserWindow = (): Window | null =>
+  isPlatformBrowser(inject(PLATFORM_ID)) ? inject(DOCUMENT).defaultView : null;
+
 export const EDITOR_SETTINGS_STORAGE = new InjectionToken<Storage | null>(
   'EDITOR_SETTINGS_STORAGE',
   {
     providedIn: 'root',
     factory: () => {
       try {
-        return window.localStorage;
+        return browserWindow()?.localStorage ?? null;
       } catch {
         return null;
       }
     },
   },
+);
+
+export const EDITOR_SETTINGS_EVENTS = new InjectionToken<EventTarget | null>(
+  'EDITOR_SETTINGS_EVENTS',
+  { providedIn: 'root', factory: browserWindow },
 );
 
 function oneOf<T>(allowed: readonly T[], value: unknown, fallback: T): T {
@@ -73,14 +90,15 @@ export class EditorSettings {
   readonly value = this.state.asReadonly();
 
   constructor() {
-    const onStorage = (event: StorageEvent): void => {
-      if (event.key === EDITOR_SETTINGS_KEY) {
+    const onStorage = (event: Event): void => {
+      if (event instanceof StorageEvent && event.key === EDITOR_SETTINGS_KEY) {
         this.state.set(parseEditorSettings(event.newValue));
       }
     };
-    window.addEventListener('storage', onStorage);
+    const events = inject(EDITOR_SETTINGS_EVENTS);
+    events?.addEventListener('storage', onStorage);
     inject(DestroyRef).onDestroy(() => {
-      window.removeEventListener('storage', onStorage);
+      events?.removeEventListener('storage', onStorage);
     });
   }
 

@@ -1,6 +1,6 @@
 import { CompletionContext } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
-import { bash, bashCompletions, bashIndentColumns, declaredVariables } from './bash';
+import { bash, bashCompletions, bashIndentColumns, declaredVariables, lastCommand } from './bash';
 
 function complete(doc: string, explicit = false) {
   const state = EditorState.create({ doc, extensions: [bash()] });
@@ -72,8 +72,31 @@ describe('bash support', () => {
       },
     );
 
-    it('treats a trailing then or do in plain text as an opener (known heuristic limit)', () => {
-      expect(bashIndentColumns('echo then', 0, '', 4)).toBe(4);
+    it.each(['echo then', 'echo do', 'echo else', 'grep -w in file', 'echo "; then"', "echo '{'"])(
+      'does not open a block for %j, where the word is an argument',
+      (line) => {
+        expect(bashIndentColumns(line, 0, '', 4)).toBe(0);
+      },
+    );
+
+    it.each([
+      'then',
+      'do',
+      'elif [[ $a ]]; then',
+      'until false; do',
+      'while read -r x || [[ -n $x ]]; do',
+      'if grep -q "a; b" f; then',
+      'if [[ "$x" == "#" ]]; then',
+      'result=$(',
+      '(',
+    ])('opens a block after %j', (line) => {
+      expect(bashIndentColumns(line, 0, '', 4)).toBe(4);
+    });
+
+    it('splits the line into commands outside quotes', () => {
+      expect(lastCommand('if a "b; c"; then # x').words).toEqual(['then']);
+      expect(lastCommand('echo "a b" c').words).toEqual(['echo', 'a b', 'c']);
+      expect(lastCommand("f() { # '").endsWithBracket).toBe(true);
     });
 
     it('ignores comments when looking for then/do', () => {

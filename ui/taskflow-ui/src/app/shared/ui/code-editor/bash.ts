@@ -8,14 +8,79 @@ import { type IndentContext, StreamLanguage, indentService } from '@codemirror/l
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import type { Extension } from '@codemirror/state';
 
-const OPENS = /(?:^|[\s;])(?:then|do|else|in)$|[{(]$/;
+const OPENING_WORDS = new Set(['then', 'do', 'else']);
 const CASE_BRANCH = /^\(?[^\s()]+\)/;
 const ENDS_CASE_BRANCH = /(?:;;&?|;&)$/;
 const CLOSES = /^(?:(?:fi|done|esac|else|elif)\b|[})])/;
 const INDENT_ON_INPUT = /^\s*(?:fi|done|esac|else|elif|\}|\)|;;)$/;
+const SEPARATORS = new Set([';', '&', '|']);
+
+interface LastCommand {
+  readonly words: readonly string[];
+  readonly endsWithBracket: boolean;
+}
+
+export function lastCommand(line: string): LastCommand {
+  let words: string[] = [];
+  let word = '';
+  let quote: "'" | '"' | null = null;
+  let quoted = false;
+  let last = '';
+  const endWord = (): void => {
+    if (word !== '' || quoted) {
+      words.push(word);
+    }
+    word = '';
+    quoted = false;
+  };
+  for (let i = 0; i < line.length; i++) {
+    const char = line.charAt(i);
+    if (quote !== null) {
+      if (char === '\\' && quote === '"') {
+        word += line.charAt(++i);
+      } else if (char === quote) {
+        quote = null;
+      } else {
+        word += char;
+      }
+      last = 'quoted';
+      continue;
+    }
+    if (char === '\\') {
+      word += line.charAt(++i);
+      last = 'quoted';
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      quoted = true;
+      last = 'quoted';
+    } else if (char === '#' && word === '' && !quoted) {
+      break;
+    } else if (/\s/.test(char)) {
+      endWord();
+    } else if (SEPARATORS.has(char)) {
+      endWord();
+      words = [];
+      last = char;
+    } else {
+      word += char;
+      last = char;
+    }
+  }
+  endWord();
+  return { words, endsWithBracket: last === '{' || last === '(' };
+}
 
 function code(line: string): string {
   return line.replace(/(?:^|\s)#.*$/, '').trim();
+}
+
+function opens(line: string): boolean {
+  const { words, endsWithBracket } = lastCommand(line);
+  const first = words[0];
+  if (endsWithBracket || (first !== undefined && OPENING_WORDS.has(first))) {
+    return true;
+  }
+  return first === 'case' && words.at(-1) === 'in';
 }
 
 export function bashIndentColumns(
@@ -31,7 +96,7 @@ export function bashIndentColumns(
     const endsBranch = ENDS_CASE_BRANCH.test(previous);
     if (branch && !endsBranch) {
       columns += unit;
-    } else if (!branch && OPENS.test(previous)) {
+    } else if (!branch && opens(previousLine)) {
       columns += unit;
     } else if (!branch && endsBranch) {
       columns -= unit;
