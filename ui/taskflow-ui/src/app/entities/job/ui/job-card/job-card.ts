@@ -50,7 +50,6 @@ export class JobCard {
     const attempt = this.store.mismatch();
     return attempt === null ? null : { attempt: attempt.attempt, status: this.status() };
   });
-  protected readonly finishedAt = computed(() => this.store.job()?.finishedAt ?? null);
 
   constructor() {
     this.store.show(this.jobId);

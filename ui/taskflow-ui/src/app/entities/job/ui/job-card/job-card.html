@@ -58,7 +58,6 @@
               [mismatchWith]="
                 mismatch()?.attempt === attempt.attempt ? (mismatch()?.status ?? null) : null
               "
-              [jobFinishedAt]="attempt.result === null ? null : finishedAt()"
             />
           }
         </div>

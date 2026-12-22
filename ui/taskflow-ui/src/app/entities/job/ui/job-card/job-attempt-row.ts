@@ -13,7 +13,13 @@ import { JOB_STATUS_VIEWS, JobStatusChip } from '../job-status-chip';
   host: { role: 'row', class: 'tf-job-attempt-row' },
   template: `
     <div role="cell" class="tf-job-attempt-row__number">{{ attempt().attempt }}</div>
-    <div role="cell" class="tf-mono tf-job-attempt-row__worker" [title]="attempt().workerId ?? ''">
+    <div
+      role="cell"
+      class="tf-mono tf-job-attempt-row__worker tf-job-attempt-row__detail"
+      i18n-data-label="@@jobCard.attempt.worker"
+      data-label="Воркер"
+      [title]="attempt().workerId ?? ''"
+    >
       {{ attempt().workerId ?? '—' }}
     </div>
     <div role="cell" class="tf-job-attempt-row__result">
@@ -33,18 +39,41 @@ import { JOB_STATUS_VIEWS, JobStatusChip } from '../job-status-chip';
         <span class="tf-job-attempt-row__none" i18n="@@jobAttempt.inProgress">идёт</span>
       }
     </div>
-    <div role="cell" class="tf-job-attempt-row__number">{{ attempt().exitCode ?? '—' }}</div>
-    <div role="cell" class="tf-job-attempt-row__error" [title]="attempt().error ?? ''">
+    <div
+      role="cell"
+      class="tf-job-attempt-row__number tf-job-attempt-row__detail"
+      i18n-data-label="@@jobCard.attempt.exitCode"
+      data-label="Exit code"
+    >
+      {{ attempt().exitCode ?? '—' }}
+    </div>
+    <div
+      role="cell"
+      class="tf-job-attempt-row__error tf-job-attempt-row__detail"
+      i18n-data-label="@@jobCard.attempt.error"
+      data-label="Ошибка"
+      [title]="attempt().error ?? ''"
+    >
       {{ attempt().error ?? '—' }}
     </div>
-    <div role="cell" class="tf-job-attempt-row__number">
+    <div
+      role="cell"
+      class="tf-job-attempt-row__number tf-job-attempt-row__detail"
+      i18n-data-label="@@jobCard.attempt.startedAt"
+      data-label="Начало"
+    >
       {{ (attempt().startedAt | dateTime) || '—' }}
     </div>
-    <div role="cell" class="tf-job-attempt-row__number">
+    <div
+      role="cell"
+      class="tf-job-attempt-row__number tf-job-attempt-row__detail"
+      i18n-data-label="@@jobCard.attempt.finishedAt"
+      data-label="Конец"
+    >
       {{ (attempt().finishedAt | dateTime) || '—' }}
     </div>
-    <div role="cell" class="tf-job-attempt-row__number">
-      <tf-elapsed [from]="attempt().startedAt" [to]="endedAt()" />
+    <div role="cell" class="tf-job-attempt-row__number tf-job-attempt-row__elapsed">
+      <tf-elapsed [from]="elapsedFrom()" [to]="attempt().finishedAt" />
     </div>
   `,
   styles: `
@@ -83,6 +112,33 @@ import { JOB_STATUS_VIEWS, JobStatusChip } from '../job-status-chip';
       cursor: help;
     }
 
+    @container (max-width: 56rem) {
+      :host {
+        grid-template-columns: 2rem minmax(0, 1fr) auto;
+        row-gap: 0.125rem;
+        padding: 0.5rem;
+      }
+
+      .tf-job-attempt-row__result {
+        order: 1;
+      }
+
+      .tf-job-attempt-row__elapsed {
+        order: 2;
+      }
+
+      .tf-job-attempt-row__detail {
+        order: 3;
+        grid-column: 2 / -1;
+        color: var(--mat-sys-on-surface-variant);
+        font: var(--mat-sys-body-small);
+      }
+
+      .tf-job-attempt-row__detail::before {
+        content: attr(data-label) ': ';
+      }
+    }
+
     .tf-job-attempt-row__none {
       color: var(--mat-sys-on-surface-variant);
     }
@@ -91,14 +147,10 @@ import { JOB_STATUS_VIEWS, JobStatusChip } from '../job-status-chip';
 export class JobAttemptRow {
   readonly attempt = input.required<JobAttempt>();
   readonly mismatchWith = input<JobStatus | null>(null);
-  readonly jobFinishedAt = input<string | null>(null);
 
-  protected readonly endedAt = computed(() => {
+  protected readonly elapsedFrom = computed(() => {
     const attempt = this.attempt();
-    if (attempt.finishedAt !== null) {
-      return attempt.finishedAt;
-    }
-    return attempt.result === null ? null : this.jobFinishedAt();
+    return attempt.result !== null && attempt.finishedAt === null ? null : attempt.startedAt;
   });
 
   protected readonly mismatchText = computed(() => {
@@ -109,6 +161,6 @@ export class JobAttemptRow {
     }
     const job = JOB_STATUS_VIEWS[jobStatus].label;
     const attempt = JOB_STATUS_VIEWS[result].label;
-    return $localize`:@@jobAttempt.mismatch:Статус job-а — «${job}:job:», а попытка закончилась как «${attempt}:attempt:». Отмена пришла, когда команда уже завершалась: статус job-а — решение пользователя, результат попытки — что случилось с процессом.`;
+    return $localize`:@@jobAttempt.mismatch:Статус job-а — «${job}:job:», а попытка закончилась как «${attempt}:attempt:». Так бывает, когда job отменили во время паузы перед ретраем или пока команда завершалась: статус job-а — решение пользователя, результат попытки — что случилось с процессом.`;
   });
 }

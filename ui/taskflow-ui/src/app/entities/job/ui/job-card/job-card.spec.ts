@@ -111,6 +111,40 @@ describe('JobCard', () => {
     expect(element.textContent).not.toContain('Отменить');
   });
 
+  it('does not tick the duration of a lost attempt that has no end', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-22T10:05:00Z'));
+    const { element } = await render({
+      ...jobFixture({ id: ID, status: 'running', currentAttempt: 2 }),
+      attempts: [
+        {
+          attempt: 1,
+          workerId: 'w',
+          result: 'lost',
+          exitCode: null,
+          error: 'attempt lost',
+          startedAt: '2026-12-22T10:00:00Z',
+          finishedAt: null,
+        },
+        {
+          attempt: 2,
+          workerId: 'w2',
+          result: null,
+          exitCode: null,
+          error: null,
+          startedAt: '2026-12-22T10:04:00Z',
+          finishedAt: null,
+        },
+      ],
+    });
+
+    const durations = [...element.querySelectorAll('tf-elapsed')].map((cell) =>
+      cell.textContent.trim(),
+    );
+    expect(durations.slice(-2)).toEqual(['—', '1 мин 0 с']);
+    vi.useRealTimers();
+  });
+
   it('explains that a job canceled before start has no attempts', async () => {
     const { text } = await render({
       ...jobFixture({ id: ID, status: 'canceled', currentAttempt: 0 }),

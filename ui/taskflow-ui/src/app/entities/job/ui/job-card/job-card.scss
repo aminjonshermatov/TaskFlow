@@ -4,6 +4,7 @@
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
+  container-type: inline-size;
 }
 
 .tf-job-card__header {
@@ -76,4 +77,15 @@
   min-height: 12rem;
   border: 1px dashed var(--mat-sys-outline-variant);
   border-radius: var(--mat-sys-corner-small);
+}
+
+@container (max-width: 56rem) {
+  .tf-job-card__table-header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
