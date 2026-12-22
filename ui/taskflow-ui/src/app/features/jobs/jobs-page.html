@@ -19,6 +19,7 @@
     <button
       type="button"
       class="tf-jobs__chip"
+      [attr.data-status]="status"
       [attr.aria-pressed]="store.query().status === status"
       (click)="store.setStatus(status)"
     >

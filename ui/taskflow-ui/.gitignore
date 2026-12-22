@@ -44,3 +44,8 @@ __screenshots__/
 Thumbs.db
 
 /src/app/core/api/generated
+
+# Playwright
+/test-results
+/playwright-report
+/blob-report

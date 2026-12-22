@@ -47,7 +47,8 @@ npm run lint              # eslint: строгий TS, границы слоёв
 npm run format:check      # prettier
 npm test                  # Vitest в watch-режиме; npm run test:ci — один прогон
 npm run build             # production-сборка с бюджетами бандла
-npx ng extract-i18n       # извлечь строки для перевода (spec §8.5)
+npm run i18n:check        # строки без перевода в src/locale/messages.en.json (spec §8.5)
+npm run e2e               # Playwright, приёмка M4; нужен стек compose — см. README в корне
 ```
 
 ## Слои (spec §8.2)
