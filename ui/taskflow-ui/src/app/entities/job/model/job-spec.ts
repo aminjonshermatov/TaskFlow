@@ -10,6 +10,7 @@ import {
 } from '@angular/forms/signals';
 import type { RetryHttpRequest } from '@core/api/generated/models/retry-http-request';
 import type { SubmitJobHttpRequest } from '@core/api/generated/models/submit-job-http-request';
+import type { FormatNumber } from '@shared/format/number';
 
 export type RetryReason = NonNullable<RetryHttpRequest['retryOn']>[number];
 export type DeliveryMode = 'at-most-once' | 'at-least-once';
@@ -221,20 +222,20 @@ const SERVER_ERROR_FIELDS: Readonly<Record<string, ServerErrorField>> = {
   'retry.backoffseconds': 'backoffSeconds',
 };
 
-export function serverFieldMessage(field: ServerErrorField): string {
+export function serverFieldMessage(field: ServerErrorField, format: FormatNumber): string {
   switch (field) {
     case 'command':
       return $localize`:@@jobSpec.server.command:Сервер не принял команду.`;
     case 'startAt':
       return $localize`:@@jobSpec.server.startAt:Сервер не принял время запуска.`;
     case 'timeoutSeconds':
-      return $localize`:@@jobSpec.server.timeout:Таймаут — от ${JOB_LIMITS.timeoutSeconds.min}:min: до ${JOB_LIMITS.timeoutSeconds.max}:max: с.`;
+      return $localize`:@@jobSpec.server.timeout:Сервер не принял таймаут. Допустимо от ${format(JOB_LIMITS.timeoutSeconds.min)}:min: до ${format(JOB_LIMITS.timeoutSeconds.max)}:max: с.`;
     case 'maxAttempts':
-      return $localize`:@@jobSpec.server.maxAttempts:Попыток — от ${JOB_LIMITS.retryAttempts.min}:min: до ${JOB_LIMITS.retryAttempts.max}:max:.`;
+      return $localize`:@@jobSpec.server.maxAttempts:Сервер не принял число попыток. Допустимо от ${format(JOB_LIMITS.retryAttempts.min)}:min: до ${format(JOB_LIMITS.retryAttempts.max)}:max:.`;
     case 'retryOn':
       return $localize`:@@jobSpec.server.retryOn:Сервер не принял причины ретрая.`;
     case 'backoffSeconds':
-      return $localize`:@@jobSpec.server.backoff:Пауза — от ${JOB_LIMITS.backoffSeconds.min}:min: до ${JOB_LIMITS.backoffSeconds.max}:max: с.`;
+      return $localize`:@@jobSpec.server.backoff:Сервер не принял паузу. Допустимо от ${format(JOB_LIMITS.backoffSeconds.min)}:min: до ${format(JOB_LIMITS.backoffSeconds.max)}:max: с.`;
   }
 }
 
@@ -251,6 +252,7 @@ export interface JobSpecServerErrors {
 export function jobSpecServerErrors(
   spec: FieldTree<JobSpecDraft>,
   errors: Readonly<Record<string, readonly string[]>>,
+  format: FormatNumber,
 ): JobSpecServerErrors {
   const fieldErrors: ServerFieldError[] = [];
   const otherDetails: string[] = [];
@@ -262,7 +264,7 @@ export function jobSpecServerErrors(
     }
     fieldErrors.push({
       kind: 'server',
-      message: serverFieldMessage(field),
+      message: serverFieldMessage(field, format),
       detail: messages.join(' '),
       fieldTree: spec[field],
     });

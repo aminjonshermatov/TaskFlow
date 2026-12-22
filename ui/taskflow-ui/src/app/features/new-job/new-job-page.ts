@@ -29,6 +29,7 @@ import {
 } from '@entities/job/model/job-spec';
 import { JobSpecForm } from '@entities/job/ui/job-spec-form';
 import { JobSpecSummary } from '@entities/job/ui/job-spec-summary';
+import { FORMAT_NUMBER } from '@shared/format/number';
 import { ErrorText, type UserError } from '@shared/ui/error-text';
 import { firstValueFrom } from 'rxjs';
 import { IdempotencyKeys } from './idempotency-keys';
@@ -52,6 +53,7 @@ export default class NewJobPage {
   private readonly confirm = inject(CONFIRM);
   private readonly destroyRef = inject(DestroyRef);
   private readonly pendingTasks = inject(PendingTasks);
+  private readonly formatNumber = inject(FORMAT_NUMBER);
   private readonly keys = new IdempotencyKeys();
   private readonly initial = JSON.stringify(defaultJobSpecDraft());
   private created = false;
@@ -120,7 +122,11 @@ export default class NewJobPage {
       throw error;
     }
     if (error.kind === 'validation') {
-      const { fieldErrors, otherDetails } = jobSpecServerErrors(this.spec, error.fieldErrors);
+      const { fieldErrors, otherDetails } = jobSpecServerErrors(
+        this.spec,
+        error.fieldErrors,
+        this.formatNumber,
+      );
       if (otherDetails.length > 0) {
         this.failure.set({
           message: API_ERROR_MESSAGES.badRequest,

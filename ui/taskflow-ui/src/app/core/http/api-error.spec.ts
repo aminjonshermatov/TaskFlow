@@ -76,11 +76,13 @@ describe('ApiError.from', () => {
     expect(error.userMessage).not.toContain('Some English title');
   });
 
-  it('keeps the API text as the detail, detail before title', () => {
+  it('takes only the occurrence detail, never the title of the problem type', () => {
     expect(
       ApiError.from(response(409, { title: 'Conflict', detail: 'Finished.' })).serverDetail,
     ).toBe('Finished.');
-    expect(ApiError.from(response(409, { title: 'Conflict' })).serverDetail).toBe('Conflict');
+    expect(
+      ApiError.from(response(404, { title: 'Not Found', status: 404 })).serverDetail,
+    ).toBeNull();
     expect(ApiError.from(response(502, '<html>')).serverDetail).toBeNull();
   });
 

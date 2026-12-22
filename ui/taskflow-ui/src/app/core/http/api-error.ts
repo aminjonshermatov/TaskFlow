@@ -87,7 +87,7 @@ export class ApiError extends Error {
   }
 
   get serverDetail(): string | null {
-    return this.detail ?? this.title;
+    return this.detail;
   }
 
   get userError(): UserError {

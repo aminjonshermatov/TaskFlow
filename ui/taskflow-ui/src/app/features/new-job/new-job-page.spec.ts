@@ -10,6 +10,7 @@ import { provideIcons } from '@core/icons/icons';
 import { Notifier } from '@core/notifications/notifier';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import { serverFieldMessage } from '@entities/job/model/job-spec';
+import { FORMAT_NUMBER } from '@shared/format/number';
 import { jobFixture } from '@entities/job/testing/job-fixtures';
 import type NewJobPage from './new-job-page';
 import { KEY_REUSED_MESSAGE } from './new-job-page';
@@ -221,10 +222,14 @@ describe('NewJobPage', () => {
         detail: errors?.querySelector('.tf-error-text__detail'),
       };
     };
-    expect(shown('command').message).toBe(serverFieldMessage('command'));
+    expect(shown('command').message).toBe(
+      serverFieldMessage('command', TestBed.inject(FORMAT_NUMBER)),
+    );
     expect(shown('command').detail?.textContent.trim()).toBe('Command is not allowed.');
     expect(shown('command').detail?.getAttribute('lang')).toBe('en');
-    expect(shown('timeoutSeconds').message).toBe(serverFieldMessage('timeoutSeconds'));
+    expect(shown('timeoutSeconds').message).toBe(
+      serverFieldMessage('timeoutSeconds', TestBed.inject(FORMAT_NUMBER)),
+    );
     expect(shown('timeoutSeconds').detail?.textContent.trim()).toBe(
       'Timeout must be between 1 and 86400.',
     );
@@ -238,7 +243,11 @@ describe('NewJobPage', () => {
     const first = submitRequest();
     const key = first.request.headers.get('Idempotency-Key');
     first.flush(
-      { title: 'Idempotency-Key was already used for a different request.', status: 422 },
+      {
+        title: 'Idempotency-Key was already used for a different request.',
+        detail: 'Retry with the original request body, or use a new Idempotency-Key.',
+        status: 422,
+      },
       { status: 422, statusText: 'Unprocessable Entity' },
     );
     await settle();
@@ -246,7 +255,7 @@ describe('NewJobPage', () => {
       KEY_REUSED_MESSAGE,
     );
     expect(failure()?.querySelector('.tf-error-text__detail')?.textContent.trim()).toBe(
-      'Idempotency-Key was already used for a different request.',
+      'Retry with the original request body, or use a new Idempotency-Key.',
     );
 
     clickCreate();
