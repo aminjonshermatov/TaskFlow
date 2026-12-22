@@ -26,6 +26,7 @@ import {
 } from '../../model/log-window';
 import { JOB_STATUS_VIEWS } from '../job-status-chip';
 import { LogStore } from './log.store';
+import { NumberPipe } from '@shared/format/number.pipe';
 
 export const LOG_ROW_HEIGHT = 20;
 export const HISTORY_PREFETCH_ROWS = 50;
@@ -35,7 +36,7 @@ let nextId = 0;
 
 @Component({
   selector: 'tf-log-terminal',
-  imports: [ErrorText, MatButton],
+  imports: [ErrorText, MatButton, NumberPipe],
   providers: [LogStore],
   host: { class: 'tf-log-terminal' },
   templateUrl: './log-terminal.html',

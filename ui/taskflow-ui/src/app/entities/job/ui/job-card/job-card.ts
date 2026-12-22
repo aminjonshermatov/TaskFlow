@@ -9,6 +9,7 @@ import { LogTerminal } from '../log-terminal/log-terminal';
 import { JobAttemptRow } from './job-attempt-row';
 import { JobCardFields, type JobCardFieldsView, sameFields } from './job-card-fields';
 import { JobCardStore } from './job-card.store';
+import { toUserError } from '@core/http/api-error';
 
 let nextId = 0;
 
@@ -27,6 +28,10 @@ export class JobCard {
   protected readonly store = inject(JobCardStore);
   private readonly dialog = inject(MatDialog);
 
+  protected readonly loadError = computed(() => {
+    const error = this.store.error();
+    return error === null ? null : toUserError(error);
+  });
   protected readonly status = computed(() => this.store.job()?.status ?? null);
   protected readonly currentAttempt = computed(() => this.store.job()?.currentAttempt ?? 0);
   protected readonly fields = computed(

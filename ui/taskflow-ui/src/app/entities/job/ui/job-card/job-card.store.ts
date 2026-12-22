@@ -49,6 +49,7 @@ const NOT_FOUND: number = HttpStatusCode.NotFound;
 const CONFLICT: number = HttpStatusCode.Conflict;
 const BACKGROUND = requestContext({ silent: true, noGlobalError: true });
 const CANCEL = requestContext({ noGlobalError: true });
+const FOREGROUND = requestContext({ noGlobalError: true });
 
 export type CancelState = 'idle' | 'requesting' | 'requested' | 'too-late';
 
@@ -111,7 +112,7 @@ export const JobCardStore = signalStore(
     };
 
     const fetch = (id: string, foreground: boolean): Observable<JobHttpResponse> =>
-      api.invoke(getJob, { jobId: id }, foreground ? undefined : BACKGROUND).pipe(
+      api.invoke(getJob, { jobId: id }, foreground ? FOREGROUND : BACKGROUND).pipe(
         tap((response) => {
           apply(id, response);
         }),

@@ -1,6 +1,7 @@
 import { Location } from '@angular/common';
 import { type HttpRequest, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { LOCALE_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -223,6 +224,23 @@ describe('JobsPage', () => {
 
     backend.expectNone(listRequest('j2'));
     expect(store.newCount()).toBe(1);
+  });
+
+  it('formats the count of new jobs for the locale', async () => {
+    const { settle, element } = await open('/jobs?after=j2');
+    backend.expectOne(listRequest('j2')).flush(page(['j1'], null));
+    await settle();
+
+    events.unknownJobs$.next(
+      Array.from({ length: 1_200 }, (_, index) =>
+        updateFixture(`n${String(index)}`, 'scheduled', 0),
+      ),
+    );
+    await settle();
+
+    const notice = element().querySelector('.tf-jobs__notice--new')?.textContent ?? '';
+    expect(notice).toContain(new Intl.NumberFormat(TestBed.inject(LOCALE_ID)).format(1_200));
+    expect(notice).not.toContain('1200');
   });
 
   it('ignores new jobs that do not match the filter', async () => {

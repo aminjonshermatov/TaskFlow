@@ -35,6 +35,12 @@
   font: var(--mat-sys-body-large);
 }
 
+.tf-job-card__problem-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
 .tf-job-card__problem {
   display: flex;
   align-items: center;

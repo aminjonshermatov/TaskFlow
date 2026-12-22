@@ -71,8 +71,12 @@
       }
     </select>
   </label>
-  @if (store.rangeStart() !== null && store.ids().length > 0) {
-    <span class="tf-jobs__range">{{ store.rangeStart() }}–{{ store.rangeEnd() }}</span>
+  @if (store.ids().length > 0) {
+    @if (store.rangeStart(); as start) {
+      @if (store.rangeEnd(); as end) {
+        <span class="tf-jobs__range">{{ start | tfNumber }}–{{ end | tfNumber }}</span>
+      }
+    }
   }
   <button
     matButton
@@ -108,10 +112,10 @@
     <div class="tf-jobs__notice tf-jobs__notice--new" role="status">
       <span i18n="@@jobs.newOnFirstPage"
         >{store.newCount(), plural,
-          one {{{ store.newCount() }} новый job}
-          few {{{ store.newCount() }} новых job-а}
-          many {{{ store.newCount() }} новых job-ов}
-          other {{{ store.newCount() }} новых job-а}
+          one {{{ store.newCount() | tfNumber }} новый job}
+          few {{{ store.newCount() | tfNumber }} новых job-а}
+          many {{{ store.newCount() | tfNumber }} новых job-ов}
+          other {{{ store.newCount() | tfNumber }} новых job-а}
         }
         на первой странице</span
       >
@@ -124,10 +128,10 @@
   @if (store.staleCount() > 0) {
     <div class="tf-jobs__notice tf-jobs__notice--stale" role="status">
       <span i18n="@@jobs.staleRows">{store.staleCount(), plural,
-        one {{{ store.staleCount() }} job больше не подходит под фильтр}
-        few {{{ store.staleCount() }} job-а больше не подходят под фильтр}
-        many {{{ store.staleCount() }} job-ов больше не подходят под фильтр}
-        other {{{ store.staleCount() }} job-а больше не подходят под фильтр}
+        one {{{ store.staleCount() | tfNumber }} job больше не подходит под фильтр}
+        few {{{ store.staleCount() | tfNumber }} job-а больше не подходят под фильтр}
+        many {{{ store.staleCount() | tfNumber }} job-ов больше не подходят под фильтр}
+        other {{{ store.staleCount() | tfNumber }} job-а больше не подходят под фильтр}
       }</span>
       <button
         matButton

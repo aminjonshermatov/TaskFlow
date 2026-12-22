@@ -5,12 +5,13 @@ import { JOB_STATUS_VIEWS } from '@entities/job/ui/job-status-chip';
 import { JobListStore } from './job-list.store';
 import { PAGE_SIZES } from './job-list-query';
 import { JobRow } from './job-row';
+import { NumberPipe } from '@shared/format/number.pipe';
 
 const STATUSES = Object.keys(JOB_STATUS_VIEWS) as JobStatus[];
 
 @Component({
   selector: 'tf-jobs-page',
-  imports: [JobRow, MatButton],
+  imports: [JobRow, MatButton, NumberPipe],
   providers: [JobListStore],
   templateUrl: './jobs-page.html',
   styleUrl: './jobs-page.scss',
