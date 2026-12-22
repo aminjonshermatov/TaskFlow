@@ -113,6 +113,7 @@ module.exports = defineConfig([
             'tfPreload',
             'routerLink',
             'routerLinkActive',
+            'matColumnDef',
             'matButton',
             'mode',
             'class',

@@ -6,6 +6,7 @@ import {
 import {
   TitleStrategy,
   provideRouter,
+  withAutoCleanupInjectors,
   withComponentInputBinding,
   withPreloading,
   withViewTransitions,
@@ -30,6 +31,7 @@ export const appConfig: ApplicationConfig = {
       withComponentInputBinding(),
       withViewTransitions(),
       withPreloading(IntentPreloading),
+      withAutoCleanupInjectors(),
     ),
     { provide: TitleStrategy, useClass: AppTitleStrategy },
   ],

@@ -1,0 +1,53 @@
+<h1 class="tf-page-title" i18n="@@workers.title">Воркеры</h1>
+
+@if (store.error()) {
+  <div class="tf-workers__problem" role="status">
+    <span i18n="@@workers.offline"
+      >Нет связи с координатором. Список ниже может быть устаревшим, повторяем автоматически.</span
+    >
+    <button matButton="tonal" type="button" (click)="store.refresh()" i18n="@@workers.retry">
+      Повторить
+    </button>
+  </div>
+}
+
+@if (store.requestStatus() === 'loading') {
+  <p class="tf-workers__hint" i18n="@@workers.loading">Загружаем воркеров…</p>
+} @else if (store.workers().length === 0 && !store.error()) {
+  <p class="tf-workers__hint" i18n="@@workers.empty">Нет живых воркеров.</p>
+}
+
+@if (store.workers().length > 0) {
+  <table mat-table class="tf-workers__table" [dataSource]="store.workers()" [trackBy]="trackById">
+    <ng-container matColumnDef="id">
+      <th mat-header-cell *matHeaderCellDef i18n="@@workers.column.id">Воркер</th>
+      <td mat-cell *matCellDef="let worker" class="tf-mono">{{ worker.id }}</td>
+    </ng-container>
+
+    <ng-container matColumnDef="host">
+      <th mat-header-cell *matHeaderCellDef i18n="@@workers.column.host">Узел</th>
+      <td mat-cell *matCellDef="let worker" class="tf-mono">{{ worker.host }}</td>
+    </ng-container>
+
+    <ng-container matColumnDef="job">
+      <th mat-header-cell *matHeaderCellDef i18n="@@workers.column.job">Выполняет</th>
+      <td mat-cell *matCellDef="let worker">
+        @if (worker.runningJobId; as jobId) {
+          <a class="tf-mono" [routerLink]="['/jobs', jobId]">{{ jobId }}</a>
+        } @else {
+          <span class="tf-workers__idle" i18n="@@workers.idle">свободен</span>
+        }
+      </td>
+    </ng-container>
+
+    <ng-container matColumnDef="lastSeenAt">
+      <th mat-header-cell *matHeaderCellDef i18n="@@workers.column.lastSeen">На связи</th>
+      <td mat-cell *matCellDef="let worker" [attr.title]="worker.lastSeenAt">
+        {{ worker.lastSeenAt | relativeTime: now() }}
+      </td>
+    </ng-container>
+
+    <tr mat-header-row *matHeaderRowDef="columns()"></tr>
+    <tr mat-row *matRowDef="let worker; columns: columns()"></tr>
+  </table>
+}

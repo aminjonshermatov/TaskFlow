@@ -1,7 +1,51 @@
-import { Component } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButton } from '@angular/material/button';
+import {
+  MatCell,
+  MatCellDef,
+  MatColumnDef,
+  MatHeaderCell,
+  MatHeaderCellDef,
+  MatHeaderRow,
+  MatHeaderRowDef,
+  MatRow,
+  MatRowDef,
+  MatTable,
+} from '@angular/material/table';
+import { RouterLink } from '@angular/router';
+import { Clock } from '@core/time/clock';
+import { RelativeTimePipe } from '@shared/format/relative-time.pipe';
+import { type JobWorker, WorkersStore } from './workers.store';
+
+const BASE_COLUMNS = ['id', 'job', 'lastSeenAt'] as const;
+const WITH_HOST = ['id', 'host', 'job', 'lastSeenAt'] as const;
 
 @Component({
   selector: 'tf-workers-page',
-  template: `<h1 class="tf-page-title" i18n="@@workers.title">Воркеры</h1>`,
+  imports: [
+    MatButton,
+    MatCell,
+    MatCellDef,
+    MatColumnDef,
+    MatHeaderCell,
+    MatHeaderCellDef,
+    MatHeaderRow,
+    MatHeaderRowDef,
+    MatRow,
+    MatRowDef,
+    MatTable,
+    RelativeTimePipe,
+    RouterLink,
+  ],
+  templateUrl: './workers-page.html',
+  styleUrl: './workers-page.scss',
 })
-export default class WorkersPage {}
+export default class WorkersPage {
+  protected readonly store = inject(WorkersStore);
+  protected readonly now = toSignal(inject(Clock).now$, { initialValue: Date.now() });
+
+  protected readonly columns = computed(() => (this.store.showHost() ? WITH_HOST : BASE_COLUMNS));
+
+  protected readonly trackById = (_: number, worker: JobWorker): string => worker.id;
+}
