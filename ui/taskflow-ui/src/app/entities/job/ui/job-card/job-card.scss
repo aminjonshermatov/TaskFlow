@@ -1,0 +1,91 @@
+:host {
+  --tf-attempt-columns: 2.5rem minmax(8rem, 1fr) 9rem 5rem minmax(8rem, 1.5fr) 9.5rem 9.5rem 7rem;
+
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  container-type: inline-size;
+}
+
+.tf-job-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.tf-job-card__id {
+  color: var(--mat-sys-on-surface-variant);
+  font-size: 0.875rem;
+}
+
+.tf-job-card__spacer {
+  flex: 1;
+}
+
+.tf-job-card__note,
+.tf-job-card__hint {
+  margin: 0;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-medium);
+}
+
+.tf-job-card__message {
+  margin: 0;
+  font: var(--mat-sys-body-large);
+}
+
+.tf-job-card__problem {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--mat-sys-corner-small);
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+  font: var(--mat-sys-body-medium);
+}
+
+.tf-job-card__attempts,
+.tf-job-card__logs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tf-job-card__title {
+  margin: 0;
+  font: var(--mat-sys-title-medium);
+}
+
+.tf-job-card__table {
+  overflow-x: auto;
+}
+
+.tf-job-card__table-header {
+  display: grid;
+  grid-template-columns: var(--tf-attempt-columns);
+  gap: 0.75rem;
+  padding: 0 0.5rem 0.5rem;
+  border-bottom: 1px solid var(--mat-sys-outline);
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-label-medium);
+}
+
+.tf-job-card__logs-placeholder {
+  min-height: 12rem;
+  border: 1px dashed var(--mat-sys-outline-variant);
+  border-radius: var(--mat-sys-corner-small);
+}
+
+@container (max-width: 56rem) {
+  .tf-job-card__table-header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

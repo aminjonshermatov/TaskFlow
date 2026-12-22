@@ -3,10 +3,11 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Clock } from '@core/time/clock';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
 import type { JobSpecTerms } from '../model/job-spec';
+import { JobRetryPolicy } from './job-retry-policy';
 
 @Component({
   selector: 'tf-job-spec-summary',
-  imports: [DateTimePipe],
+  imports: [DateTimePipe, JobRetryPolicy],
   host: { class: 'tf-job-spec-summary' },
   template: `
     @if (startsNow()) {
@@ -15,18 +16,7 @@ import type { JobSpecTerms } from '../model/job-spec';
       <span i18n="@@jobSpec.summary.at">Запустится {{ terms().startAt | dateTime }}</span>
     }
     ·
-    @if (terms().retry.maxAttempts > 1) {
-      <span i18n="@@jobSpec.summary.retries"
-        >до
-        {terms().retry.maxAttempts, plural,
-          one {{{ terms().retry.maxAttempts }} попытки}
-          other {{{ terms().retry.maxAttempts }} попыток}
-        }
-        при {{ retryOn() }}, пауза {{ terms().retry.backoffSeconds }} с</span
-      >
-    } @else {
-      <span i18n="@@jobSpec.summary.once">одна попытка, без ретраев</span>
-    }
+    <tf-job-retry-policy [retry]="terms().retry" />
     ·
     <span i18n="@@jobSpec.summary.timeout">таймаут {{ terms().timeoutSeconds }} с</span>
   `,
@@ -51,5 +41,4 @@ export class JobSpecSummary {
     const startAt = this.startAtMs();
     return startAt === null || startAt <= this.now();
   });
-  protected readonly retryOn = computed(() => this.terms().retry.retryOn.join(', '));
 }

@@ -1,0 +1,70 @@
+import { Component, computed, inject, input } from '@angular/core';
+import { MatButton } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
+import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dialog';
+import { filter } from 'rxjs';
+import { JobStatusChip } from '../job-status-chip';
+import { JobAttemptRow } from './job-attempt-row';
+import { JobCardFields, type JobCardFieldsView, sameFields } from './job-card-fields';
+import { JobCardStore } from './job-card.store';
+
+let nextId = 0;
+
+@Component({
+  selector: 'tf-job-card',
+  imports: [JobAttemptRow, JobCardFields, JobStatusChip, MatButton],
+  providers: [JobCardStore],
+  host: { class: 'tf-job-card' },
+  templateUrl: './job-card.html',
+  styleUrl: './job-card.scss',
+})
+export class JobCard {
+  readonly jobId = input.required<string>();
+
+  protected readonly id = `tf-job-card-${String(nextId++)}`;
+  protected readonly store = inject(JobCardStore);
+  private readonly dialog = inject(MatDialog);
+
+  protected readonly status = computed(() => this.store.job()?.status ?? null);
+  protected readonly fields = computed(
+    (): JobCardFieldsView | null => {
+      const job = this.store.job();
+      if (job === undefined) {
+        return null;
+      }
+      return {
+        id: job.id,
+        command: job.command,
+        createdAt: job.createdAt,
+        startAt: job.startAt,
+        dueAt: job.dueAt,
+        finishedAt: job.finishedAt,
+        timeoutSeconds: job.timeoutSeconds,
+        retry: job.retry,
+        firstStartedAt: this.store.attempts()[0]?.startedAt ?? null,
+      };
+    },
+    { equal: sameFields },
+  );
+  protected readonly mismatch = computed(() => {
+    const attempt = this.store.mismatch();
+    return attempt === null ? null : { attempt: attempt.attempt, status: this.status() };
+  });
+
+  constructor() {
+    this.store.show(this.jobId);
+  }
+
+  protected askToCancel(): void {
+    const data: ConfirmDialogData = {
+      title: $localize`:@@jobCard.cancel.title:Отменить job?`,
+      message: $localize`:@@jobCard.cancel.message:Запущенная команда получит SIGTERM, отложенный job не запустится. Отмену нельзя откатить.`,
+      confirm: $localize`:@@jobCard.cancel.confirm:Отменить job`,
+    };
+    confirmInDialog(this.dialog, data)
+      .pipe(filter(Boolean))
+      .subscribe(() => {
+        this.store.cancel();
+      });
+  }
+}

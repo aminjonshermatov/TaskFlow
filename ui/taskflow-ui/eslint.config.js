@@ -110,6 +110,7 @@ module.exports = defineConfig([
           checkAttributes: true,
           ignoreAttributes: [
             'svgIcon',
+            'align',
             'aria-live',
             'tfPreload',
             'routerLink',

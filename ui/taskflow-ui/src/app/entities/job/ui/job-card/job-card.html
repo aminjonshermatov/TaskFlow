@@ -1,0 +1,91 @@
+@if (store.notFound()) {
+  <p class="tf-job-card__message" role="status" i18n="@@jobCard.notFound">Job не найден.</p>
+} @else if (fields(); as fields) {
+  <header class="tf-job-card__header">
+    @if (status(); as status) {
+      <tf-job-status-chip [status]="status" />
+    }
+    <span class="tf-job-card__id tf-mono">{{ fields.id }}</span>
+    <span class="tf-job-card__spacer"></span>
+    @if (store.cancelPending() || store.cancelState() === 'requesting') {
+      <span class="tf-job-card__note" role="status" i18n="@@jobCard.cancelRequested"
+        >Отмена запрошена…</span
+      >
+    } @else if (store.cancelState() === 'too-late') {
+      <span class="tf-job-card__note" role="status" i18n="@@jobCard.cancelTooLate"
+        >Job уже завершён.</span
+      >
+    }
+    @if (!store.isTerminal()) {
+      <button
+        matButton="outlined"
+        type="button"
+        [disabled]="!store.canCancel()"
+        (click)="askToCancel()"
+        i18n="@@jobCard.cancel"
+      >
+        Отменить
+      </button>
+    }
+  </header>
+
+  @if (store.cancelError(); as message) {
+    <p class="tf-job-card__problem" role="alert">{{ message }}</p>
+  }
+
+  <tf-job-card-fields [fields]="fields" />
+
+  <section class="tf-job-card__attempts" [attr.aria-labelledby]="id + '-attempts'">
+    <h2 [id]="id + '-attempts'" class="tf-job-card__title" i18n="@@jobCard.attempts">Попытки</h2>
+    @if (store.attempts().length > 0) {
+      <div class="tf-job-card__table" role="table" [attr.aria-labelledby]="id + '-attempts'">
+        <div role="rowgroup">
+          <div class="tf-job-card__table-header" role="row">
+            <div role="columnheader" i18n="@@jobCard.attempt.number">№</div>
+            <div role="columnheader" i18n="@@jobCard.attempt.worker">Воркер</div>
+            <div role="columnheader" i18n="@@jobCard.attempt.result">Результат</div>
+            <div role="columnheader" i18n="@@jobCard.attempt.exitCode">Exit code</div>
+            <div role="columnheader" i18n="@@jobCard.attempt.error">Ошибка</div>
+            <div role="columnheader" i18n="@@jobCard.attempt.startedAt">Начало</div>
+            <div role="columnheader" i18n="@@jobCard.attempt.finishedAt">Конец</div>
+            <div role="columnheader" i18n="@@jobCard.attempt.duration">Длительность</div>
+          </div>
+        </div>
+        <div role="rowgroup">
+          @for (attempt of store.attempts(); track attempt.attempt) {
+            <tf-job-attempt-row
+              [attempt]="attempt"
+              [mismatchWith]="
+                mismatch()?.attempt === attempt.attempt ? (mismatch()?.status ?? null) : null
+              "
+            />
+          }
+        </div>
+      </div>
+    } @else if (store.isLoading()) {
+      <p class="tf-job-card__hint" i18n="@@jobCard.attemptsLoading">Загружаем попытки…</p>
+    } @else {
+      <p class="tf-job-card__hint" i18n="@@jobCard.noAttempts">
+        Попыток не было: job ещё не запускался или отменён до запуска.
+      </p>
+    }
+  </section>
+
+  <section class="tf-job-card__logs" [attr.aria-labelledby]="id + '-logs'">
+    <h2 [id]="id + '-logs'" class="tf-job-card__title" i18n="@@jobCard.logs">Логи</h2>
+    @defer (on viewport) {
+      <p class="tf-job-card__hint" i18n="@@jobCard.logsSoon">Терминал логов появится здесь.</p>
+    } @placeholder {
+      <div class="tf-job-card__logs-placeholder"></div>
+    }
+  </section>
+} @else if (store.error()) {
+  <div class="tf-job-card__problem" role="alert">
+    <span i18n="@@jobCard.loadFailed">Не удалось загрузить job.</span>
+    <button matButton type="button" (click)="store.retry()" i18n="@@jobCard.retry">
+      Повторить
+    </button>
+  </div>
+} @else {
+  <p class="tf-job-card__hint" i18n="@@jobCard.loading">Загружаем job…</p>
+}

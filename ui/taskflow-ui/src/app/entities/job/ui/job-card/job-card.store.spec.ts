@@ -1,0 +1,192 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideApi } from '@core/api/provide-api';
+import { APP_CONFIG } from '@core/config/app-config';
+import { TASKFLOW_INTERCEPTORS } from '@core/http/interceptors';
+import { Notifier } from '@core/notifications/notifier';
+import { Subject } from 'rxjs';
+import { JobEvents } from '../../data/job-events';
+import { JobsStore } from '../../data/jobs.store';
+import type { JobUpdate } from '../../model/job';
+import type { JobAttempt } from '../../model/job-attempt';
+import { jobFixture, updateFixture } from '../../testing/job-fixtures';
+import { ATTEMPTS_REFRESH_MS, JobCardStore } from './job-card.store';
+
+const A = '0194f3a2-0000-7000-8000-00000000000a';
+const B = '0194f3a2-0000-7000-8000-00000000000b';
+
+function attempt(overrides: Partial<JobAttempt> = {}): JobAttempt {
+  return {
+    attempt: 1,
+    workerId: 'worker-1',
+    result: null,
+    exitCode: null,
+    error: null,
+    startedAt: '2026-12-22T10:00:01Z',
+    finishedAt: null,
+    ...overrides,
+  };
+}
+
+describe('JobCardStore', () => {
+  let backend: HttpTestingController;
+  let events: { updates$: Subject<readonly JobUpdate[]>; opened$: Subject<void> };
+  let store: InstanceType<typeof JobCardStore>;
+  let jobs: InstanceType<typeof JobsStore>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    events = { updates$: new Subject(), opened$: new Subject() };
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([...TASKFLOW_INTERCEPTORS])),
+        provideHttpClientTesting(),
+        provideApi(),
+        {
+          provide: APP_CONFIG,
+          useValue: { apiBaseUrl: '', httpRetryDelaysMs: [], workersPollIntervalMs: 5_000 },
+        },
+        { provide: JobEvents, useValue: events },
+        { provide: Notifier, useValue: { error: vi.fn() } },
+        JobCardStore,
+      ],
+    });
+    backend = TestBed.inject(HttpTestingController);
+    store = TestBed.inject(JobCardStore);
+    jobs = TestBed.inject(JobsStore);
+  });
+
+  afterEach(() => {
+    backend.verify();
+    vi.useRealTimers();
+  });
+
+  const jobRequest = (id: string) => backend.expectOne(`/api/jobs/${id}`);
+
+  function showLoaded(id: string, attempts: JobAttempt[] = [attempt()]): void {
+    store.show(id);
+    jobRequest(id).flush({ ...jobFixture({ id, status: 'running' }), attempts });
+  }
+
+  it('loads the job into the shared cache and keeps attempts in the card', () => {
+    showLoaded(A);
+
+    expect(store.isLoaded()).toBe(true);
+    expect(jobs.byId(A)?.status).toBe('running');
+    expect(jobs.byId(A)).not.toHaveProperty('attempts');
+    expect(store.attempts()).toEqual([attempt()]);
+  });
+
+  it('shows "not found" for a 404 and stops there', () => {
+    store.show(A);
+    jobRequest(A).flush(null, { status: 404, statusText: 'Not Found' });
+
+    expect(store.notFound()).toBe(true);
+    events.opened$.next();
+    backend.expectNone(`/api/jobs/${A}`);
+  });
+
+  it('refetches attempts on events for this job, at most once per interval', () => {
+    showLoaded(A);
+
+    events.updates$.next([updateFixture(B, 'running', 1)]);
+    backend.expectNone(`/api/jobs/${A}`);
+
+    events.updates$.next([updateFixture(A, 'running', 1)]);
+    jobRequest(A).flush({ ...jobFixture({ id: A, status: 'running' }), attempts: [attempt()] });
+    events.updates$.next([updateFixture(A, 'retrying', 1)]);
+    events.updates$.next([updateFixture(A, 'queued', 2)]);
+    backend.expectNone(`/api/jobs/${A}`);
+
+    vi.advanceTimersByTime(ATTEMPTS_REFRESH_MS);
+    jobRequest(A).flush({
+      ...jobFixture({ id: A, status: 'queued', currentAttempt: 2 }),
+      attempts: [attempt({ result: 'failed', exitCode: 1 }), attempt({ attempt: 2 })],
+    });
+
+    expect(store.attempts().map((item) => item.attempt)).toEqual([1, 2]);
+  });
+
+  it('refetches when the event stream reopens', () => {
+    showLoaded(A);
+
+    events.opened$.next();
+
+    jobRequest(A).flush({ ...jobFixture({ id: A }), attempts: [] });
+  });
+
+  it('refetches once more when an event overtook the first load', () => {
+    store.show(A);
+    jobs.upsert([jobFixture({ id: A, status: 'running' })]);
+    jobs.applyUpdates([updateFixture(A, 'succeeded', 1)]);
+
+    jobRequest(A).flush({ ...jobFixture({ id: A, status: 'running' }), attempts: [attempt()] });
+
+    jobRequest(A).flush({
+      ...jobFixture({ id: A, status: 'succeeded' }),
+      attempts: [attempt({ result: 'succeeded', exitCode: 0 })],
+    });
+    expect(store.attempts()[0]?.result).toBe('succeeded');
+  });
+
+  it('keeps unchanged attempt objects, so their rows do not re-render', () => {
+    showLoaded(A, [attempt({ result: 'failed' }), attempt({ attempt: 2 })]);
+    const [first] = store.attempts();
+
+    events.updates$.next([updateFixture(A, 'succeeded', 2)]);
+    jobRequest(A).flush({
+      ...jobFixture({ id: A, status: 'succeeded', currentAttempt: 2 }),
+      attempts: [attempt({ result: 'failed' }), attempt({ attempt: 2, result: 'succeeded' })],
+    });
+
+    expect(store.attempts()[0]).toBe(first);
+    expect(store.attempts()[1]?.result).toBe('succeeded');
+  });
+
+  it('drops the old job when shown another one', () => {
+    store.show(A);
+    const stale = jobRequest(A);
+
+    store.show(B);
+    expect(stale.cancelled).toBe(true);
+    jobRequest(B).flush({ ...jobFixture({ id: B }), attempts: [] });
+
+    expect(store.jobId()).toBe(B);
+    expect(store.attempts()).toEqual([]);
+    events.updates$.next([updateFixture(A, 'running', 1)]);
+    backend.expectNone(`/api/jobs/${A}`);
+  });
+
+  it('shows "cancel requested" after 202 until the status arrives', () => {
+    showLoaded(A);
+
+    store.cancel();
+    backend.expectOne({ method: 'POST', url: `/api/jobs/${A}/cancel` }).flush(null, {
+      status: 202,
+      statusText: 'Accepted',
+    });
+
+    expect(store.cancelPending()).toBe(true);
+    expect(store.canCancel()).toBe(false);
+    jobs.applyUpdates([updateFixture(A, 'canceled', 1)]);
+    expect(store.cancelPending()).toBe(false);
+    expect(store.isTerminal()).toBe(true);
+  });
+
+  it('explains a 409 and refetches the finished job', () => {
+    showLoaded(A);
+
+    store.cancel();
+    backend
+      .expectOne({ method: 'POST', url: `/api/jobs/${A}/cancel` })
+      .flush(
+        { title: 'Job is already finished.', status: 409 },
+        { status: 409, statusText: 'Conflict' },
+      );
+
+    expect(store.cancelState()).toBe('too-late');
+    jobRequest(A).flush({ ...jobFixture({ id: A, status: 'succeeded' }), attempts: [] });
+    expect(store.isTerminal()).toBe(true);
+  });
+});

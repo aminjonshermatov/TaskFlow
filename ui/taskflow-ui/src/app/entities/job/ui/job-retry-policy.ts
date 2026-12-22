@@ -1,0 +1,25 @@
+import { Component, computed, input } from '@angular/core';
+import type { JobRetry } from '../model/job-spec';
+
+@Component({
+  selector: 'tf-job-retry-policy',
+  template: `
+    @if (retry().maxAttempts > 1) {
+      <span i18n="@@jobRetry.retries"
+        >до
+        {retry().maxAttempts, plural,
+          one {{{ retry().maxAttempts }} попытки}
+          other {{{ retry().maxAttempts }} попыток}
+        }
+        при {{ reasons() }}, пауза {{ retry().backoffSeconds }} с</span
+      >
+    } @else {
+      <span i18n="@@jobRetry.once">одна попытка, без ретраев</span>
+    }
+  `,
+})
+export class JobRetryPolicy {
+  readonly retry = input.required<JobRetry>();
+
+  protected readonly reasons = computed(() => this.retry().retryOn.join(', '));
+}
