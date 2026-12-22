@@ -189,4 +189,32 @@ describe('JobCardStore', () => {
     jobRequest(A).flush({ ...jobFixture({ id: A, status: 'succeeded' }), attempts: [] });
     expect(store.isTerminal()).toBe(true);
   });
+
+  it('sends a cancel for the next job while the previous one is still in flight', () => {
+    showLoaded(A);
+    store.cancel();
+    const cancelA = backend.expectOne({ method: 'POST', url: `/api/jobs/${A}/cancel` });
+
+    showLoaded(B);
+    store.cancel();
+    const cancelB = backend.expectOne({ method: 'POST', url: `/api/jobs/${B}/cancel` });
+    expect(cancelA.cancelled).toBe(false);
+    expect(store.cancelState()).toBe('requesting');
+
+    cancelA.flush(null, { status: 202, statusText: 'Accepted' });
+    expect(store.cancelState()).toBe('requesting');
+    cancelB.flush(null, { status: 202, statusText: 'Accepted' });
+    expect(store.cancelState()).toBe('requested');
+  });
+
+  it('sends one cancel on a double click', () => {
+    showLoaded(A);
+
+    store.cancel();
+    store.cancel();
+
+    backend
+      .expectOne({ method: 'POST', url: `/api/jobs/${A}/cancel` })
+      .flush(null, { status: 202, statusText: 'Accepted' });
+  });
 });

@@ -28,9 +28,9 @@ import {
   Subject,
   asyncScheduler,
   catchError,
-  exhaustMap,
   filter,
   merge,
+  mergeMap,
   pipe,
   startWith,
   switchMap,
@@ -168,7 +168,7 @@ export const JobCardStore = signalStore(
         store._cancels.next();
       },
       _handleCancels: rxMethod<unknown>(
-        exhaustMap(() => {
+        mergeMap(() => {
           const id = store.jobId();
           if (id === null || !store.canCancel()) {
             return EMPTY;
