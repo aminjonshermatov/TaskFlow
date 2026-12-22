@@ -80,12 +80,10 @@ services:
     environment:
       <<: [*rabbitmq-env, *postgres-env]
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
-      # The log archiver reads the stream; the broker advertises localhost:5552, which is the
-      # container itself here: connect to rabbitmq:5552 instead (spec ADR-22).
       RabbitMq__StreamPort: "5552"
       RabbitMq__StreamAddressResolver: "true"
     ports:
-      - "8080-8084:8080"
+      - "8081-8085:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,6 +91,17 @@ services:
         condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
+
+  gateway:
+    profiles:
+      - "full"
+    image: caddy:2-alpine
+    ports:
+      - "${TASKFLOW_API_PORT:-8080}:8080"
+    volumes:
+      - ./deploy/compose/gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - coordinator
 
   worker:
     profiles:
@@ -103,8 +112,6 @@ services:
     environment:
       <<: *rabbitmq-env
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
-      # The broker advertises localhost:5552 for the stream protocol (deploy/compose/rabbitmq/rabbitmq.conf),
-      # which is the container itself here: connect to rabbitmq:5552 instead (spec ADR-22).
       RabbitMq__StreamPort: "5552"
       RabbitMq__StreamAddressResolver: "true"
     ports:

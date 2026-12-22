@@ -11,7 +11,7 @@ npm ci
 npm start                 # http://localhost:4200, /api проксируется на координатор
 ```
 
-Координатор по умолчанию ожидается на `http://localhost:8080` (compose). Запущенный из Rider слушает `5282`:
+По умолчанию API ожидается на `http://localhost:8080` — шлюз перед координаторами в `docker compose --profile full`, его адрес не меняется при рестартах. Координатор, запущенный из Rider, слушает `5282`:
 
 ```bash
 TASKFLOW_API_URL=http://localhost:5282 npm start
