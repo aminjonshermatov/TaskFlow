@@ -67,9 +67,35 @@ export function defaultJobSpecDraft(): JobSpecDraft {
   };
 }
 
+const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
+
+export function parseLocalDateTime(value: string): Date | null {
+  const match = LOCAL_DATE_TIME.exec(value);
+  if (match === null) {
+    return null;
+  }
+  const part = (index: number): number => Number(match[index] ?? 0);
+  const [year, month, day, hours, minutes, seconds] = [
+    part(1),
+    part(2),
+    part(3),
+    part(4),
+    part(5),
+    part(6),
+  ];
+  if (hours > 23 || minutes > 59 || seconds > 59) {
+    return null;
+  }
+  const milliseconds = Number((match[7] ?? '').padEnd(3, '0'));
+  const date = new Date(year, month - 1, day, hours, minutes, seconds, milliseconds);
+  const sameDay =
+    date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+  return sameDay ? date : null;
+}
+
 export function draftToSpec(draft: JobSpecDraft): JobSpec {
   const startAt =
-    draft.startMode === 'at' && draft.startAt !== '' ? new Date(draft.startAt).toISOString() : null;
+    draft.startMode === 'at' ? (parseLocalDateTime(draft.startAt)?.toISOString() ?? null) : null;
   const retry: JobRetry =
     draft.mode === 'at-most-once'
       ? { maxAttempts: 1, retryOn: [], backoffSeconds: 0 }
@@ -149,9 +175,13 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
     spec,
     ({ value }) => value().startMode === 'at',
     (when) => {
-      required(when.startAt, {
-        message: $localize`:@@jobSpec.startAt.required:Укажите дату и время запуска.`,
-      });
+      const startAtMissing = $localize`:@@jobSpec.startAt.required:Укажите дату и время запуска.`;
+      required(when.startAt, { message: startAtMissing });
+      validate(when.startAt, ({ value }) =>
+        value() !== '' && parseLocalDateTime(value()) === null
+          ? { kind: 'startAtInvalid', message: startAtMissing }
+          : undefined,
+      );
     },
   );
 

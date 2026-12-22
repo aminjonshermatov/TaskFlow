@@ -10,7 +10,11 @@ import { JobRetryPolicy } from './job-retry-policy';
   imports: [DateTimePipe, JobRetryPolicy],
   host: { class: 'tf-job-spec-summary' },
   template: `
-    @if (startsNow()) {
+    @if (startUnset()) {
+      <span class="tf-job-spec-summary__unset" i18n="@@jobSpec.summary.unset"
+        >Время запуска не задано</span
+      >
+    } @else if (startsNow()) {
       <span class="tf-job-spec-summary__now" i18n="@@jobSpec.summary.now">Запустится сразу</span>
     } @else {
       <span class="tf-job-spec-summary__at" i18n="@@jobSpec.summary.at"
@@ -34,6 +38,7 @@ import { JobRetryPolicy } from './job-retry-policy';
 })
 export class JobSpecSummary {
   readonly terms = input.required<JobSpecTerms>();
+  readonly startUnset = input(false);
 
   private readonly startAtMs = computed(() => {
     const startAt = this.terms().startAt;

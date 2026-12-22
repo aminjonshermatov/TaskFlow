@@ -1,4 +1,12 @@
-import { Component, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  PendingTasks,
+  computed,
+  inject,
+  linkedSignal,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { type TreeValidationResult, form, submit } from '@angular/forms/signals';
 import { MatButton } from '@angular/material/button';
@@ -40,6 +48,7 @@ export default class NewJobPage {
   private readonly router = inject(Router);
   private readonly confirm = inject(CONFIRM);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly pendingTasks = inject(PendingTasks);
   private readonly keys = new IdempotencyKeys();
   private readonly initial = JSON.stringify(defaultJobSpecDraft());
   private created = false;
@@ -49,13 +58,21 @@ export default class NewJobPage {
   protected readonly terms = computed(() => termsOf(draftToSpec(this.draft())), {
     equal: sameTerms,
   });
+  protected readonly startUnset = computed(
+    () => this.draft().startMode === 'at' && this.terms().startAt === null,
+  );
   protected readonly failure = linkedSignal<JobSpecDraft, string | null>({
     source: this.draft,
     computation: () => null,
   });
 
   async create(): Promise<void> {
-    await submit(this.spec, async () => this.send());
+    const done = this.pendingTasks.add();
+    try {
+      await submit(this.spec, async () => this.send());
+    } finally {
+      done();
+    }
   }
 
   canLeave(): boolean {
