@@ -8,6 +8,7 @@ import {
 export interface AppConfig {
   readonly apiBaseUrl: string;
   readonly httpRetryDelaysMs: readonly number[];
+  readonly workersPollIntervalMs: number;
 }
 
 export const APP_CONFIG = new InjectionToken<AppConfig>('APP_CONFIG');
@@ -17,19 +18,40 @@ export class AppConfigError extends Error {
 }
 
 export const DEFAULT_HTTP_RETRY_DELAYS_MS: readonly number[] = [500, 1_000, 2_000];
+export const DEFAULT_WORKERS_POLL_INTERVAL_MS = 5_000;
 const MAX_RETRIES = 10;
 const MAX_RETRY_DELAY_MS = 60_000;
+const MIN_POLL_INTERVAL_MS = 1_000;
+const MAX_POLL_INTERVAL_MS = 60_000;
 const ABSOLUTE_HTTP_URL = /^https?:\/\/[^/]/i;
 
 export function parseAppConfig(raw: unknown): AppConfig {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new AppConfigError('config.json must contain a JSON object');
   }
-  const { apiBaseUrl, httpRetryDelaysMs } = raw as Record<string, unknown>;
+  const { apiBaseUrl, httpRetryDelaysMs, workersPollIntervalMs } = raw as Record<string, unknown>;
   return {
     apiBaseUrl: parseApiBaseUrl(apiBaseUrl),
     httpRetryDelaysMs: parseRetryDelays(httpRetryDelaysMs),
+    workersPollIntervalMs: parsePollInterval(workersPollIntervalMs),
   };
+}
+
+function parsePollInterval(value: unknown): number {
+  if (value === undefined) {
+    return DEFAULT_WORKERS_POLL_INTERVAL_MS;
+  }
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < MIN_POLL_INTERVAL_MS ||
+    value > MAX_POLL_INTERVAL_MS
+  ) {
+    throw new AppConfigError(
+      `config.json: "workersPollIntervalMs" must be a whole number of milliseconds from ${String(MIN_POLL_INTERVAL_MS)} to ${String(MAX_POLL_INTERVAL_MS)}`,
+    );
+  }
+  return value;
 }
 
 function parseApiBaseUrl(value: unknown): string {

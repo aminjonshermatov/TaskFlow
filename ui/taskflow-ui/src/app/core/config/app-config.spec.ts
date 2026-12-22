@@ -1,6 +1,7 @@
 import {
   AppConfigError,
   DEFAULT_HTTP_RETRY_DELAYS_MS,
+  DEFAULT_WORKERS_POLL_INTERVAL_MS,
   loadAppConfig,
   parseAppConfig,
 } from './app-config';
@@ -58,6 +59,21 @@ describe('parseAppConfig', () => {
       /httpRetryDelaysMs/,
     );
   });
+
+  it('reads the workers poll interval, 5 s by default', () => {
+    expect(parseAppConfig({ apiBaseUrl: '' }).workersPollIntervalMs).toBe(
+      DEFAULT_WORKERS_POLL_INTERVAL_MS,
+    );
+    expect(
+      parseAppConfig({ apiBaseUrl: '', workersPollIntervalMs: 2_000 }).workersPollIntervalMs,
+    ).toBe(2_000);
+  });
+
+  it.each([999, 60_001, 1.5, '5000'])('rejects the poll interval %j', (workersPollIntervalMs) => {
+    expect(() => parseAppConfig({ apiBaseUrl: '', workersPollIntervalMs })).toThrow(
+      /workersPollIntervalMs/,
+    );
+  });
 });
 
 describe('loadAppConfig', () => {
@@ -69,6 +85,7 @@ describe('loadAppConfig', () => {
     await expect(loadAppConfig('config.json', fetchFn)).resolves.toEqual({
       apiBaseUrl: 'http://gateway',
       httpRetryDelaysMs: DEFAULT_HTTP_RETRY_DELAYS_MS,
+      workersPollIntervalMs: DEFAULT_WORKERS_POLL_INTERVAL_MS,
     });
     expect(fetchFn).toHaveBeenCalledWith('config.json', { cache: 'no-cache' });
   });

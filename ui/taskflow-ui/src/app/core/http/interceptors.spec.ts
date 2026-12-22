@@ -27,7 +27,11 @@ describe('HTTP interceptors', () => {
     vi.useFakeTimers();
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     notifier = { error: vi.fn() };
-    const config: AppConfig = { apiBaseUrl: '', httpRetryDelaysMs: RETRY_DELAYS };
+    const config: AppConfig = {
+      apiBaseUrl: '',
+      httpRetryDelaysMs: RETRY_DELAYS,
+      workersPollIntervalMs: 5_000,
+    };
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(withInterceptors([...TASKFLOW_INTERCEPTORS])),
