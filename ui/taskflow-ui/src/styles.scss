@@ -1,0 +1,81 @@
+@use 'sass:string';
+@use '@angular/material' as mat;
+
+$plain-family: string.unquote(
+  "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif"
+);
+
+html {
+  color-scheme: light dark;
+
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$azure-palette,
+        tertiary: mat.$violet-palette,
+        theme-type: color-scheme,
+      ),
+      typography: (
+        plain-family: $plain-family,
+        brand-family: $plain-family,
+      ),
+      density: 0,
+    )
+  );
+
+  --tf-font-mono:
+    ui-monospace, 'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  --tf-status-scheduled: var(--mat-sys-outline);
+  --tf-status-queued: var(--mat-sys-secondary);
+  --tf-status-running: var(--mat-sys-primary);
+  --tf-status-retrying: var(--mat-sys-tertiary);
+  --tf-status-succeeded: light-dark(#1b6d2f, #7fdb8f);
+  --tf-status-failed: var(--mat-sys-error);
+  --tf-status-timed-out: light-dark(#a33a00, #ffb68f);
+  --tf-status-lost: light-dark(#7a5900, #f2c14e);
+  --tf-status-canceled: var(--mat-sys-on-surface-variant);
+}
+
+html[data-theme='light'] {
+  color-scheme: light;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-medium);
+}
+
+.tf-page-title {
+  margin: 0 0 1rem;
+  font: var(--mat-sys-headline-small);
+}
+
+.tf-mono {
+  font-family: var(--tf-font-mono);
+}
+
+.tf-bootstrap-error {
+  margin: 2rem;
+  font: var(--mat-sys-body-large);
+  color: var(--mat-sys-error);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

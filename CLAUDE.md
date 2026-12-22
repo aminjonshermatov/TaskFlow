@@ -45,10 +45,11 @@ dotnet ef migrations add <Name> --project src/TaskFlow.Persistence   # new migra
 
 cd ui/taskflow-ui
 npm ci
-npm start              # ng serve, /api proxied to http://localhost:8080
-npm run lint
-npm test               # Vitest
-npm run build
+npm start              # ng serve, /api proxied to $TASKFLOW_API_URL (default http://localhost:8080; Rider: http://localhost:5282)
+npm run lint           # eslint: strict typed TS, layer boundaries, i18n markers
+npm run format:check   # prettier
+npm test               # Vitest (watch); npm run test:ci — single run
+npm run build          # production build with bundle budgets
 npm run e2e            # Playwright, local only; needs `docker compose --profile full up --scale worker=3`
 ```
 

@@ -1,0 +1,34 @@
+import {
+  type ApplicationConfig,
+  ErrorHandler,
+  provideBrowserGlobalErrorListeners,
+} from '@angular/core';
+import {
+  TitleStrategy,
+  provideRouter,
+  withComponentInputBinding,
+  withPreloading,
+  withViewTransitions,
+} from '@angular/router';
+import { provideAppConfig } from '@core/config/app-config';
+import { GlobalErrorHandler } from '@core/errors/global-error-handler';
+import { provideIcons } from '@core/icons/icons';
+import { AppTitleStrategy } from '@core/routing/app-title-strategy';
+import { IntentPreloading } from '@core/routing/intent-preloading';
+import { routes } from './app.routes';
+
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideBrowserGlobalErrorListeners(),
+    { provide: ErrorHandler, useClass: GlobalErrorHandler },
+    provideAppConfig(),
+    provideIcons(),
+    provideRouter(
+      routes,
+      withComponentInputBinding(),
+      withViewTransitions(),
+      withPreloading(IntentPreloading),
+    ),
+    { provide: TitleStrategy, useClass: AppTitleStrategy },
+  ],
+};

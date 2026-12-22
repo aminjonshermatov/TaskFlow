@@ -1,0 +1,33 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.tf-toolbar {
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+.tf-brand {
+  font: var(--mat-sys-title-large);
+  color: inherit;
+  text-decoration: none;
+}
+
+.tf-spacer {
+  flex: 1 1 auto;
+}
+
+.tf-container {
+  flex: 1 1 auto;
+}
+
+.tf-sidenav {
+  width: 15rem;
+  border-right: 1px solid var(--mat-sys-outline-variant);
+}
+
+.tf-content {
+  padding: 1.5rem;
+}
