@@ -14,7 +14,7 @@ const layers = [
 
 module.exports = defineConfig([
   {
-    ignores: ['dist/**', '.angular/**', 'coverage/**'],
+    ignores: ['dist/**', '.angular/**', 'coverage/**', 'src/app/core/api/generated/**'],
   },
   {
     files: ['eslint.config.js'],

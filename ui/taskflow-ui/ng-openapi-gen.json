@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/ng-openapi-gen/ng-openapi-gen-schema.json",
+  "input": "../../src/TaskFlow.Coordinator/openapi.json",
+  "output": "src/app/core/api/generated",
+  "services": false,
+  "promises": false,
+  "enumStyle": "alias",
+  "removeStaleFiles": true,
+  "silent": true,
+  "endOfLineStyle": "lf",
+  "ignoreUnusedModels": false
+}

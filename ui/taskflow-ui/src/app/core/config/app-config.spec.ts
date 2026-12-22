@@ -1,14 +1,18 @@
-import { AppConfigError, loadAppConfig, parseAppConfig } from './app-config';
+import {
+  AppConfigError,
+  DEFAULT_HTTP_RETRY_DELAYS_MS,
+  loadAppConfig,
+  parseAppConfig,
+} from './app-config';
 
 describe('parseAppConfig', () => {
   it.each([
     ['', ''],
-    ['/', ''],
-    ['/api//', '/api'],
-    ['  http://gateway:8080/  ', 'http://gateway:8080'],
+    ['  ', ''],
+    ['http://gateway:8080/', 'http://gateway:8080'],
     ['https://taskflow.example', 'https://taskflow.example'],
   ])('normalizes apiBaseUrl %j to %j', (apiBaseUrl, expected) => {
-    expect(parseAppConfig({ apiBaseUrl })).toEqual({ apiBaseUrl: expected });
+    expect(parseAppConfig({ apiBaseUrl }).apiBaseUrl).toBe(expected);
   });
 
   it.each([null, 'config', 42, []])('rejects %j as not a JSON object', (raw) => {
@@ -18,22 +22,53 @@ describe('parseAppConfig', () => {
   it.each([
     {},
     { apiBaseUrl: 8080 },
+    { apiBaseUrl: '/api' },
     { apiBaseUrl: 'api' },
     { apiBaseUrl: '//cdn.example' },
     { apiBaseUrl: 'ftp://host' },
-  ])('rejects %j as an invalid apiBaseUrl', (raw) => {
-    expect(() => parseAppConfig(raw)).toThrow(/apiBaseUrl/);
+  ])(
+    'rejects %j: apiBaseUrl is the coordinator origin, the paths already start with /api',
+    (raw) => {
+      expect(() => parseAppConfig(raw)).toThrow(/apiBaseUrl/);
+    },
+  );
+
+  it('uses the default retry delays when none are configured', () => {
+    expect(parseAppConfig({ apiBaseUrl: '' }).httpRetryDelaysMs).toEqual(
+      DEFAULT_HTTP_RETRY_DELAYS_MS,
+    );
+  });
+
+  it('accepts configured retry delays, including none', () => {
+    expect(
+      parseAppConfig({ apiBaseUrl: '', httpRetryDelaysMs: [250, 500] }).httpRetryDelaysMs,
+    ).toEqual([250, 500]);
+    expect(parseAppConfig({ apiBaseUrl: '', httpRetryDelaysMs: [] }).httpRetryDelaysMs).toEqual([]);
+  });
+
+  it.each([
+    [[-1]],
+    [[1.5]],
+    [['500']],
+    [[60_001]],
+    [Array.from({ length: 11 }, () => 100)],
+    ['500'],
+  ])('rejects retry delays %j', (httpRetryDelaysMs) => {
+    expect(() => parseAppConfig({ apiBaseUrl: '', httpRetryDelaysMs })).toThrow(
+      /httpRetryDelaysMs/,
+    );
   });
 });
 
 describe('loadAppConfig', () => {
   it('fetches the file without the HTTP cache and parses it', async () => {
     const fetchFn = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response(JSON.stringify({ apiBaseUrl: 'http://gateway/api' }))),
+      Promise.resolve(new Response(JSON.stringify({ apiBaseUrl: 'http://gateway/' }))),
     );
 
     await expect(loadAppConfig('config.json', fetchFn)).resolves.toEqual({
-      apiBaseUrl: 'http://gateway/api',
+      apiBaseUrl: 'http://gateway',
+      httpRetryDelaysMs: DEFAULT_HTTP_RETRY_DELAYS_MS,
     });
     expect(fetchFn).toHaveBeenCalledWith('config.json', { cache: 'no-cache' });
   });
