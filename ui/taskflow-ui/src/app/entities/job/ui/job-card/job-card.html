@@ -8,17 +8,24 @@
     <span class="tf-job-card__id tf-mono">{{ fields.id }}</span>
     <span class="tf-job-card__spacer"></span>
     @if (store.cancelPending() || store.cancelState() === 'requesting') {
-      <span class="tf-job-card__note" role="status" i18n="@@jobCard.cancelRequested"
+      <span
+        class="tf-job-card__note tf-job-card__note--requested"
+        role="status"
+        i18n="@@jobCard.cancelRequested"
         >Отмена запрошена…</span
       >
     } @else if (store.cancelState() === 'too-late') {
-      <span class="tf-job-card__note" role="status" i18n="@@jobCard.cancelTooLate"
+      <span
+        class="tf-job-card__note tf-job-card__note--too-late"
+        role="status"
+        i18n="@@jobCard.cancelTooLate"
         >Job уже завершён.</span
       >
     }
     @if (!store.isTerminal()) {
       <button
         matButton="outlined"
+        class="tf-job-card__cancel"
         type="button"
         [disabled]="!store.canCancel()"
         (click)="askToCancel()"
@@ -65,7 +72,7 @@
     } @else if (store.isLoading()) {
       <p class="tf-job-card__hint" i18n="@@jobCard.attemptsLoading">Загружаем попытки…</p>
     } @else {
-      <p class="tf-job-card__hint" i18n="@@jobCard.noAttempts">
+      <p class="tf-job-card__hint tf-job-card__hint--no-attempts" i18n="@@jobCard.noAttempts">
         Попыток не было: job ещё не запускался или отменён до запуска.
       </p>
     }

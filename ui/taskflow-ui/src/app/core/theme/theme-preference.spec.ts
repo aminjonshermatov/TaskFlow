@@ -42,4 +42,49 @@ describe('ThemePreference', () => {
     expect(root.hasAttribute('data-theme')).toBe(false);
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
   });
+
+  it('applies a theme changed in another tab without writing it back', () => {
+    const preference = TestBed.inject(ThemePreference);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+
+    window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'dark' }));
+
+    expect(preference.mode()).toBe('dark');
+    expect(root.getAttribute('data-theme')).toBe('dark');
+    expect(setItem).not.toHaveBeenCalled();
+    setItem.mockRestore();
+  });
+
+  it('treats an unknown or removed value from another tab as the system mode', () => {
+    const preference = TestBed.inject(ThemePreference);
+    preference.setMode('light');
+
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'sepia' }),
+    );
+    expect(preference.mode()).toBe('system');
+
+    preference.setMode('dark');
+    window.dispatchEvent(new StorageEvent('storage', { key: null, newValue: null }));
+    expect(preference.mode()).toBe('system');
+    expect(root.hasAttribute('data-theme')).toBe(false);
+  });
+
+  it('ignores changes to other keys', () => {
+    const preference = TestBed.inject(ThemePreference);
+    preference.setMode('light');
+
+    window.dispatchEvent(new StorageEvent('storage', { key: 'something-else', newValue: 'dark' }));
+
+    expect(preference.mode()).toBe('light');
+  });
+
+  it('stops listening when destroyed', () => {
+    const preference = TestBed.inject(ThemePreference);
+    TestBed.resetTestingModule();
+
+    window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'dark' }));
+
+    expect(preference.mode()).toBe('system');
+  });
 });

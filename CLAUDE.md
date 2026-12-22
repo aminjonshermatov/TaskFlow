@@ -63,6 +63,7 @@ npm run e2e            # Playwright, local only; needs `docker compose --profile
 - IDs are UUIDv7 (`Guid.CreateVersion7()`).
 - Message types and the log stream name live only in `TaskFlow.Contracts`; queue names come from MassTransit's kebab-case formatter, no string literals elsewhere.
 - Job status transitions live only in `JobStateMachine`.
+- UI unit tests never compare text from templates or `$localize` (spec §8.5): assert state, roles, BEM modifier classes (`tf-block__element--state`, not `data-testid`) or the exported message constant. eslint blocks Cyrillic literals in `*.spec.ts` as a proxy for this rule.
 
 ## Git (details: `docs/git-workflow.md`)
 

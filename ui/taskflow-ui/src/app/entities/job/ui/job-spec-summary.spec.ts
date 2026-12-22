@@ -30,30 +30,37 @@ describe('JobSpecSummary', () => {
     return fixture;
   }
 
-  const text = (fixture: { nativeElement: HTMLElement }): string =>
-    fixture.nativeElement.textContent.replace(/\s+/g, ' ').trim();
+  const has = (fixture: { nativeElement: HTMLElement }, selector: string): boolean =>
+    fixture.nativeElement.querySelector(selector) !== null;
+  const textOf = (fixture: { nativeElement: HTMLElement }, selector: string): string =>
+    fixture.nativeElement.querySelector(selector)?.textContent.replace(/\s+/g, ' ').trim() ?? '';
 
   it('describes a single immediate attempt', () => {
-    expect(text(render(terms()))).toBe(
-      'Запустится сразу · одна попытка, без ретраев · таймаут 60 с',
-    );
+    const fixture = render(terms());
+
+    expect(has(fixture, '.tf-job-spec-summary__now')).toBe(true);
+    expect(has(fixture, '.tf-job-retry-policy__once')).toBe(true);
+    expect(textOf(fixture, '.tf-job-spec-summary__timeout')).toContain('60');
   });
 
-  it('describes retries with a plural form', () => {
+  it('describes retries with their count, reasons and pause', () => {
     const fixture = render(
       terms({ retry: { maxAttempts: 3, retryOn: ['lost', 'failed'], backoffSeconds: 10 } }),
     );
+    const retries = textOf(fixture, '.tf-job-retry-policy__retries');
 
-    expect(text(fixture)).toContain('до 3 попыток при lost, failed, пауза 10 с');
+    expect(retries).toContain('3');
+    expect(retries).toContain('lost, failed');
+    expect(retries).toContain('10');
   });
 
   it('shows the start time until it passes', () => {
     const fixture = render(terms({ startAt: '2027-01-15T10:00:05Z' }));
-    expect(text(fixture)).not.toContain('сразу');
+    expect(has(fixture, '.tf-job-spec-summary__at')).toBe(true);
 
     now$.next(NOW + 5_000);
     fixture.detectChanges();
 
-    expect(text(fixture)).toContain('Запустится сразу');
+    expect(has(fixture, '.tf-job-spec-summary__now')).toBe(true);
   });
 });

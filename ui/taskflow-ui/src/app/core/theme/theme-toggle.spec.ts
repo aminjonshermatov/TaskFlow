@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideIcons } from '@core/icons/icons';
 import { ThemePreference } from './theme-preference';
-import { ThemeToggle } from './theme-toggle';
+import { THEME_HINTS, THEME_NAMES, ThemeToggle } from './theme-toggle';
 
 describe('ThemeToggle', () => {
   beforeEach(() => {
@@ -26,13 +26,17 @@ describe('ThemeToggle', () => {
     expect(seen).toEqual(['light', 'dark', 'system']);
   });
 
-  it('describes the current mode for screen readers', async () => {
+  it('names the button once, by the current mode, with a hint but no title', async () => {
     const fixture = TestBed.createComponent(ThemeToggle);
     TestBed.inject(ThemePreference).setMode('dark');
     await fixture.whenStable();
 
     const button = (fixture.nativeElement as HTMLElement).querySelector('button');
-    expect(button?.getAttribute('aria-label')).toContain('тёмная');
-    expect(button?.getAttribute('title')).toBe(button?.getAttribute('aria-label'));
+    expect(button?.getAttribute('aria-label')).toBe(THEME_NAMES.dark);
+    expect(button?.getAttribute('data-hint')).toBe(THEME_HINTS.dark);
+    expect(THEME_HINTS.dark).not.toBe(THEME_NAMES.dark);
+    expect(button?.hasAttribute('title')).toBe(false);
+    expect(button?.getAttribute('data-mode')).toBe('dark');
+    expect(button?.querySelector('mat-icon')?.getAttribute('data-mat-icon-name')).toBe('dark_mode');
   });
 });

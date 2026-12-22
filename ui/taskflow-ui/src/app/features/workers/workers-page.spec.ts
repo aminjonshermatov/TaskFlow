@@ -46,11 +46,13 @@ describe('WorkersPage', () => {
     await fixture.whenStable();
 
     const element = fixture.nativeElement as HTMLElement;
-    const headers = Array.from(element.querySelectorAll('th'), (th) => th.textContent.trim());
-    expect(headers).toEqual(['Воркер', 'Выполняет', 'На связи']);
+    const headers = Array.from(element.querySelectorAll('th'), (th) =>
+      [...th.classList].find((name) => name.startsWith('mat-column-')),
+    );
+    expect(headers).toEqual(['mat-column-id', 'mat-column-job', 'mat-column-lastSeenAt']);
     expect(element.querySelectorAll('tr[mat-row]')).toHaveLength(2);
     expect(element.querySelector('a[href="/jobs/job-1"]')).not.toBeNull();
-    expect(element.textContent).toContain('свободен');
+    expect(element.querySelectorAll('.tf-workers__idle')).toHaveLength(1);
   });
 
   it('says there are no workers, and shows a retry when the coordinator is unreachable', async () => {
@@ -59,11 +61,11 @@ describe('WorkersPage', () => {
     backend.expectOne('/api/workers').flush([]);
     await fixture.whenStable();
     const element = fixture.nativeElement as HTMLElement;
-    expect(element.textContent).toContain('Нет живых воркеров');
+    expect(element.querySelector('.tf-workers__hint--empty')).not.toBeNull();
 
     TestBed.inject(WorkersStore).refresh();
     backend.expectOne('/api/workers').error(new ProgressEvent('error'));
     await fixture.whenStable();
-    expect(element.querySelector('[role="status"] button')?.textContent.trim()).toBe('Повторить');
+    expect(element.querySelector('[role="status"] button')).not.toBeNull();
   });
 });

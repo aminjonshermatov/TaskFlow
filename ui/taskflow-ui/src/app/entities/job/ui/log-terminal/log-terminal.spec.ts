@@ -34,8 +34,8 @@ describe('LogTerminal', () => {
     const panel = element.querySelector<HTMLElement>('[role="tabpanel"]');
     const selected = tabs.find((tab) => tab.getAttribute('aria-selected') === 'true');
 
-    expect(tabs.map((tab) => tab.textContent.trim())).toEqual(['Попытка 1', 'Попытка 2']);
-    expect(selected?.textContent.trim()).toBe('Попытка 2');
+    expect(tabs).toHaveLength(2);
+    expect(tabs.indexOf(selected ?? tabs[0] ?? document.body)).toBe(1);
     expect(tabs.every((tab) => tab.getAttribute('aria-controls') === panel?.id)).toBe(true);
     expect(panel?.getAttribute('aria-labelledby')).toBe(selected?.id);
   });
