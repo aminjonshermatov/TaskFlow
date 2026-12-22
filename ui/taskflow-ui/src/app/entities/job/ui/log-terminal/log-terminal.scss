@@ -122,7 +122,8 @@
 
 .tf-log-terminal__time {
   flex: none;
-  width: 7.5rem;
+  margin-inline-end: 2ch;
+  font-variant-numeric: tabular-nums;
   color: var(--mat-sys-on-surface-variant);
   user-select: none;
 }
