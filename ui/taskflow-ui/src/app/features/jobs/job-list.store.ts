@@ -29,8 +29,7 @@ import {
   debounceTime,
   defer,
   map,
-  merge,
-  pipe,
+  startWith,
   switchMap,
   tap,
 } from 'rxjs';
@@ -173,16 +172,12 @@ export const JobListStore = signalStore(
         releaseRows = () => undefined;
       },
       _loadOnNavigationAndReload: rxMethod<JobListQuery>(
-        pipe(
-          (navigations) =>
-            merge(
-              navigations,
-              reloads.pipe(
-                debounceTime(RELOAD_DEBOUNCE_MS),
-                map(() => store.query()),
-              ),
-            ),
-          switchMap(load),
+        switchMap((query) =>
+          reloads.pipe(
+            debounceTime(RELOAD_DEBOUNCE_MS),
+            startWith(undefined),
+            switchMap(() => load(query)),
+          ),
         ),
       ),
       _reloadWhenStreamOpens: rxMethod<unknown>(

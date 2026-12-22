@@ -54,31 +54,37 @@
 }
 
 <div class="tf-jobs__table" role="table" i18n-aria-label="@@jobs.table" aria-label="Job-ы">
-  <div class="tf-jobs__header" role="row">
-    <div role="columnheader" i18n="@@jobs.column.status">Статус</div>
-    <div role="columnheader" i18n="@@jobs.column.command">Команда</div>
-    <div role="columnheader" i18n="@@jobs.column.attempt">Попытка</div>
-    <div role="columnheader" i18n="@@jobs.column.created">Создан</div>
-    <div role="columnheader" i18n="@@jobs.column.startAt">Старт</div>
-    <div role="columnheader" i18n="@@jobs.column.finished">Завершён</div>
+  <div role="rowgroup">
+    <div class="tf-jobs__header" role="row">
+      <div role="columnheader" i18n="@@jobs.column.status">Статус</div>
+      <div role="columnheader" i18n="@@jobs.column.command">Команда</div>
+      <div role="columnheader" i18n="@@jobs.column.attempt">Попытка</div>
+      <div role="columnheader" i18n="@@jobs.column.created">Создан</div>
+      <div role="columnheader" i18n="@@jobs.column.startAt">Старт</div>
+      <div role="columnheader" i18n="@@jobs.column.finished">Завершён</div>
+    </div>
   </div>
-  @for (id of store.ids(); track id) {
-    <tf-job-row [jobId]="id" [statusFilter]="store.query().status" />
-  } @empty {
-    @if (store.isLoading()) {
-      <p class="tf-jobs__hint" i18n="@@jobs.loading">Загружаем job-ы…</p>
-    } @else if (!store.error()) {
-      <p class="tf-jobs__hint" i18n="@@jobs.empty">Job-ов нет.</p>
+  <div role="rowgroup">
+    @for (id of store.ids(); track id) {
+      <tf-job-row [jobId]="id" [statusFilter]="store.query().status" />
     }
-  }
+  </div>
 </div>
+
+@if (store.ids().length === 0) {
+  @if (store.isLoading()) {
+    <p class="tf-jobs__hint" i18n="@@jobs.loading">Загружаем job-ы…</p>
+  } @else if (!store.error()) {
+    <p class="tf-jobs__hint" i18n="@@jobs.empty">Job-ов нет.</p>
+  }
+}
 
 <nav class="tf-jobs__pager" i18n-aria-label="@@jobs.pager" aria-label="Страницы">
   <label class="tf-jobs__size">
     <span i18n="@@jobs.pageSize">На странице</span>
-    <select [value]="store.query().limit" (change)="changeLimit($event)">
+    <select (change)="changeLimit($event)">
       @for (size of pageSizes; track size) {
-        <option [value]="size">{{ size }}</option>
+        <option [value]="size" [selected]="size === store.query().limit">{{ size }}</option>
       }
     </select>
   </label>

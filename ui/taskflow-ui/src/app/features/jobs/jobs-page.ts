@@ -3,7 +3,7 @@ import { MatButton } from '@angular/material/button';
 import type { JobStatus } from '@entities/job/model/job';
 import { JOB_STATUS_VIEWS } from '@entities/job/ui/job-status-chip';
 import { JobListStore } from './job-list.store';
-import { PAGE_SIZES, type PageSize } from './job-list-query';
+import { PAGE_SIZES } from './job-list-query';
 import { JobRow } from './job-row';
 
 const STATUSES = Object.keys(JOB_STATUS_VIEWS) as JobStatus[];
@@ -25,7 +25,7 @@ export default class JobsPage {
     const value = Number((event.target as HTMLSelectElement).value);
     const size = PAGE_SIZES.find((candidate) => candidate === value);
     if (size !== undefined) {
-      this.store.setLimit(size satisfies PageSize);
+      this.store.setLimit(size);
     }
   }
 }

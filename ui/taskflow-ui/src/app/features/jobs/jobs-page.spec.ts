@@ -151,6 +151,38 @@ describe('JobsPage', () => {
     backend.expectOne(listRequest(null)).flush(page(['j10'], null));
   });
 
+  it('shows the page size from the URL and changes it from the select', async () => {
+    const { settle, element } = await open('/jobs?limit=100');
+    backend.expectOne(listRequest(null)).flush(page([], null));
+    await settle();
+
+    const select = element().querySelector('select');
+    expect(select?.value).toBe('100');
+
+    if (select !== null) {
+      select.value = '25';
+      select.dispatchEvent(new Event('change'));
+    }
+    await settle();
+
+    expect(backend.expectOne(listRequest(null)).request.params.get('limit')).toBe('25');
+    expect(element().querySelector('select')?.value).toBe('25');
+  });
+
+  it('drops a pending reload when the user navigates away from the page', async () => {
+    const { store, settle } = await open('/jobs');
+    backend.expectOne(listRequest(null)).flush(page(['j2'], 'j2'));
+    await settle();
+
+    events.unknownJobs$.next([updateFixture('j9', 'scheduled', 0)]);
+    store.next();
+    await settle();
+    backend.expectOne(listRequest('j2')).flush(page(['j1'], null));
+    await afterDebounce();
+
+    backend.expectNone('/api/jobs');
+  });
+
   it('returns to the first page when the filter or the page size changes', async () => {
     const { store, settle } = await open('/jobs?after=j9');
     backend.expectOne(listRequest('j9')).flush(page([], null));
