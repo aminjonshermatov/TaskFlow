@@ -1,4 +1,5 @@
-using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
@@ -12,7 +13,10 @@ namespace TaskFlow.Coordinator.Bootstrap;
 
 internal static class OpenApiExtensions
 {
+  public const string DocumentTitle = "TaskFlow Coordinator API";
+
   private const string StatusName = "status";
+  private const string SseItemSchemaPrefix = "SseItemOf";
 
   extension(IServiceCollection services)
   {
@@ -21,14 +25,8 @@ internal static class OpenApiExtensions
       {
         options.AddSchemaTransformer((schema, context, _) =>
         {
-          if (context.JsonTypeInfo.Type == typeof(JobHttpResponse)
-              && schema.Properties is { } properties
-              && properties.TryGetValue(StatusName, out var status)
-              && status is OpenApiSchema statusSchema)
-          {
-            statusSchema.Enum = StatusValues();
-          }
-
+          OpenApiEnums.Describe(schema, context.JsonTypeInfo, OpenApiEnums.Properties);
+          MarkOmittedWhenNullAsOptional(schema, context.JsonTypeInfo);
           return Task.CompletedTask;
         });
 
@@ -38,7 +36,7 @@ internal static class OpenApiExtensions
           {
             if (parameter is { In: ParameterLocation.Query, Name: StatusName, Schema: OpenApiSchema schema })
             {
-              schema.Enum = StatusValues();
+              schema.Enum = OpenApiEnums.Nodes(JobStatus.All, nullable: false);
             }
           }
 
@@ -46,7 +44,64 @@ internal static class OpenApiExtensions
         });
 
         options.AddOperationTransformer(DescribeServerSentEventsAsync);
+
+        options.AddDocumentTransformer((document, _, _) =>
+        {
+          document.Info.Title = DocumentTitle;
+          RemoveSseItemSchemas(document);
+          SortForStableDiffs(document);
+          return Task.CompletedTask;
+        });
       });
+  }
+
+  private static void MarkOmittedWhenNullAsOptional(OpenApiSchema schema, JsonTypeInfo typeInfo)
+  {
+    if (schema.Required is not { Count: > 0 } required)
+    {
+      return;
+    }
+
+    foreach (var property in typeInfo.Properties)
+    {
+      var ignore = property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), inherit: true)
+        .OfType<JsonIgnoreAttribute>()
+        .FirstOrDefault();
+      if (ignore?.Condition is JsonIgnoreCondition.WhenWritingNull or JsonIgnoreCondition.WhenWritingDefault)
+      {
+        required.Remove(property.Name);
+      }
+    }
+  }
+
+  private static void RemoveSseItemSchemas(OpenApiDocument document)
+  {
+    if (document.Components?.Schemas is not { } schemas)
+    {
+      return;
+    }
+
+    foreach (var name in schemas.Keys.Where(key => key.StartsWith(SseItemSchemaPrefix, StringComparison.Ordinal)).ToList())
+    {
+      schemas.Remove(name);
+    }
+  }
+
+  private static void SortForStableDiffs(OpenApiDocument document)
+  {
+    var paths = new OpenApiPaths();
+    foreach (var (path, item) in document.Paths.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+    {
+      paths.Add(path, item);
+    }
+    document.Paths = paths;
+
+    if (document.Components?.Schemas is { } schemas)
+    {
+      document.Components.Schemas = schemas
+        .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+        .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
+    }
   }
 
   private sealed record SseEventDoc(string Event, Type Data, string Meaning);
@@ -93,7 +148,4 @@ internal static class OpenApiExtensions
       response.Description = "Server-sent events. " + string.Join("; ", events.Select(e => $"`{e.Event}` → {e.Data.Name} ({e.Meaning})")) + ".";
     }
   }
-
-  private static List<JsonNode> StatusValues() =>
-    [.. JobStatus.All.Order(StringComparer.Ordinal).Select(status => (JsonNode)JsonValue.Create(status))];
 }

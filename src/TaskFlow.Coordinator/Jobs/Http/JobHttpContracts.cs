@@ -10,17 +10,17 @@ namespace TaskFlow.Coordinator.Jobs.Http;
 
 public sealed record RetryHttpRequest(
   [property: Range(JobLimits.MaxAttemptsMin, JobLimits.MaxAttemptsMax)]
-  int? MaxAttempts,
-  string[]? RetryOn,
+  int? MaxAttempts = null,
+  string[]? RetryOn = null,
   [property: Range(JobLimits.BackoffSecondsMin, JobLimits.BackoffSecondsMax)]
-  int? BackoffSeconds);
+  int? BackoffSeconds = null);
 
 public sealed record SubmitJobHttpRequest(
   string Command,
-  DateTimeOffset? StartAt,
   [property: Range(JobLimits.TimeoutSecondsMin, JobLimits.TimeoutSecondsMax)]
   int TimeoutSeconds,
-  RetryHttpRequest? Retry)
+  DateTimeOffset? StartAt = null,
+  RetryHttpRequest? Retry = null)
 {
   public static bool TryToCommand(
     SubmitJobHttpRequest request,

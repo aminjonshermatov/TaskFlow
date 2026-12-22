@@ -97,6 +97,15 @@ jobs:
       - name: Build
         run: dotnet build TaskFlow.slnx --no-restore -c Release
 
+      - name: Check the committed OpenAPI document is up to date
+        run: |
+          document=src/TaskFlow.Coordinator/openapi.json
+          if [ -n "$(git status --porcelain -- "$document")" ]; then
+            echo "::error file=$document::$document differs from the one the build generates. Run 'dotnet build TaskFlow.slnx' and commit the file (spec ADR-33)."
+            git --no-pager diff -- "$document"
+            exit 1
+          fi
+
       - name: Check EF Core model has a migration
         run: dotnet ef migrations has-pending-model-changes --project src/TaskFlow.Persistence --no-build --configuration Release
 

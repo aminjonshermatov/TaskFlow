@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Microsoft.AspNetCore.Hosting;
 
@@ -132,6 +133,92 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
     var retry = schemas.GetProperty("RetryHttpRequest").GetProperty("properties");
     AssertRange(retry.GetProperty("maxAttempts"), JobLimits.MaxAttemptsMin, JobLimits.MaxAttemptsMax);
     AssertRange(retry.GetProperty("backoffSeconds"), JobLimits.BackoffSecondsMin, JobLimits.BackoffSecondsMax);
+  }
+
+  [Fact]
+  public async Task OpenApiDocument_DescribesStringCodesAsEnums()
+  {
+    using var response = await coordinator.Client.GetAsync("/openapi/v1.json", Ct);
+    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+    var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+    JsonElement Property(string schema, string property) => schemas.GetProperty(schema).GetProperty("properties").GetProperty(property);
+
+    Assert.Equal(["canceled", "failed", "lost", "succeeded", "timed_out", null], EnumValues(Property("JobAttemptHttpResponse", "result")));
+    Assert.Contains("queued", EnumValues(Property("JobUpdatedHttpResponse", "status")));
+    Assert.Equal(["canceled", "failed", "lost", "succeeded", "timed_out"], EnumValues(Property("JobLogEndHttpResponse", "status")));
+    Assert.Equal(["completed", "timeout"], EnumValues(Property("JobLogEndHttpResponse", "reason")));
+    Assert.Equal(["stderr", "stdout"], EnumValues(Property("JobLogLineHttpResponse", "stream")));
+    Assert.Equal(["failed", "lost", "timed_out"], EnumValues(Property("RetryHttpRequest", "retryOn").GetProperty("items")));
+    Assert.Equal(["failed", "lost", "timed_out"], EnumValues(Property("RetryHttpResponse", "retryOn").GetProperty("items")));
+  }
+
+  [Fact]
+  public async Task OpenApiDocument_MarksOptionalFields()
+  {
+    using var response = await coordinator.Client.GetAsync("/openapi/v1.json", Ct);
+    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+    var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+    List<string?> Required(string schema) =>
+      schemas.GetProperty(schema).TryGetProperty("required", out var required)
+        ? [.. required.EnumerateArray().Select(name => name.GetString())]
+        : [];
+
+    Assert.DoesNotContain("attempts", Required("JobHttpResponse"));
+    Assert.Contains("dueAt", Required("JobHttpResponse"));
+    Assert.Equal(["command", "timeoutSeconds"], Required("SubmitJobHttpRequest"));
+    Assert.Empty(Required("RetryHttpRequest"));
+  }
+
+  [Fact]
+  public async Task OpenApiDocument_DescribesSubmitAndGetProblems()
+  {
+    using var response = await coordinator.Client.GetAsync("/openapi/v1.json", Ct);
+    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+    var paths = document.RootElement.GetProperty("paths");
+
+    var submit = paths.GetProperty("/api/jobs").GetProperty("post").GetProperty("responses");
+    var get = paths.GetProperty("/api/jobs/{jobId}").GetProperty("get").GetProperty("responses");
+    Assert.True(submit.GetProperty("422").GetProperty("content").TryGetProperty("application/problem+json", out _));
+    Assert.True(get.GetProperty("404").GetProperty("content").TryGetProperty("application/problem+json", out _));
+  }
+
+  [Fact]
+  public async Task OpenApiDocument_IsSortedForStableDiffs()
+  {
+    using var response = await coordinator.Client.GetAsync("/openapi/v1.json", Ct);
+    using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+    var root = document.RootElement;
+
+    var paths = root.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
+    var schemas = root.GetProperty("components").GetProperty("schemas").EnumerateObject().Select(p => p.Name).ToList();
+    Assert.Equal(paths.Order(StringComparer.Ordinal), paths);
+    Assert.Equal(schemas.Order(StringComparer.Ordinal), schemas);
+    Assert.DoesNotContain(schemas, name => name.StartsWith("SseItemOf", StringComparison.Ordinal));
+  }
+
+  [Fact]
+  public async Task BuildTimeDocument_MatchesTheServedOne()
+  {
+    var served = JsonNode.Parse(await coordinator.Client.GetStringAsync("/openapi/v1.json", Ct))!.AsObject();
+    var buildTime = JsonNode.Parse(await File.ReadAllTextAsync(BuildTimeDocumentPath(), Ct))!.AsObject();
+    served.Remove("servers");
+
+    Assert.True(JsonNode.DeepEquals(buildTime, served),
+      "The document generated at build time (src/TaskFlow.Coordinator/openapi.json) differs from the one the running coordinator serves: " +
+      "the BuildTimeOpenApi branches in Program.cs change what the document describes.");
+  }
+
+  private static string BuildTimeDocumentPath()
+  {
+    for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+    {
+      if (File.Exists(Path.Combine(directory.FullName, "TaskFlow.slnx")))
+      {
+        return Path.Combine(directory.FullName, "src", "TaskFlow.Coordinator", "openapi.json");
+      }
+    }
+
+    throw new InvalidOperationException($"TaskFlow.slnx was not found above {AppContext.BaseDirectory}.");
   }
 
   private static void AssertRange(JsonElement schema, int minimum, int maximum)
