@@ -59,6 +59,15 @@ describe('log window', () => {
       expect(mergeLines(a, [line(1, 1), line(1, 4)])).toBe(a);
     });
 
+    it('never hands back the incoming array, so callers can reuse their buffers', () => {
+      const incoming = range(1, 0, 2);
+
+      const merged = mergeLines([], incoming);
+      incoming.length = 0;
+
+      expect(keys(merged)).toEqual(['1:0', '1:1', '1:2']);
+    });
+
     it('interleaves a late batch of a previous attempt by key', () => {
       const merged = mergeLines([line(1, 0), line(2, 0)], [line(1, 1), line(1, 2)]);
 
@@ -190,26 +199,19 @@ describe('log window', () => {
   });
 
   describe('rows', () => {
-    it('puts a separator row before each attempt and an end marker at the tail', () => {
+    it('has one row per line and an end marker at the tail', () => {
       const rows = buildRows(
-        windowOf({ lines: [line(1, 0), line(1, 1), line(2, 0)], historyDone: true }),
+        windowOf({ lines: [line(1, 0), line(1, 1)], historyDone: true }),
         'failed',
       );
 
-      expect(rows.map((row) => row.kind)).toEqual([
-        'attempt',
-        'line',
-        'line',
-        'attempt',
-        'line',
-        'end',
-      ]);
+      expect(rows.map((row) => row.kind)).toEqual(['line', 'line', 'end']);
     });
 
-    it('does not claim an attempt starts at the top of a partial window', () => {
-      const rows = buildRows(windowOf({ lines: range(1, 50, 51) }), null);
+    it('shows no end marker while detached from the tail', () => {
+      const rows = buildRows(windowOf({ lines: [line(1, 0)], atTail: false }), 'failed');
 
-      expect(rows.map((row) => row.kind)).toEqual(['line', 'line']);
+      expect(rows.map((row) => row.kind)).toEqual(['line']);
     });
 
     it('reuses row objects for unchanged lines', () => {
@@ -218,8 +220,7 @@ describe('log window', () => {
       const first = buildRows(windowOf({ lines }), null);
       const second = buildRows(windowOf({ lines: [...lines, line(1, 3)] }), null);
 
-      expect(second[1]?.kind).toBe('line');
-      expect(second[1]).toBe(first[1]);
+      expect(second[0]).toBe(first[0]);
     });
   });
 

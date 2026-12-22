@@ -5,6 +5,38 @@
   gap: 0.5rem;
 }
 
+.tf-log-terminal__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+.tf-log-terminal__tab {
+  margin-bottom: -1px;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-title-small);
+  cursor: pointer;
+}
+
+.tf-log-terminal__tab:hover {
+  color: var(--mat-sys-on-surface);
+}
+
+.tf-log-terminal__tab[aria-selected='true'] {
+  border-bottom-color: var(--mat-sys-primary);
+  color: var(--mat-sys-primary);
+}
+
+.tf-log-terminal__tab:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: -2px;
+}
+
 .tf-log-terminal__toolbar {
   display: flex;
   flex-wrap: wrap;

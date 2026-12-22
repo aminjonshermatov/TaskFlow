@@ -6,6 +6,8 @@ import {
   afterNextRender,
   afterRenderEffect,
   computed,
+  effect,
+  Injector,
   inject,
   input,
   signal,
@@ -38,11 +40,17 @@ interface Anchor {
 })
 export class LogTerminal {
   readonly jobId = input.required<string>();
+  readonly currentAttempt = input(0);
 
   protected readonly store = inject(LogStore);
   protected readonly rowHeight = LOG_ROW_HEIGHT;
   protected readonly maxChars = MAX_RENDERED_CHARS;
   protected readonly showTime = signal(true);
+  protected readonly tabs = computed(() => {
+    const last = Math.max(this.currentAttempt(), this.store.latestSeen());
+    return Array.from({ length: last }, (_, index) => index + 1);
+  });
+  private readonly pinned = signal(false);
 
   private readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
   private readonly scrollTop = signal(0);
@@ -70,9 +78,21 @@ export class LogTerminal {
     fractionalSecondDigits: 3,
   });
   private anchor: Anchor | null = null;
+  private readonly injector = inject(Injector);
 
   constructor() {
     this.store.show(this.jobId);
+
+    effect(() => {
+      const last = Math.max(this.currentAttempt(), this.store.latestSeen());
+      untracked(() => {
+        this.store.setLastAttempt(last);
+        const selected = this.store.attempt();
+        if (last > 0 && (selected === null || (!this.pinned() && selected < last))) {
+          this.store.selectAttempt(last);
+        }
+      });
+    });
     const destroyRef = inject(DestroyRef);
 
     afterNextRender(() => {
@@ -105,6 +125,33 @@ export class LogTerminal {
     return status in JOB_STATUS_VIEWS
       ? JOB_STATUS_VIEWS[status as keyof typeof JOB_STATUS_VIEWS].label
       : status;
+  }
+
+  protected pick(attempt: number): void {
+    this.pinned.set(attempt < Math.max(this.currentAttempt(), this.store.latestSeen()));
+    this.anchor = null;
+    this.store.selectAttempt(attempt);
+  }
+
+  protected onTabKey(event: KeyboardEvent): void {
+    const tabs = this.tabs();
+    const selected = this.store.attempt();
+    if (selected === null || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) {
+      return;
+    }
+    event.preventDefault();
+    const index = tabs.indexOf(selected) + (event.key === 'ArrowRight' ? 1 : -1);
+    const next = tabs[(index + tabs.length) % tabs.length];
+    if (next !== undefined) {
+      this.pick(next);
+      const tablist = (event.currentTarget as HTMLElement).parentElement;
+      afterNextRender(
+        () => {
+          tablist?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+        },
+        { injector: this.injector },
+      );
+    }
   }
 
   protected time(ts: string): string {

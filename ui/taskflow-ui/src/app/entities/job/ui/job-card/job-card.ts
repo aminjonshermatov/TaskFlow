@@ -27,6 +27,7 @@ export class JobCard {
   private readonly dialog = inject(MatDialog);
 
   protected readonly status = computed(() => this.store.job()?.status ?? null);
+  protected readonly currentAttempt = computed(() => this.store.job()?.currentAttempt ?? 0);
   protected readonly fields = computed(
     (): JobCardFieldsView | null => {
       const job = this.store.job();

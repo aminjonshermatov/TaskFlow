@@ -70,7 +70,8 @@ export function mergeLines(a: readonly LogLine[], b: readonly LogLine[]): readon
     return a;
   }
   if (a.length === 0) {
-    return dedupeSorted(b);
+    const unique = dedupeSorted(b);
+    return unique === b ? [...b] : unique;
   }
   const lastOfA = a[a.length - 1];
   const firstOfB = b[0];
@@ -215,7 +216,6 @@ export function applyCatchUp(
 
 export type LogRow =
   | { readonly kind: 'line'; readonly key: string; readonly line: LogLine; readonly text: string }
-  | { readonly kind: 'attempt'; readonly key: string; readonly attempt: number }
   | { readonly kind: 'end'; readonly key: string; readonly status: string };
 
 export function displayText(text: string): string {
@@ -242,19 +242,7 @@ function lineRow(line: LogLine): LogRow {
 }
 
 export function buildRows(window: LogWindow, endStatus: string | null): readonly LogRow[] {
-  const rows: LogRow[] = [];
-  let previous: LogLine | undefined;
-  for (const line of window.lines) {
-    const startsAttempt =
-      previous === undefined
-        ? window.historyDone || line.seq === 0
-        : previous.attempt !== line.attempt;
-    if (startsAttempt) {
-      rows.push({ kind: 'attempt', key: `a${String(line.attempt)}`, attempt: line.attempt });
-    }
-    rows.push(lineRow(line));
-    previous = line;
-  }
+  const rows: LogRow[] = window.lines.map(lineRow);
   if (endStatus !== null && window.atTail) {
     rows.push({ kind: 'end', key: 'end', status: endStatus });
   }

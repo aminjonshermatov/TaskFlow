@@ -23,18 +23,25 @@ import {
   applyOlder,
   buildRows,
   compareKeys,
+  keepNewest,
   linesFromEvent,
+  mergeLines,
   reattach,
+  sortLines,
 } from '../../model/log-window';
 
 export const LOG_PAGE_SIZE = 500;
 export const MAX_CATCH_UP_PAGES = Math.ceil(MAX_LOG_LINES / LOG_PAGE_SIZE);
 export const LOG_STREAM_RETRY_MS = 5_000;
+export const RECENT_LINES = 1_000;
 
 const HISTORY = requestContext({ noGlobalError: true });
 
 interface LogState {
   readonly jobId: string | null;
+  readonly attempt: number | null;
+  readonly lastAttempt: number;
+  readonly latestSeen: number;
   readonly window: LogWindow;
   readonly endStatus: JobLogEndHttpResponse['status'] | null;
   readonly opened: boolean;
@@ -47,6 +54,9 @@ interface LogState {
 
 const initialState: LogState = {
   jobId: null,
+  attempt: null,
+  lastAttempt: 0,
+  latestSeen: 0,
   window: EMPTY_LOG_WINDOW,
   endStatus: null,
   opened: false,
@@ -64,7 +74,14 @@ function lastKey(window: LogWindow): LogKey | undefined {
 export const LogStore = signalStore(
   withState(initialState),
   withComputed((store) => ({
-    rows: computed(() => buildRows(store.window(), store.endStatus())),
+    rows: computed(() =>
+      buildRows(
+        store.window(),
+        store.attempt() !== null && store.attempt() === store.lastAttempt()
+          ? store.endStatus()
+          : null,
+      ),
+    ),
     lineCount: computed(() => store.window().lines.length + store.window().tail.length),
   })),
   withMethods(
@@ -72,6 +89,10 @@ export const LogStore = signalStore(
       let generation = 0;
       let retryHistory: (() => void) | null = null;
       let pendingGap: LogKey | null = null;
+      let recent: readonly LogLine[] = [];
+
+      const ownLines = (lines: readonly LogLine[], attempt: number): LogLine[] =>
+        lines.filter((line) => line.attempt === attempt);
 
       const fetchPage = (id: string, before: LogKey | undefined): Promise<JobLogPageHttpResponse> =>
         firstValueFrom(
@@ -96,9 +117,13 @@ export const LogStore = signalStore(
       };
 
       const catchUp = async (id: string, gapAfter: LogKey | null): Promise<void> => {
+        const attempt = store.attempt();
+        if (attempt === null) {
+          return;
+        }
         const run = generation;
-        let fetched: LogLine[] = [];
-        let before: LogKey | undefined;
+        let fetched: LogLine[] = gapAfter === null ? ownLines(recent, attempt) : [];
+        let before: LogKey | undefined = { attempt: attempt + 1, seq: 0 };
         let reached = false;
         let exhausted = false;
         try {
@@ -107,10 +132,11 @@ export const LogStore = signalStore(
             if (run !== generation) {
               return;
             }
-            fetched = [...response.lines, ...fetched];
+            fetched = [...ownLines(response.lines, attempt), ...fetched];
             const first = response.lines[0];
-            if (response.nextBefore === null || first === undefined) {
-              exhausted = response.nextBefore === null;
+            const crossed = first !== undefined && first.attempt < attempt;
+            if (response.nextBefore === null || first === undefined || crossed) {
+              exhausted = response.nextBefore === null || crossed;
               reached = gapAfter !== null;
               break;
             }
@@ -146,17 +172,27 @@ export const LogStore = signalStore(
           if (lines.length === 0) {
             return;
           }
+          recent = keepNewest(mergeLines(recent, sortLines([...lines])), RECENT_LINES);
+          const latest = Math.max(store.latestSeen(), ...lines.map((line) => line.attempt));
+          if (latest !== store.latestSeen()) {
+            patchState(store, { latestSeen: latest });
+          }
+          const attempt = store.attempt();
+          const own = attempt === null ? [] : ownLines(lines, attempt);
+          lines.length = 0;
+          if (own.length === 0) {
+            return;
+          }
           const before = store.window();
           const last = lastKey(before);
           const fresh =
             last === undefined
-              ? lines.length
-              : lines.filter((line) => compareKeys(line, last) > 0).length;
+              ? own.length
+              : own.filter((line) => compareKeys(line, last) > 0).length;
           patchState(store, {
-            window: applyLive(before, [...lines], store.evict()),
+            window: applyLive(before, own, store.evict()),
             newCount: store.following() ? 0 : store.newCount() + fresh,
           });
-          lines.length = 0;
         };
         for (const notification of notifications) {
           if (notification.type === 'reconnecting') {
@@ -190,9 +226,16 @@ export const LogStore = signalStore(
 
       const loadOlder = async (): Promise<void> => {
         const id = store.jobId();
+        const attempt = store.attempt();
         const window = store.window();
         const first = window.lines[0];
-        if (id === null || first === undefined || window.historyDone || store.loadingOlder()) {
+        if (
+          id === null ||
+          attempt === null ||
+          first === undefined ||
+          window.historyDone ||
+          store.loadingOlder()
+        ) {
           return;
         }
         const run = generation;
@@ -200,8 +243,10 @@ export const LogStore = signalStore(
         try {
           const page = await fetchPage(id, first);
           if (run === generation) {
+            const own = ownLines(page.lines, attempt);
+            const crossed = own.length < page.lines.length;
             patchState(store, {
-              window: applyOlder(store.window(), page.lines, page.nextBefore === null),
+              window: applyOlder(store.window(), own, page.nextBefore === null || crossed),
               historyError: null,
             });
           }
@@ -239,12 +284,38 @@ export const LogStore = signalStore(
               generation++;
               retryHistory = null;
               pendingGap = null;
+              recent = [];
               patchState(store, { ...initialState, jobId: id });
             }),
             switchMap((id) => stream(id)),
           ),
         ),
         loadOlder,
+        selectAttempt(attempt: number): void {
+          const id = store.jobId();
+          if (attempt === store.attempt()) {
+            return;
+          }
+          generation++;
+          retryHistory = null;
+          pendingGap = null;
+          patchState(store, {
+            attempt,
+            window: EMPTY_LOG_WINDOW,
+            following: true,
+            newCount: 0,
+            loadingOlder: false,
+            historyError: null,
+          });
+          if (id !== null && store.opened()) {
+            void catchUp(id, null);
+          }
+        },
+        setLastAttempt(lastAttempt: number): void {
+          if (lastAttempt !== store.lastAttempt()) {
+            patchState(store, { lastAttempt });
+          }
+        },
         retryHistory(): void {
           const again = retryHistory;
           retryHistory = null;

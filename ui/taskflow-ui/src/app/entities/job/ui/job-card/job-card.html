@@ -74,7 +74,7 @@
   <section class="tf-job-card__logs" [attr.aria-labelledby]="id + '-logs'">
     <h2 [id]="id + '-logs'" class="tf-job-card__title" i18n="@@jobCard.logs">Логи</h2>
     @defer (on viewport) {
-      <tf-log-terminal [jobId]="fields.id" />
+      <tf-log-terminal [jobId]="fields.id" [currentAttempt]="currentAttempt()" />
     } @placeholder {
       <div class="tf-job-card__logs-placeholder"></div>
     } @loading (minimum 200ms) {

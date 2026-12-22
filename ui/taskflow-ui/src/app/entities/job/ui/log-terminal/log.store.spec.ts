@@ -128,6 +128,8 @@ describe('LogStore', () => {
     nextBefore: { attempt: number; seq: number } | null = null,
   ) {
     store.show(ID);
+    store.setLastAttempt(1);
+    store.selectAttempt(1);
     connection().next({ type: 'open' });
     await frame();
     pageRequest().flush({ lines: history, nextBefore });
@@ -136,6 +138,7 @@ describe('LogStore', () => {
 
   it('opens the stream first and asks for history only after it is open', async () => {
     store.show(ID);
+    store.selectAttempt(1);
     expect(connections).toHaveLength(1);
     backend.expectNone(`/api/jobs/${ID}/logs`);
 
@@ -143,7 +146,8 @@ describe('LogStore', () => {
     connection().next(log(1, 3, 3));
     await frame();
     const request = pageRequest();
-    expect(request.request.params.has('beforeSeq')).toBe(false);
+    expect(request.request.params.get('beforeAttempt')).toBe('2');
+    expect(request.request.params.get('beforeSeq')).toBe('0');
     request.flush({ lines: lines(1, 0, 4), nextBefore: null });
     await settle();
 
@@ -188,7 +192,7 @@ describe('LogStore', () => {
     await frame();
 
     const newest = pageRequest();
-    expect(newest.request.params.has('beforeSeq')).toBe(false);
+    expect(newest.request.params.get('beforeAttempt')).toBe('2');
     newest.flush({ lines: lines(1, 3, 8), nextBefore: { attempt: 1, seq: 3 } });
     await settle();
 
@@ -215,7 +219,7 @@ describe('LogStore', () => {
 
     store.follow();
     const newest = pageRequest();
-    expect(newest.request.params.has('beforeSeq')).toBe(false);
+    expect(newest.request.params.get('beforeAttempt')).toBe('2');
     newest.flush({ lines: lines(1, 9_990, 10_049), nextBefore: { attempt: 1, seq: 9_990 } });
     await settle();
 
@@ -260,6 +264,7 @@ describe('LogStore', () => {
 
   it('shows a history error and retries on demand', async () => {
     store.show(ID);
+    store.selectAttempt(1);
     connection().next({ type: 'open' });
     await frame();
     pageRequest().flush(null, { status: 503, statusText: 'Service Unavailable' });
@@ -272,6 +277,55 @@ describe('LogStore', () => {
 
     expect(store.historyError()).toBeNull();
     expect(keys()).toEqual(['1:0']);
+  });
+
+  it('shows only the selected attempt and stops history at its first line', async () => {
+    store.show(ID);
+    store.setLastAttempt(2);
+    store.selectAttempt(2);
+    connection().next({ type: 'open' });
+    connection().next(log(1, 9, 1));
+    connection().next(log(2, 3, 2));
+    await frame();
+    pageRequest().flush({
+      lines: [...lines(1, 8, 9), ...lines(2, 0, 2)],
+      nextBefore: { attempt: 1, seq: 8 },
+    });
+    await settle();
+
+    expect(keys()).toEqual(['2:0', '2:1', '2:2', '2:3', '2:4']);
+    expect(store.window().historyDone).toBe(true);
+    expect(store.latestSeen()).toBe(2);
+  });
+
+  it('switches to another attempt with its own history and recent live lines', async () => {
+    await openWith(lines(1, 0, 1));
+    store.setLastAttempt(2);
+    connection().next(log(2, 0, 2));
+    await frame();
+    expect(keys()).toEqual(['1:0', '1:1']);
+
+    store.selectAttempt(2);
+    const request = pageRequest();
+    expect(request.request.params.get('beforeAttempt')).toBe('3');
+    request.flush({ lines: lines(1, 0, 1), nextBefore: null });
+    await settle();
+
+    expect(keys()).toEqual(['2:0', '2:1']);
+    expect(store.rows().some((row) => row.kind === 'end')).toBe(false);
+  });
+
+  it('shows the end marker only on the last attempt', async () => {
+    await openWith(lines(1, 0, 0));
+    store.setLastAttempt(2);
+    connection().next({
+      type: 'message',
+      event: 'end',
+      data: { status: 'failed', reason: 'completed' },
+    });
+    await frame();
+
+    expect(store.rows().at(-1)?.kind).toBe('line');
   });
 
   it('closes the stream when the job changes', async () => {

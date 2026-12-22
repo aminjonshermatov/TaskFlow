@@ -1,3 +1,27 @@
+@if (tabs().length > 0) {
+  <div
+    class="tf-log-terminal__tabs"
+    role="tablist"
+    i18n-aria-label="@@logTerminal.attempts"
+    aria-label="Попытки"
+  >
+    @for (attempt of tabs(); track attempt) {
+      <button
+        type="button"
+        role="tab"
+        class="tf-log-terminal__tab"
+        [attr.aria-selected]="attempt === store.attempt()"
+        [attr.tabindex]="attempt === store.attempt() ? 0 : -1"
+        (click)="pick(attempt)"
+        (keydown)="onTabKey($event)"
+        i18n="@@logTerminal.attemptTab"
+      >
+        Попытка {{ attempt }}
+      </button>
+    }
+  </div>
+}
+
 <div class="tf-log-terminal__toolbar">
   <label class="tf-log-terminal__toggle">
     <input type="checkbox" [checked]="showTime()" (change)="toggleTime($event)" />
@@ -59,9 +83,6 @@
                 [attr.title]="row.line.text.length > maxChars ? row.line.text : null"
                 >{{ row.text }}</span
               >
-            }
-            @case ('attempt') {
-              <span i18n="@@logTerminal.attempt">— попытка {{ row.attempt }} —</span>
             }
             @case ('end') {
               <span i18n="@@logTerminal.end">— поток закрыт: {{ statusLabel(row.status) }} —</span>
