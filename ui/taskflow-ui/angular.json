@@ -34,7 +34,8 @@
             "polyfills": ["@angular/localize/init"],
             "loader": {
               ".svg": "text"
-            }
+            },
+            "i18nMissingTranslation": "error"
           },
           "configurations": {
             "production": {
@@ -56,12 +57,16 @@
                 }
               ],
               "outputHashing": "all",
-              "statsJson": true
+              "statsJson": true,
+              "localize": true
             },
             "development": {
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "en": {
+              "localize": ["en"]
             }
           },
           "defaultConfiguration": "production"
@@ -74,6 +79,9 @@
             },
             "development": {
               "buildTarget": "taskflow-ui:build:development"
+            },
+            "development-en": {
+              "buildTarget": "taskflow-ui:build:development,en"
             }
           },
           "defaultConfiguration": "development",
@@ -92,7 +100,12 @@
         }
       },
       "i18n": {
-        "sourceLocale": "ru"
+        "sourceLocale": "ru",
+        "locales": {
+          "en": {
+            "translation": "src/locale/messages.en.json"
+          }
+        }
       }
     }
   }

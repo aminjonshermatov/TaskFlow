@@ -14,6 +14,7 @@ import {
 } from '@angular/router';
 import { LoadingBar } from '@core/layout/loading-bar';
 import { PreloadOnIntent } from '@core/routing/intent-preloading';
+import { LocaleSwitch } from '@core/i18n/locale-switch';
 import { ThemeToggle } from '@core/theme/theme-toggle';
 import { map } from 'rxjs';
 
@@ -31,6 +32,7 @@ const PATH_EXACT: IsActiveMatchOptions = { ...PATH_PREFIX, paths: 'exact' };
 @Component({
   selector: 'tf-root',
   imports: [
+    LocaleSwitch,
     LoadingBar,
     MatIcon,
     MatIconButton,

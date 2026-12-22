@@ -4,15 +4,69 @@
 }
 
 :8080 {
-	reverse_proxy {
-		dynamic a coordinator 8080 {
-			refresh 5s
+	@entry not path /api /api/* /healthz /healthz/* /openapi/* /scalar /scalar/* /ru /ru/* /en /en/*
+	handle @entry {
+		header Vary "Cookie, Accept-Language"
+		header Cache-Control "no-store"
+		@en_cookie header_regexp Cookie (?:^|;\s*)tf-locale=en(?:;|$)
+		@ru_cookie header_regexp Cookie (?:^|;\s*)tf-locale=ru(?:;|$)
+		@en_browser {
+			not header_regexp Cookie (?:^|;\s*)tf-locale=(?:en|ru)(?:;|$)
+			header_regexp Accept-Language ^en
 		}
-		lb_policy round_robin
-		lb_try_duration 10s
-		lb_try_interval 250ms
-		health_uri /healthz/ready
-		health_interval 5s
-		flush_interval -1
+		@other {
+			not header_regexp Cookie (?:^|;\s*)tf-locale=(?:en|ru)(?:;|$)
+			not header_regexp Accept-Language ^en
+		}
+		redir @en_cookie /en{uri} 302
+		redir @ru_cookie /ru{uri} 302
+		redir @en_browser /en{uri} 302
+		redir @other /ru{uri} 302
+	}
+
+	redir /ru /ru/ 308
+	redir /en /en/ 308
+
+	@hashed path_regexp \.(?:js|css)$
+	@not_hashed not path_regexp \.(?:js|css)$
+
+	handle /ru/* {
+		root * /srv/ui
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header @not_hashed Cache-Control "no-cache"
+		encode zstd gzip
+		@ru_route {
+			not path_regexp /[^/]*\.[A-Za-z0-9]+$
+			not file
+		}
+		rewrite @ru_route /ru/index.html
+		file_server
+	}
+
+	handle /en/* {
+		root * /srv/ui
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header @not_hashed Cache-Control "no-cache"
+		encode zstd gzip
+		@en_route {
+			not path_regexp /[^/]*\.[A-Za-z0-9]+$
+			not file
+		}
+		rewrite @en_route /en/index.html
+		file_server
+	}
+
+	handle {
+		reverse_proxy {
+			dynamic a coordinator 8080 {
+				refresh 5s
+			}
+			lb_policy round_robin
+			lb_try_duration 10s
+			lb_try_interval 250ms
+			health_uri /healthz/ready
+			health_interval 5s
+			flush_interval -1
+		}
 	}
 }
