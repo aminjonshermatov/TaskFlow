@@ -166,6 +166,16 @@ describe('LogStore', () => {
     expect(keys()).toEqual(['1:0', '1:1', '1:2', '1:3']);
   });
 
+  it('keeps every line when one frame is flushed twice around a reconnect', async () => {
+    await openWith([]);
+    connection().next(log(1, 0, 2));
+    connection().next({ type: 'reconnecting' });
+    connection().next(log(1, 2, 2));
+    await frame();
+
+    expect(keys()).toEqual(['1:0', '1:1', '1:2', '1:3']);
+  });
+
   it('shows the end of the stream with the final status', async () => {
     await openWith(lines(1, 0, 1));
     connection().next({

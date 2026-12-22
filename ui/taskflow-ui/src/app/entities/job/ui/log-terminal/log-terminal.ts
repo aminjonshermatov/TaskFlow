@@ -207,9 +207,9 @@ export class LogTerminal {
     }
     if (Math.abs(element.scrollTop - offset) >= 1) {
       element.scrollTop = offset;
-      this.scrollTop.set(offset);
+      this.scrollTop.set(element.scrollTop);
     }
-    this.anchor = this.anchorAt(rows, offset);
+    this.anchor = this.anchorAt(rows, element.scrollTop);
   }
 
   private anchorAt(rows: readonly LogRow[], top: number): ScrollAnchor {

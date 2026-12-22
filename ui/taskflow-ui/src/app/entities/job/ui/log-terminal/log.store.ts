@@ -176,7 +176,10 @@ export const LogStore = signalStore(
           const batch: readonly LogLine[] = lines.splice(0);
           const others = batch.filter((line) => line.attempt !== store.attempt());
           recent = keepNewest(mergeLines(recent, sortLines(others)), RECENT_LINES);
-          const latest = Math.max(store.latestSeen(), ...batch.map((line) => line.attempt));
+          const latest = batch.reduce(
+            (max, line) => Math.max(max, line.attempt),
+            store.latestSeen(),
+          );
           if (latest !== store.latestSeen()) {
             patchState(store, { latestSeen: latest });
           }

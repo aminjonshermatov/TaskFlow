@@ -316,9 +316,14 @@ describe('log window', () => {
       const after = rowsOf(range(1, 51, 130));
       const anchor = { rows: before, index: 50, within: 5 };
 
-      expect(anchoredScrollTop(anchor, after, ROW)).toBe(0);
-      const firstSurvivorBefore = 51 * ROW - (50 * ROW + 5);
-      expect(firstSurvivorBefore).toBeLessThan(ROW);
+      const top = anchoredScrollTop(anchor, after, ROW) ?? Number.NaN;
+
+      expect(top).toBe(0);
+      const survivorOnScreenBefore = 51 * ROW - (50 * ROW + anchor.within);
+      const survivorOnScreenAfter = 0 * ROW - top;
+      const shift = survivorOnScreenBefore - survivorOnScreenAfter;
+      expect(shift).toBeGreaterThan(0);
+      expect(shift).toBeLessThan(ROW);
     });
 
     it('gives up when nothing at or after the anchor is left', () => {
