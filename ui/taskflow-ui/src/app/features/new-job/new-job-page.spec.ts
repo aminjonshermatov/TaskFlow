@@ -1,7 +1,7 @@
 import { ApplicationRef, Component } from '@angular/core';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { DeferBlockBehavior, TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { CONFIRM } from '@core/browser/confirm';
 import { APP_CONFIG } from '@core/config/app-config';
@@ -37,11 +37,14 @@ describe('NewJobPage', () => {
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
       providers: [
-        provideRouter([
-          { path: 'jobs/new', loadChildren: () => import('./new-job.routes') },
-          { path: 'jobs/:id', component: JobCardStub },
-          { path: 'jobs', component: JobCardStub },
-        ]),
+        provideRouter(
+          [
+            { path: 'jobs/new', loadChildren: () => import('./new-job.routes') },
+            { path: 'jobs/:id', component: JobCardStub },
+            { path: 'jobs', component: JobCardStub },
+          ],
+          withComponentInputBinding(),
+        ),
         provideTaskFlowHttp(),
         provideHttpClientTesting(),
         provideIcons(),
@@ -60,8 +63,8 @@ describe('NewJobPage', () => {
     backend.verify();
   });
 
-  async function open() {
-    const harness = await RouterTestingHarness.create('/jobs/new');
+  async function open(url = '/jobs/new') {
+    const harness = await RouterTestingHarness.create(url);
     const element = (): HTMLElement => {
       const native = harness.routeNativeElement;
       if (native === null) {
@@ -365,5 +368,99 @@ describe('NewJobPage', () => {
 
     expect(confirm).toHaveBeenCalledOnce();
     expect(TestBed.inject(Router).url).toBe('/jobs/new');
+  });
+
+  describe('cloning', () => {
+    const SOURCE_ID = '0194f3a2-0000-7000-8000-0000000000c1';
+    const source = (overrides: Parameters<typeof jobFixture>[0] = {}) =>
+      jobFixture({
+        id: SOURCE_ID,
+        command: 'echo again',
+        timeoutSeconds: 120,
+        retry: { maxAttempts: 4, retryOn: ['failed', 'lost'], backoffSeconds: 30 },
+        startAt: '2001-01-01T00:00:00Z',
+        ...overrides,
+      });
+    const commandValue = (): string | undefined =>
+      pageElement().querySelector<HTMLTextAreaElement>('textarea')?.value;
+    const cloneNote = (modifier: string): Element | null =>
+      pageElement().querySelector(`.tf-new-job__clone--${modifier}`);
+
+    it('fills the form from a cached job and creates a new one as is', async () => {
+      TestBed.inject(JobsStore).upsert([source()]);
+      const { clickCreate, settle } = await open(`/jobs/new?from=${SOURCE_ID}`);
+
+      expect(cloneNote('ready')?.querySelector('a')?.getAttribute('href')).toBe(
+        `/jobs/${SOURCE_ID}`,
+      );
+      clickCreate();
+      const request = submitRequest();
+      expect(request.request.body).toEqual({
+        command: 'echo again',
+        startAt: null,
+        timeoutSeconds: 120,
+        retry: { maxAttempts: 4, retryOn: ['lost', 'failed'], backoffSeconds: 30 },
+      });
+      request.flush(jobFixture({ id: JOB_ID }));
+      await settle();
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('keeps a start time that is still ahead', async () => {
+      TestBed.inject(JobsStore).upsert([source({ startAt: '2999-01-01T00:00:00Z' })]);
+      const { clickCreate } = await open(`/jobs/new?from=${SOURCE_ID}`);
+
+      clickCreate();
+      const request = submitRequest();
+      expect(request.request.body).toMatchObject({
+        startAt: new Date('2999-01-01T00:00:00Z').toISOString(),
+      });
+      request.flush(jobFixture({ id: JOB_ID }));
+    });
+
+    it('loads the job when it is not cached, and survives a reload of the address', async () => {
+      const { settle } = await open(`/jobs/new?from=${SOURCE_ID}`);
+      expect(cloneNote('loading')).not.toBeNull();
+      expect(pageElement().querySelector('form')).toBeNull();
+
+      backend.expectOne(`/api/jobs/${SOURCE_ID}`).flush({ ...source(), attempts: [] });
+      await settle();
+
+      expect(cloneNote('ready')).not.toBeNull();
+      expect(commandValue()).toBe('echo again');
+    });
+
+    it('falls back to an empty form when the job cannot be loaded, without a snack bar', async () => {
+      const { settle } = await open(`/jobs/new?from=${SOURCE_ID}`);
+
+      backend
+        .expectOne(`/api/jobs/${SOURCE_ID}`)
+        .flush({ title: 'Not Found', status: 404 }, { status: 404, statusText: 'Not Found' });
+      await settle();
+
+      expect(cloneNote('failed')).not.toBeNull();
+      expect(commandValue()).toBe('');
+      expect(notifier.error).not.toHaveBeenCalled();
+    });
+
+    it('asks before leaving only when the clone was changed, also for a plain New job link', async () => {
+      TestBed.inject(JobsStore).upsert([source()]);
+      const { harness, typeCommand } = await open(`/jobs/new?from=${SOURCE_ID}`);
+
+      await harness.navigateByUrl('/jobs');
+      expect(confirm).not.toHaveBeenCalled();
+
+      await harness.navigateByUrl(`/jobs/new?from=${SOURCE_ID}`);
+      await typeCommand('echo changed');
+      await harness.navigateByUrl('/jobs/new');
+
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(TestBed.inject(Router).url).toBe(`/jobs/new?from=${SOURCE_ID}`);
+
+      confirm.mockReturnValue(true);
+      await harness.navigateByUrl('/jobs/new');
+      expect(commandValue()).toBe('');
+      expect(cloneNote('ready')).toBeNull();
+    });
   });
 });

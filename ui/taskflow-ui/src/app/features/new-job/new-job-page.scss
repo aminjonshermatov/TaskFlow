@@ -13,3 +13,19 @@
   color: var(--mat-sys-on-error-container);
   font: var(--mat-sys-body-medium);
 }
+
+.tf-new-job__clone {
+  margin: 0 0 1rem;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-medium);
+}
+
+.tf-new-job__clone--failed {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--mat-sys-corner-small);
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+}

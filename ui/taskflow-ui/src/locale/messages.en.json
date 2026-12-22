@@ -179,6 +179,10 @@
     "codeEditor.autocomplete": "Autocomplete",
     "codeEditor.keymap.default": "Default",
     "confirmDialog.cancel": " Keep it ",
-    "app.bootstrapError": "The app failed to start. Details are in the browser console."
+    "app.bootstrapError": "The app failed to start. Details are in the browser console.",
+    "jobDetails.clone": "Clone",
+    "newJob.clone.loading": " Loading the job to copy… ",
+    "newJob.clone.failed": "Could not load the job to copy — the form is empty.",
+    "newJob.clone.source": " Copy of job {$START_LINK}{$INTERPOLATION}{$CLOSE_LINK}"
   }
 }
