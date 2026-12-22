@@ -363,6 +363,23 @@ describe('LogStore', () => {
     await settle();
 
     expect(keys()).toEqual(['1:0', '1:1', '1:2', '1:3']);
+    expect(store.recent().some((line) => line.attempt === 1)).toBe(false);
+  });
+
+  it('keeps the recent lines of an attempt until its catch-up succeeds', async () => {
+    await openWith(lines(1, 0, 1));
+    connection().next(log(1, 2, 2));
+    await frame();
+
+    store.setLastAttempt(2);
+    store.selectAttempt(2);
+    pageRequest().flush({ lines: [], nextBefore: null });
+    await settle();
+    store.selectAttempt(1);
+    pageRequest().flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settle();
+
+    expect(store.recent().filter((line) => line.attempt === 1)).toHaveLength(4);
   });
 
   it('closes the stream when the job changes', async () => {
