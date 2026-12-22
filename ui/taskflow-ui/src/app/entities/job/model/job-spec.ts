@@ -1,0 +1,216 @@
+import {
+  type FieldTree,
+  type ValidationError,
+  applyWhen,
+  max,
+  min,
+  required,
+  schema,
+  validate,
+} from '@angular/forms/signals';
+import type { RetryHttpRequest } from '@core/api/generated/models/retry-http-request';
+import type { SubmitJobHttpRequest } from '@core/api/generated/models/submit-job-http-request';
+
+export type RetryReason = NonNullable<RetryHttpRequest['retryOn']>[number];
+export type DeliveryMode = 'at-most-once' | 'at-least-once';
+export type StartMode = 'now' | 'at';
+
+export const RETRY_REASONS = [
+  'lost',
+  'failed',
+  'timed_out',
+] as const satisfies readonly RetryReason[];
+
+export const JOB_LIMITS = {
+  timeoutSeconds: { min: 1, max: 86_400 },
+  maxAttempts: { min: 1, max: 10 },
+  retryAttempts: { min: 2, max: 10 },
+  backoffSeconds: { min: 0, max: 3_600 },
+} as const;
+
+export interface JobRetry {
+  readonly maxAttempts: number;
+  readonly retryOn: readonly RetryReason[];
+  readonly backoffSeconds: number;
+}
+
+export interface JobSpec {
+  readonly command: string;
+  readonly startAt: string | null;
+  readonly timeoutSeconds: number;
+  readonly retry: JobRetry;
+}
+
+export type JobSpecTerms = Omit<JobSpec, 'command'>;
+
+export interface JobSpecDraft {
+  command: string;
+  startMode: StartMode;
+  startAt: string;
+  timeoutSeconds: number;
+  mode: DeliveryMode;
+  maxAttempts: number;
+  retryOn: Record<RetryReason, boolean>;
+  backoffSeconds: number;
+}
+
+export function defaultJobSpecDraft(): JobSpecDraft {
+  return {
+    command: '',
+    startMode: 'now',
+    startAt: '',
+    timeoutSeconds: 60,
+    mode: 'at-most-once',
+    maxAttempts: 3,
+    retryOn: { lost: true, failed: false, timed_out: false },
+    backoffSeconds: 10,
+  };
+}
+
+export function draftToSpec(draft: JobSpecDraft): JobSpec {
+  const startAt =
+    draft.startMode === 'at' && draft.startAt !== '' ? new Date(draft.startAt).toISOString() : null;
+  const retry: JobRetry =
+    draft.mode === 'at-most-once'
+      ? { maxAttempts: 1, retryOn: [], backoffSeconds: 0 }
+      : {
+          maxAttempts: draft.maxAttempts,
+          retryOn: RETRY_REASONS.filter((reason) => draft.retryOn[reason]),
+          backoffSeconds: draft.backoffSeconds,
+        };
+  return { command: draft.command, startAt, timeoutSeconds: draft.timeoutSeconds, retry };
+}
+
+export function specToDraft(spec: JobSpec): JobSpecDraft {
+  const defaults = defaultJobSpecDraft();
+  const atMostOnce = spec.retry.maxAttempts <= 1;
+  return {
+    command: spec.command,
+    startMode: spec.startAt === null ? 'now' : 'at',
+    startAt: spec.startAt === null ? '' : toLocalDateTimeInput(new Date(spec.startAt)),
+    timeoutSeconds: spec.timeoutSeconds,
+    mode: atMostOnce ? 'at-most-once' : 'at-least-once',
+    maxAttempts: atMostOnce ? defaults.maxAttempts : spec.retry.maxAttempts,
+    retryOn: atMostOnce
+      ? defaults.retryOn
+      : {
+          lost: spec.retry.retryOn.includes('lost'),
+          failed: spec.retry.retryOn.includes('failed'),
+          timed_out: spec.retry.retryOn.includes('timed_out'),
+        },
+    backoffSeconds: atMostOnce ? defaults.backoffSeconds : spec.retry.backoffSeconds,
+  };
+}
+
+export function toSubmitRequest(spec: JobSpec): SubmitJobHttpRequest {
+  return {
+    command: spec.command,
+    startAt: spec.startAt,
+    timeoutSeconds: spec.timeoutSeconds,
+    retry: {
+      maxAttempts: spec.retry.maxAttempts,
+      retryOn: [...spec.retry.retryOn],
+      backoffSeconds: spec.retry.backoffSeconds,
+    },
+  };
+}
+
+export function termsOf(spec: JobSpec): JobSpecTerms {
+  return { startAt: spec.startAt, timeoutSeconds: spec.timeoutSeconds, retry: spec.retry };
+}
+
+export function sameTerms(a: JobSpecTerms, b: JobSpecTerms): boolean {
+  return (
+    a.startAt === b.startAt &&
+    a.timeoutSeconds === b.timeoutSeconds &&
+    a.retry.maxAttempts === b.retry.maxAttempts &&
+    a.retry.backoffSeconds === b.retry.backoffSeconds &&
+    a.retry.retryOn.join() === b.retry.retryOn.join()
+  );
+}
+
+export function toLocalDateTimeInput(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
+  validate(spec.command, ({ value }) =>
+    value().trim() === ''
+      ? { kind: 'required', message: $localize`:@@jobSpec.command.required:Введите команду.` }
+      : undefined,
+  );
+
+  required(spec.timeoutSeconds);
+  min(spec.timeoutSeconds, JOB_LIMITS.timeoutSeconds.min);
+  max(spec.timeoutSeconds, JOB_LIMITS.timeoutSeconds.max);
+
+  applyWhen(
+    spec,
+    ({ value }) => value().startMode === 'at',
+    (when) => {
+      required(when.startAt, {
+        message: $localize`:@@jobSpec.startAt.required:Укажите дату и время запуска.`,
+      });
+    },
+  );
+
+  applyWhen(
+    spec,
+    ({ value }) => value().mode === 'at-least-once',
+    (when) => {
+      required(when.maxAttempts);
+      min(when.maxAttempts, JOB_LIMITS.retryAttempts.min);
+      max(when.maxAttempts, JOB_LIMITS.retryAttempts.max);
+      required(when.backoffSeconds);
+      min(when.backoffSeconds, JOB_LIMITS.backoffSeconds.min);
+      max(when.backoffSeconds, JOB_LIMITS.backoffSeconds.max);
+      validate(when.retryOn, ({ value }) =>
+        RETRY_REASONS.some((reason) => value()[reason])
+          ? undefined
+          : {
+              kind: 'retryOnEmpty',
+              message: $localize`:@@jobSpec.retryOn.empty:Выберите хотя бы одну причину ретрая.`,
+            },
+      );
+    },
+  );
+});
+
+type ServerErrorField = keyof Pick<
+  FieldTree<JobSpecDraft>,
+  'command' | 'startAt' | 'timeoutSeconds' | 'maxAttempts' | 'retryOn' | 'backoffSeconds'
+>;
+
+const SERVER_ERROR_FIELDS: Readonly<Record<string, ServerErrorField>> = {
+  command: 'command',
+  startat: 'startAt',
+  timeoutseconds: 'timeoutSeconds',
+  'retry.maxattempts': 'maxAttempts',
+  'retry.retryon': 'retryOn',
+  'retry.backoffseconds': 'backoffSeconds',
+};
+
+export interface JobSpecServerErrors {
+  readonly fieldErrors: ValidationError.WithFieldTree[];
+  readonly otherMessages: readonly string[];
+}
+
+export function jobSpecServerErrors(
+  spec: FieldTree<JobSpecDraft>,
+  errors: Readonly<Record<string, readonly string[]>>,
+): JobSpecServerErrors {
+  const fieldErrors: ValidationError.WithFieldTree[] = [];
+  const otherMessages: string[] = [];
+  for (const [key, messages] of Object.entries(errors)) {
+    const field = SERVER_ERROR_FIELDS[key.replace(/^\$\./, '').toLowerCase()];
+    for (const message of messages) {
+      if (field === undefined) {
+        otherMessages.push(message);
+      } else {
+        fieldErrors.push({ kind: 'server', message, fieldTree: spec[field] });
+      }
+    }
+  }
+  return { fieldErrors, otherMessages };
+}

@@ -1,0 +1,162 @@
+import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { form } from '@angular/forms/signals';
+import {
+  type JobSpecDraft,
+  defaultJobSpecDraft,
+  draftToSpec,
+  jobSpecSchema,
+  jobSpecServerErrors,
+  sameTerms,
+  specToDraft,
+  termsOf,
+  toSubmitRequest,
+} from './job-spec';
+
+function draft(overrides: Partial<JobSpecDraft> = {}): JobSpecDraft {
+  return { ...defaultJobSpecDraft(), command: 'echo hi', ...overrides };
+}
+
+function formOf(value: JobSpecDraft) {
+  return TestBed.runInInjectionContext(() => form(signal(value), jobSpecSchema));
+}
+
+function errorKinds(value: JobSpecDraft): Record<string, string[]> {
+  const spec = formOf(value);
+  const kinds: Record<string, string[]> = {};
+  for (const error of spec().errorSummary()) {
+    const field = Object.entries({
+      command: spec.command,
+      startAt: spec.startAt,
+      timeoutSeconds: spec.timeoutSeconds,
+      maxAttempts: spec.maxAttempts,
+      retryOn: spec.retryOn,
+      backoffSeconds: spec.backoffSeconds,
+    }).find(([, tree]) => tree === error.fieldTree)?.[0];
+    (kinds[field ?? 'other'] ??= []).push(error.kind);
+  }
+  return kinds;
+}
+
+describe('job spec', () => {
+  it('turns at-most-once into a single attempt without retries', () => {
+    const spec = draftToSpec(draft({ maxAttempts: 7, backoffSeconds: 30 }));
+
+    expect(spec.retry).toEqual({ maxAttempts: 1, retryOn: [], backoffSeconds: 0 });
+    expect(spec.startAt).toBeNull();
+  });
+
+  it('keeps attempts, reasons in a stable order and backoff for at-least-once', () => {
+    const spec = draftToSpec(
+      draft({
+        mode: 'at-least-once',
+        maxAttempts: 4,
+        retryOn: { timed_out: true, failed: true, lost: false },
+        backoffSeconds: 15,
+      }),
+    );
+
+    expect(spec.retry).toEqual({
+      maxAttempts: 4,
+      retryOn: ['failed', 'timed_out'],
+      backoffSeconds: 15,
+    });
+  });
+
+  it('sends a local start time as UTC and ignores it when starting now', () => {
+    const local = '2027-01-15T09:30';
+    const expected = new Date(2027, 0, 15, 9, 30).toISOString();
+
+    expect(draftToSpec(draft({ startMode: 'at', startAt: local })).startAt).toBe(expected);
+    expect(draftToSpec(draft({ startMode: 'now', startAt: local })).startAt).toBeNull();
+  });
+
+  it('round-trips a spec through the draft', () => {
+    const spec = draftToSpec(
+      draft({
+        startMode: 'at',
+        startAt: '2027-01-15T09:30',
+        mode: 'at-least-once',
+        maxAttempts: 5,
+        retryOn: { lost: true, failed: true, timed_out: false },
+      }),
+    );
+
+    expect(draftToSpec(specToDraft(spec))).toEqual(spec);
+  });
+
+  it('builds the request body', () => {
+    expect(toSubmitRequest(draftToSpec(draft({ timeoutSeconds: 90 })))).toEqual({
+      command: 'echo hi',
+      startAt: null,
+      timeoutSeconds: 90,
+      retry: { maxAttempts: 1, retryOn: [], backoffSeconds: 0 },
+    });
+  });
+
+  it('compares terms without the command', () => {
+    const a = termsOf(draftToSpec(draft({ command: 'a' })));
+    const b = termsOf(draftToSpec(draft({ command: 'b' })));
+
+    expect(sameTerms(a, b)).toBe(true);
+    expect(sameTerms(a, termsOf(draftToSpec(draft({ timeoutSeconds: 61 }))))).toBe(false);
+  });
+
+  describe('validation', () => {
+    it('accepts the defaults with a command', () => {
+      expect(formOf(draft())().valid()).toBe(true);
+    });
+
+    it('requires a command that is not just whitespace', () => {
+      expect(errorKinds(draft({ command: '  \n' }))).toEqual({ command: ['required'] });
+    });
+
+    it('bounds the timeout', () => {
+      expect(errorKinds(draft({ timeoutSeconds: 0 }))).toEqual({ timeoutSeconds: ['min'] });
+      expect(errorKinds(draft({ timeoutSeconds: 86_401 }))).toEqual({ timeoutSeconds: ['max'] });
+    });
+
+    it('checks retry fields only for at-least-once', () => {
+      const broken = { maxAttempts: 1, backoffSeconds: 9_999 };
+
+      expect(formOf(draft(broken))().valid()).toBe(true);
+      expect(errorKinds(draft({ ...broken, mode: 'at-least-once' }))).toEqual({
+        maxAttempts: ['min'],
+        backoffSeconds: ['max'],
+      });
+    });
+
+    it('needs at least one retry reason for at-least-once', () => {
+      const none = { lost: false, failed: false, timed_out: false };
+
+      expect(errorKinds(draft({ mode: 'at-least-once', retryOn: none }))).toEqual({
+        retryOn: ['retryOnEmpty'],
+      });
+    });
+
+    it('needs a start time only when starting later', () => {
+      expect(formOf(draft({ startMode: 'now', startAt: '' }))().valid()).toBe(true);
+      expect(errorKinds(draft({ startMode: 'at', startAt: '' }))).toEqual({
+        startAt: ['required'],
+      });
+    });
+  });
+
+  it('puts server errors on fields, nested retry keys included, and keeps the rest', () => {
+    const spec = formOf(draft());
+
+    const { fieldErrors, otherMessages } = jobSpecServerErrors(spec, {
+      Command: ['Command must not be empty.'],
+      'Retry.MaxAttempts': ['Max attempts must be between 1 and 10.'],
+      '$.timeoutSeconds': ['The JSON value could not be converted.'],
+      'Idempotency-Key': ['Idempotency-Key must not be empty.'],
+    });
+
+    expect(fieldErrors.map((error) => [error.fieldTree, error.kind, error.message])).toEqual([
+      [spec.command, 'server', 'Command must not be empty.'],
+      [spec.maxAttempts, 'server', 'Max attempts must be between 1 and 10.'],
+      [spec.timeoutSeconds, 'server', 'The JSON value could not be converted.'],
+    ]);
+    expect(otherMessages).toEqual(['Idempotency-Key must not be empty.']);
+  });
+});

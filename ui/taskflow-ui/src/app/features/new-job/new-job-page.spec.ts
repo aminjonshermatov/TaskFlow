@@ -1,0 +1,309 @@
+import { Component } from '@angular/core';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { DeferBlockBehavior, TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { CONFIRM } from '@core/browser/confirm';
+import { APP_CONFIG } from '@core/config/app-config';
+import { provideTaskFlowHttp } from '@core/http/provide-http';
+import { provideIcons } from '@core/icons/icons';
+import { Notifier } from '@core/notifications/notifier';
+import { JobsStore } from '@entities/job/data/jobs.store';
+import { jobFixture } from '@entities/job/testing/job-fixtures';
+import type NewJobPage from './new-job-page';
+
+@Component({ template: '' })
+class JobCardStub {}
+
+const JOB_ID = '0194f3a2-0000-7000-8000-0000000000aa';
+
+describe('NewJobPage', () => {
+  let backend: HttpTestingController;
+  let confirm: ReturnType<typeof vi.fn<(message: string) => boolean>>;
+  let notifier: { error: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    confirm = vi.fn<(message: string) => boolean>(() => false);
+    notifier = { error: vi.fn() };
+    TestBed.configureTestingModule({
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+      providers: [
+        provideRouter([
+          { path: 'jobs/new', loadChildren: () => import('./new-job.routes') },
+          { path: 'jobs/:id', component: JobCardStub },
+          { path: 'jobs', component: JobCardStub },
+        ]),
+        provideTaskFlowHttp(),
+        provideHttpClientTesting(),
+        provideIcons(),
+        {
+          provide: APP_CONFIG,
+          useValue: { apiBaseUrl: '', httpRetryDelaysMs: [], workersPollIntervalMs: 5_000 },
+        },
+        { provide: CONFIRM, useValue: confirm },
+        { provide: Notifier, useValue: notifier },
+      ],
+    });
+    backend = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    backend.verify();
+  });
+
+  async function open() {
+    const harness = await RouterTestingHarness.create('/jobs/new');
+    const element = (): HTMLElement => {
+      const native = harness.routeNativeElement;
+      if (native === null) {
+        throw new Error('NewJobPage did not render');
+      }
+      return native;
+    };
+    const page = (): NewJobPage => harness.routeDebugElement?.componentInstance as NewJobPage;
+    const settle = async (): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve));
+      await harness.fixture.whenStable();
+    };
+    const query = (selector: string): HTMLElement => {
+      const found = element().querySelector<HTMLElement>(selector);
+      if (found === null) {
+        throw new Error(`${selector} not found`);
+      }
+      return found;
+    };
+    const typeCommand = async (command: string): Promise<void> => {
+      const editor = query('textarea') as HTMLTextAreaElement;
+      editor.value = command;
+      editor.dispatchEvent(new Event('input'));
+      await settle();
+    };
+    const setNumber = async (index: number, value: string): Promise<void> => {
+      const input = element().querySelectorAll<HTMLInputElement>('input[type="number"]')[index];
+      if (input === undefined) {
+        throw new Error(`number input ${String(index)} not found`);
+      }
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await settle();
+    };
+    const clickCreate = async (): Promise<void> => {
+      query('button[type="submit"]').click();
+      await settle();
+    };
+    const text = (): string => element().textContent.replace(/\s+/g, ' ');
+    return { harness, page, settle, query, typeCommand, setNumber, clickCreate, text };
+  }
+
+  const submitRequest = () => backend.expectOne({ method: 'POST', url: '/api/jobs' });
+
+  it('creates a job with an idempotency key and opens its card', async () => {
+    const { typeCommand, clickCreate, settle } = await open();
+    await typeCommand('echo hi');
+
+    await clickCreate();
+    const request = submitRequest();
+    expect(request.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+    expect(request.request.body).toEqual({
+      command: 'echo hi',
+      startAt: null,
+      timeoutSeconds: 60,
+      retry: { maxAttempts: 1, retryOn: [], backoffSeconds: 0 },
+    });
+    request.flush(jobFixture({ id: JOB_ID, command: 'echo hi' }), {
+      status: 201,
+      statusText: 'Created',
+    });
+    await settle();
+
+    expect(TestBed.inject(Router).url).toBe(`/jobs/${JOB_ID}`);
+    expect(TestBed.inject(JobsStore).byId(JOB_ID)?.command).toBe('echo hi');
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('does not send an invalid form and shows why', async () => {
+    const { clickCreate, text } = await open();
+
+    await clickCreate();
+
+    backend.expectNone('/api/jobs');
+    expect(text()).toContain('Введите команду.');
+  });
+
+  it('sends once on a double click', async () => {
+    const { typeCommand, query, settle } = await open();
+    await typeCommand('echo hi');
+
+    const button = query('button[type="submit"]') as HTMLButtonElement;
+    button.click();
+    button.click();
+    await settle();
+
+    expect(button.disabled).toBe(true);
+    submitRequest().flush(jobFixture({ id: JOB_ID }));
+  });
+
+  it('submits with Ctrl+Enter from the command editor', async () => {
+    const { typeCommand, query, settle } = await open();
+    await typeCommand('echo hi');
+
+    query('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
+    await settle();
+
+    submitRequest().flush(jobFixture({ id: JOB_ID }));
+  });
+
+  it('retries with the same key after a network error and treats 200 like 201', async () => {
+    const { typeCommand, clickCreate, settle, text } = await open();
+    await typeCommand('echo hi');
+
+    await clickCreate();
+    const first = submitRequest();
+    const key = first.request.headers.get('Idempotency-Key');
+    first.error(new ProgressEvent('error'));
+    await settle();
+    expect(text()).toContain('Нет связи с сервером');
+    expect(notifier.error).not.toHaveBeenCalled();
+
+    await clickCreate();
+    const second = submitRequest();
+    expect(second.request.headers.get('Idempotency-Key')).toBe(key);
+    second.flush(jobFixture({ id: JOB_ID }), { status: 200, statusText: 'OK' });
+    await settle();
+
+    expect(TestBed.inject(Router).url).toBe(`/jobs/${JOB_ID}`);
+  });
+
+  it('uses a new key when the form changes after a failure', async () => {
+    const { typeCommand, clickCreate } = await open();
+    await typeCommand('echo hi');
+
+    await clickCreate();
+    const first = submitRequest();
+    const key = first.request.headers.get('Idempotency-Key');
+    first.flush(null, { status: 503, statusText: 'Service Unavailable' });
+
+    await typeCommand('echo bye');
+    await clickCreate();
+    const second = submitRequest();
+    expect(second.request.headers.get('Idempotency-Key')).not.toBe(key);
+    second.flush(jobFixture({ id: JOB_ID }));
+  });
+
+  it('shows server validation errors on the fields', async () => {
+    const { typeCommand, clickCreate, settle, text } = await open();
+    await typeCommand('echo hi');
+
+    await clickCreate();
+    submitRequest().flush(
+      {
+        title: 'One or more validation errors occurred.',
+        status: 400,
+        errors: {
+          Command: ['Command is not allowed.'],
+          TimeoutSeconds: ['Timeout must be between 1 and 86400.'],
+        },
+      },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await settle();
+
+    expect(text()).toContain('Command is not allowed.');
+    expect(text()).toContain('Timeout must be between 1 and 86400.');
+  });
+
+  it('explains a reused key and sends the next attempt with a new one', async () => {
+    const { typeCommand, clickCreate, settle, text } = await open();
+    await typeCommand('echo hi');
+
+    await clickCreate();
+    const first = submitRequest();
+    const key = first.request.headers.get('Idempotency-Key');
+    first.flush(
+      { title: 'Idempotency-Key was already used for a different request.', status: 422 },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settle();
+    expect(text()).toContain('Ключ уже использован для другого запроса');
+
+    await clickCreate();
+    const second = submitRequest();
+    expect(second.request.headers.get('Idempotency-Key')).not.toBe(key);
+    second.flush(jobFixture({ id: JOB_ID }));
+  });
+
+  it('shows retry settings only for at-least-once and sends them', async () => {
+    const { typeCommand, query, settle, setNumber, clickCreate, text } = await open();
+    await typeCommand('echo hi');
+    expect(text()).not.toContain('Максимум попыток');
+
+    query('input[value="at-least-once"]').click();
+    await settle();
+    expect(text()).toContain('Максимум попыток');
+    await setNumber(1, '5');
+
+    await clickCreate();
+    expect(submitRequest().request.body).toMatchObject({
+      retry: { maxAttempts: 5, retryOn: ['lost'], backoffSeconds: 10 },
+    });
+  });
+
+  it('hides a stale failure as soon as the form changes', async () => {
+    const { typeCommand, clickCreate, settle, text } = await open();
+    await typeCommand('echo hi');
+    await clickCreate();
+    submitRequest().flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settle();
+    expect(text()).toContain('Сервис временно недоступен');
+
+    await typeCommand('echo bye');
+
+    expect(text()).not.toContain('Сервис временно недоступен');
+  });
+
+  it('links each error to its field and announces one summary', async () => {
+    const { query, setNumber, clickCreate } = await open();
+    await setNumber(0, '0');
+
+    await clickCreate();
+
+    const timeout = query('input[type="number"]');
+    const describedBy = timeout.getAttribute('aria-describedby') ?? '';
+    expect(query(`#${describedBy}`).textContent).toContain('Не меньше 1');
+    expect(query('textarea').getAttribute('aria-describedby')).toMatch(/-command-errors$/);
+    expect(query('[aria-live="polite"]').textContent).toContain('В форме 2 ошибки');
+    expect(document.querySelectorAll('tf-field-errors[role="alert"]')).toHaveLength(0);
+  });
+
+  it('sends a local start time from the date field as UTC', async () => {
+    const { typeCommand, query, settle, clickCreate, text } = await open();
+    await typeCommand('date');
+
+    query('input[value="at"]').click();
+    await settle();
+    const startAt = query('input[type="datetime-local"]') as HTMLInputElement;
+    startAt.value = '2030-05-01T09:30:15';
+    startAt.dispatchEvent(new Event('input'));
+    await settle();
+    expect(text()).not.toContain('Запустится сразу');
+
+    await clickCreate();
+    expect(submitRequest().request.body).toMatchObject({
+      startAt: new Date(2030, 4, 1, 9, 30, 15).toISOString(),
+    });
+  });
+
+  it('asks before leaving a filled form, but not an untouched one', async () => {
+    const { harness, typeCommand } = await open();
+
+    await harness.navigateByUrl('/jobs');
+    expect(confirm).not.toHaveBeenCalled();
+
+    await harness.navigateByUrl('/jobs/new');
+    await typeCommand('echo hi');
+    await harness.navigateByUrl('/jobs');
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(TestBed.inject(Router).url).toBe('/jobs/new');
+  });
+});

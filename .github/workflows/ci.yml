@@ -321,6 +321,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Bundle check
+        run: npm run check:bundles
+
   ci-ok:
     name: ci-ok
     if: ${{ always() }}

@@ -35,6 +35,16 @@ html {
   --tf-status-timed-out: light-dark(#a33a00, #ffb68f);
   --tf-status-lost: light-dark(#7a5900, #f2c14e);
   --tf-status-canceled: var(--mat-sys-on-surface-variant);
+
+  --tf-code-keyword: light-dark(#8a2bb9, #d7a6ff);
+  --tf-code-string: light-dark(#1b6d2f, #8fdc9a);
+  --tf-code-comment: light-dark(#6b6f76, #9aa0a8);
+  --tf-code-variable: light-dark(#0b5cad, #8cc4ff);
+  --tf-code-number: light-dark(#a33a00, #ffb68f);
+  --tf-code-operator: var(--mat-sys-on-surface-variant);
+  --tf-code-builtin: light-dark(#00687a, #6ed4ea);
+  --tf-code-active-line: color-mix(in srgb, var(--mat-sys-primary) 6%, transparent);
+  --tf-code-selection: color-mix(in srgb, var(--mat-sys-primary) 25%, transparent);
 }
 
 html[data-theme='light'] {
@@ -78,4 +88,13 @@ body {
   ::view-transition-new(*) {
     animation: none !important;
   }
+}
+
+.tf-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
