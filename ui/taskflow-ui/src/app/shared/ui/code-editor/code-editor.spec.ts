@@ -215,6 +215,30 @@ describe('CodeEditor', () => {
     expect(TestBed.inject(EditorSettings).value().keymap).toBe('vim');
   });
 
+  it('opens settings next to the gear and closes them with Escape or a click outside', async () => {
+    const { fixture, element } = await render();
+    document.body.append(element);
+    const toggle = element.querySelector<HTMLButtonElement>('.tf-code-editor__toggle');
+    const panel = (): HTMLElement | null => element.querySelector('.tf-code-editor__settings');
+
+    toggle?.click();
+    await fixture.whenStable();
+    expect(panel()?.getAttribute('role')).toBe('dialog');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+
+    panel()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+
+    toggle?.click();
+    await fixture.whenStable();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await fixture.whenStable();
+    expect(panel()).toBeNull();
+    element.remove();
+  });
+
   it('turns read-only when disabled', async () => {
     const { fixture, host, element } = await render();
     const [block] = await fixture.getDeferBlocks();
