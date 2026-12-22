@@ -6,6 +6,7 @@
 
 .tf-toolbar {
   position: relative;
+  view-transition-name: tf-toolbar;
   gap: 0.5rem;
   border-bottom: 1px solid var(--mat-sys-outline-variant);
 }
@@ -26,7 +27,12 @@
 
 .tf-sidenav {
   width: 15rem;
+  view-transition-name: tf-sidenav;
   border-right: 1px solid var(--mat-sys-outline-variant);
+}
+
+.tf-main {
+  scrollbar-gutter: stable;
 }
 
 .tf-content {

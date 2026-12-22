@@ -102,3 +102,17 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+::view-transition-group(tf-toolbar),
+::view-transition-group(tf-sidenav),
+::view-transition-old(tf-toolbar),
+::view-transition-old(tf-sidenav),
+::view-transition-new(tf-toolbar),
+::view-transition-new(tf-sidenav) {
+  animation: none;
+}
+
+::view-transition-old(tf-toolbar),
+::view-transition-old(tf-sidenav) {
+  display: none;
+}
