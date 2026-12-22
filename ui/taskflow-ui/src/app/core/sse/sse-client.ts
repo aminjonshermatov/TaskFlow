@@ -36,6 +36,13 @@ export class SseParseError extends Error {
   override readonly name = 'SseParseError';
 }
 
+export class SseStaleError extends Error {
+  override readonly name = 'SseStaleError';
+}
+
+export const KEEP_ALIVE_EVENT = 'ping';
+export const SSE_STALE_AFTER_MS = 45_000;
+
 @Injectable({ providedIn: 'root' })
 export class SseClient {
   private readonly apiBaseUrl = inject(APP_CONFIG).apiBaseUrl;
@@ -46,11 +53,28 @@ export class SseClient {
     return new Observable<SseNotification<M>>((subscriber) => {
       const source = this.createEventSource(url);
       const listeners: [string, (event: Event) => void][] = [];
+      let staleTimer: ReturnType<typeof setTimeout> | undefined;
+      const resetStaleTimer = (): void => {
+        clearTimeout(staleTimer);
+        staleTimer = setTimeout(() => {
+          subscriber.error(
+            new SseStaleError(
+              `${url} sent nothing for ${String(SSE_STALE_AFTER_MS)} ms, not even keep-alive`,
+            ),
+          );
+        }, SSE_STALE_AFTER_MS);
+      };
       const listen = (type: string, listener: (event: Event) => void): void => {
-        source.addEventListener(type, listener);
-        listeners.push([type, listener]);
+        const watched = (event: Event): void => {
+          resetStaleTimer();
+          listener(event);
+        };
+        source.addEventListener(type, watched);
+        listeners.push([type, watched]);
       };
 
+      resetStaleTimer();
+      listen(KEEP_ALIVE_EVENT, () => undefined);
       listen('open', () => {
         subscriber.next({ type: 'open' });
       });
@@ -83,6 +107,7 @@ export class SseClient {
       }
 
       return () => {
+        clearTimeout(staleTimer);
         for (const [type, listener] of listeners) {
           source.removeEventListener(type, listener);
         }

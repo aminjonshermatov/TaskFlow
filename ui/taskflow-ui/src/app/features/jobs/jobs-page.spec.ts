@@ -1,0 +1,256 @@
+import { Location } from '@angular/common';
+import { type HttpRequest, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import type { JobPageHttpResponse } from '@core/api/generated/models/job-page-http-response';
+import { provideApi } from '@core/api/provide-api';
+import { APP_CONFIG } from '@core/config/app-config';
+import { provideIcons } from '@core/icons/icons';
+import { JobEvents } from '@entities/job/data/job-events';
+import { JobsStore } from '@entities/job/data/jobs.store';
+import type { JobUpdate } from '@entities/job/model/job';
+import { jobFixture, updateFixture } from '@entities/job/testing/job-fixtures';
+import { Subject } from 'rxjs';
+import { JobListStore, RELOAD_DEBOUNCE_MS } from './job-list.store';
+import JobsPage from './jobs-page';
+
+function page(ids: readonly string[], nextAfter: string | null = null): JobPageHttpResponse {
+  return { items: ids.map((id) => jobFixture({ id, status: 'running' })), nextAfter };
+}
+
+const afterDebounce = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, RELOAD_DEBOUNCE_MS + 20));
+
+describe('JobsPage', () => {
+  let backend: HttpTestingController;
+  let events: {
+    opened$: Subject<void>;
+    updates$: Subject<readonly JobUpdate[]>;
+    unknownJobs$: Subject<readonly JobUpdate[]>;
+  };
+
+  beforeEach(() => {
+    events = { opened$: new Subject(), updates$: new Subject(), unknownJobs$: new Subject() };
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([{ path: 'jobs', component: JobsPage }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideApi(),
+        provideIcons(),
+        {
+          provide: APP_CONFIG,
+          useValue: { apiBaseUrl: '', httpRetryDelaysMs: [], workersPollIntervalMs: 5_000 },
+        },
+        { provide: JobEvents, useValue: events },
+      ],
+    });
+    backend = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    backend.verify();
+  });
+
+  const listRequest =
+    (after: string | null) =>
+    (request: HttpRequest<unknown>): boolean =>
+      request.url === '/api/jobs' && request.params.get('after') === after;
+
+  async function open(url: string) {
+    const harness = await RouterTestingHarness.create(url);
+    const store = harness.routeDebugElement?.injector.get(JobListStore);
+    if (store === undefined) {
+      throw new Error('JobsPage did not render');
+    }
+    const settle = async (): Promise<void> => {
+      await harness.fixture.whenStable();
+    };
+    const element = (): HTMLElement => {
+      const native = harness.routeNativeElement;
+      if (native === null) {
+        throw new Error('JobsPage did not render');
+      }
+      return native;
+    };
+    return { harness, store, settle, element };
+  }
+
+  it('loads the page that the URL describes and renders one row per job', async () => {
+    const { store, settle, element } = await open('/jobs?status=running&limit=25');
+
+    const request = backend.expectOne(listRequest(null));
+    expect(request.request.params.get('status')).toBe('running');
+    expect(request.request.params.get('limit')).toBe('25');
+    request.flush(page(['j1', 'j2'], 'j2'));
+    await settle();
+
+    expect(element().querySelectorAll('tf-job-row')).toHaveLength(2);
+    expect(TestBed.inject(JobsStore).byId('j1')).toBeDefined();
+    expect(store.rangeStart()).toBe(1);
+    expect(store.rangeEnd()).toBe(2);
+  });
+
+  it('pages forward and back by remembered cursors', async () => {
+    const { store, settle } = await open('/jobs?limit=25');
+    backend.expectOne(listRequest(null)).flush(page(['j3', 'j2'], 'j2'));
+    await settle();
+
+    store.next();
+    await settle();
+    backend.expectOne(listRequest('j2')).flush(page(['j1'], null));
+    await settle();
+    expect(store.query().after).toBe('j2');
+    expect(store.cursors()).toEqual([null]);
+    expect(store.rangeStart()).toBe(26);
+    expect(store.nextAfter()).toBeNull();
+
+    store.previous();
+    await settle();
+    backend.expectOne(listRequest(null)).flush(page(['j3', 'j2'], 'j2'));
+    await settle();
+    expect(store.query().after).toBeNull();
+    expect(store.rangeStart()).toBe(1);
+  });
+
+  it('restores the page and its cursors on browser back', async () => {
+    const { store, settle } = await open('/jobs');
+    TestBed.inject(Router).setUpLocationChangeListener();
+    backend.expectOne(listRequest(null)).flush(page(['j3'], 'j3'));
+    await settle();
+    store.next();
+    await settle();
+    backend.expectOne(listRequest('j3')).flush(page(['j2'], 'j2'));
+    await settle();
+    store.next();
+    await settle();
+    backend.expectOne(listRequest('j2')).flush(page(['j1'], null));
+    await settle();
+
+    TestBed.inject(Location).back();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
+    backend.expectOne(listRequest('j3')).flush(page(['j2'], 'j2'));
+    await settle();
+
+    expect(store.query().after).toBe('j3');
+    expect(store.cursors()).toEqual([null]);
+  });
+
+  it('sends Back to the first page when opened by a link without a cursor stack', async () => {
+    const { store, settle } = await open('/jobs?after=j9');
+    backend.expectOne(listRequest('j9')).flush(page(['j8'], null));
+    await settle();
+    expect(store.rangeStart()).toBeNull();
+
+    store.previous();
+    await settle();
+
+    backend.expectOne(listRequest(null)).flush(page(['j10'], null));
+  });
+
+  it('returns to the first page when the filter or the page size changes', async () => {
+    const { store, settle } = await open('/jobs?after=j9');
+    backend.expectOne(listRequest('j9')).flush(page([], null));
+    await settle();
+
+    store.setStatus('failed');
+    await settle();
+    expect(backend.expectOne(listRequest(null)).request.params.get('status')).toBe('failed');
+
+    store.setLimit(100);
+    await settle();
+    const resized = backend.expectOne(listRequest(null));
+    expect(resized.request.params.get('limit')).toBe('100');
+    expect(resized.request.params.get('status')).toBe('failed');
+  });
+
+  it('reloads the first page for a new job, but only counts it on later pages', async () => {
+    const { store, settle } = await open('/jobs');
+    backend.expectOne(listRequest(null)).flush(page(['j2'], 'j2'));
+    await settle();
+
+    events.unknownJobs$.next([updateFixture('j9', 'scheduled', 0)]);
+    await afterDebounce();
+    backend.expectOne(listRequest(null)).flush(page(['j9', 'j2'], 'j2'));
+    await settle();
+
+    store.next();
+    await settle();
+    backend.expectOne(listRequest('j2')).flush(page(['j1'], null));
+    await settle();
+    events.unknownJobs$.next([updateFixture('j10', 'scheduled', 0)]);
+    events.unknownJobs$.next([updateFixture('j10', 'queued', 1)]);
+    await afterDebounce();
+
+    backend.expectNone(listRequest('j2'));
+    expect(store.newCount()).toBe(1);
+  });
+
+  it('ignores new jobs that do not match the filter', async () => {
+    await open('/jobs?status=failed');
+    backend.expectOne(listRequest(null)).flush(page([], null));
+
+    events.unknownJobs$.next([updateFixture('j9', 'scheduled', 0)]);
+    await afterDebounce();
+
+    backend.expectNone('/api/jobs');
+  });
+
+  it('reloads once when visible jobs finish, so finishedAt is fresh', async () => {
+    const { settle } = await open('/jobs');
+    backend.expectOne(listRequest(null)).flush(page(['j1', 'j2'], null));
+    await settle();
+
+    events.updates$.next([updateFixture('j1', 'queued', 1)]);
+    await afterDebounce();
+    backend.expectNone('/api/jobs');
+
+    events.updates$.next([updateFixture('j1', 'succeeded', 1)]);
+    events.updates$.next([updateFixture('j2', 'failed', 1)]);
+    await afterDebounce();
+    backend.expectOne(listRequest(null)).flush(page(['j1', 'j2'], null));
+  });
+
+  it('reloads the current page whenever the event stream (re)opens after a load', async () => {
+    const { store, settle } = await open('/jobs?after=j5');
+    backend.expectOne(listRequest('j5')).flush(page(['j4'], null));
+    await settle();
+
+    events.opened$.next();
+    await afterDebounce();
+
+    backend.expectOne(listRequest('j5')).flush(page(['j4'], null));
+    expect(store.query().after).toBe('j5');
+  });
+
+  it('dims a row that no longer matches the filter instead of removing it', async () => {
+    const { settle, element } = await open('/jobs?status=running');
+    backend.expectOne(listRequest(null)).flush(page(['j1', 'j2'], null));
+    await settle();
+
+    TestBed.inject(JobsStore).applyUpdates([updateFixture('j1', 'retrying', 1)]);
+    await settle();
+
+    const rows = element().querySelectorAll('tf-job-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.classList.contains('tf-job-row--muted')).toBe(true);
+    expect(rows[1]?.classList.contains('tf-job-row--muted')).toBe(false);
+  });
+
+  it('keeps the list and offers a retry when loading fails', async () => {
+    const { store, settle, element } = await open('/jobs');
+    backend
+      .expectOne(listRequest(null))
+      .flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settle();
+
+    expect(store.error()).not.toBeNull();
+    element().querySelector<HTMLButtonElement>('[role="status"] button')?.click();
+    await afterDebounce();
+
+    backend.expectOne(listRequest(null)).flush(page(['j1'], null));
+  });
+});
