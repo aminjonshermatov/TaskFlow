@@ -15,7 +15,7 @@ import { CONFIRM } from '@core/browser/confirm';
 import { Api } from '@core/api/generated/api';
 import { submitJob } from '@core/api/generated/fn/jobs/submit-job';
 import { API_ERROR_MESSAGES, ApiError } from '@core/http/api-error';
-import { requestContext } from '@core/http/request-options';
+import { SHOWS_OWN_ERRORS } from '@core/http/request-options';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import {
   type JobSpecDraft,
@@ -35,7 +35,6 @@ import { firstValueFrom } from 'rxjs';
 import { IdempotencyKeys } from './idempotency-keys';
 
 const UNPROCESSABLE_ENTITY = 422;
-const SUBMIT_CONTEXT = requestContext({ noGlobalError: true });
 
 export const KEY_REUSED_MESSAGE = $localize`:@@newJob.keyReused:Ключ уже использован для другого запроса. Нажмите «Создать» ещё раз — уйдёт новый ключ.`;
 
@@ -101,7 +100,7 @@ export default class NewJobPage {
     try {
       const job = await firstValueFrom(
         this.api
-          .invoke(submitJob, { 'Idempotency-Key': key, body }, SUBMIT_CONTEXT)
+          .invoke(submitJob, { 'Idempotency-Key': key, body }, SHOWS_OWN_ERRORS)
           .pipe(takeUntilDestroyed(this.destroyRef)),
       );
       this.keys.forget();

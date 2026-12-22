@@ -27,9 +27,12 @@
   }
 </div>
 
-@if (store.error()) {
+@if (loadError(); as error) {
   <div class="tf-jobs__problem" role="status">
-    <span i18n="@@jobs.loadFailed">Не удалось загрузить список job-ов.</span>
+    <span class="tf-jobs__problem-text">
+      <span i18n="@@jobs.loadFailed">Не удалось загрузить список job-ов.</span>
+      <tf-error-text [error]="error" />
+    </span>
     <button matButton="tonal" type="button" (click)="store.reload()" i18n="@@jobs.retry">
       Повторить
     </button>
@@ -71,12 +74,8 @@
       }
     </select>
   </label>
-  @if (store.ids().length > 0) {
-    @if (store.rangeStart(); as start) {
-      @if (store.rangeEnd(); as end) {
-        <span class="tf-jobs__range">{{ start | tfNumber }}–{{ end | tfNumber }}</span>
-      }
-    }
+  @if (store.range(); as range) {
+    <span class="tf-jobs__range">{{ range.start | tfNumber }}–{{ range.end | tfNumber }}</span>
   }
   <button
     matButton

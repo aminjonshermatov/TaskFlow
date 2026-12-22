@@ -1,14 +1,16 @@
 import { Location } from '@angular/common';
-import { type HttpRequest, provideHttpClient } from '@angular/common/http';
+import type { HttpRequest } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { LOCALE_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { JobPageHttpResponse } from '@core/api/generated/models/job-page-http-response';
-import { provideApi } from '@core/api/provide-api';
 import { PageVisibility } from '@core/browser/page-visibility';
 import { APP_CONFIG } from '@core/config/app-config';
+import { provideTaskFlowHttp } from '@core/http/provide-http';
+import { API_ERROR_MESSAGES } from '@core/http/api-error';
+import { Notifier } from '@core/notifications/notifier';
 import { provideIcons } from '@core/icons/icons';
 import { JobEvents } from '@entities/job/data/job-events';
 import { JobsStore } from '@entities/job/data/jobs.store';
@@ -33,16 +35,17 @@ describe('JobsPage', () => {
     unknownJobs$: Subject<readonly JobUpdate[]>;
   };
   let visible$: BehaviorSubject<boolean>;
+  let notifier: { error: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     events = { opened$: new Subject(), updates$: new Subject(), unknownJobs$: new Subject() };
     visible$ = new BehaviorSubject(true);
+    notifier = { error: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'jobs', component: JobsPage }]),
-        provideHttpClient(),
+        provideTaskFlowHttp(),
         provideHttpClientTesting(),
-        provideApi(),
         provideIcons(),
         {
           provide: APP_CONFIG,
@@ -50,6 +53,7 @@ describe('JobsPage', () => {
         },
         { provide: JobEvents, useValue: events },
         { provide: PageVisibility, useValue: { visible$ } },
+        { provide: Notifier, useValue: notifier },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -96,6 +100,7 @@ describe('JobsPage', () => {
     expect(TestBed.inject(JobsStore).byId('j1')).toBeDefined();
     expect(store.rangeStart()).toBe(1);
     expect(store.rangeEnd()).toBe(2);
+    expect(store.range()).toEqual({ start: 1, end: 2 });
   });
 
   it('pages forward and back by remembered cursors', async () => {
@@ -394,6 +399,10 @@ describe('JobsPage', () => {
     await settle();
 
     expect(store.error()).not.toBeNull();
+    expect(notifier.error).not.toHaveBeenCalled();
+    expect(
+      element().querySelector('.tf-jobs__problem .tf-error-text__message')?.textContent.trim(),
+    ).toBe(API_ERROR_MESSAGES.unavailable);
     element().querySelector<HTMLButtonElement>('[role="status"] button')?.click();
     await afterDebounce();
 

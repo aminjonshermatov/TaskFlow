@@ -4,7 +4,7 @@ import { listWorkers } from '@core/api/generated/fn/workers/list-workers';
 import type { WorkerHttpResponse } from '@core/api/generated/models/worker-http-response';
 import { PageVisibility } from '@core/browser/page-visibility';
 import { APP_CONFIG } from '@core/config/app-config';
-import { requestContext } from '@core/http/request-options';
+import { BACKGROUND_REQUEST } from '@core/http/request-options';
 import {
   setError,
   setLoaded,
@@ -27,8 +27,6 @@ export type JobWorker = WorkerHttpResponse;
 interface WorkersState {
   readonly workers: readonly JobWorker[];
 }
-
-const BACKGROUND = requestContext({ silent: true, noGlobalError: true });
 
 function sameWorker(a: JobWorker, b: JobWorker): boolean {
   return a.host === b.host && a.runningJobId === b.runningJobId && a.lastSeenAt === b.lastSeenAt;
@@ -66,7 +64,7 @@ export const WorkersStore = signalStore(
     const refreshes = new Subject<void>();
 
     const load = () =>
-      api.invoke(listWorkers, undefined, BACKGROUND).pipe(
+      api.invoke(listWorkers, undefined, BACKGROUND_REQUEST).pipe(
         tap((workers) => {
           patchState(store, { workers: reconcileWorkers(store.workers(), workers) }, setLoaded());
         }),
