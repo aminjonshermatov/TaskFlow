@@ -1,0 +1,72 @@
+<mat-toolbar class="tf-toolbar">
+  <button
+    matIconButton
+    type="button"
+    i18n-aria-label="@@shell.toggleNav"
+    aria-label="Меню"
+    [attr.aria-expanded]="navOpened()"
+    (click)="toggleNav()"
+  >
+    <mat-icon svgIcon="tf:menu" />
+  </button>
+  <a class="tf-brand" routerLink="/jobs" i18n="@@shell.brand">TaskFlow</a>
+  <span class="tf-spacer"></span>
+  <tf-theme-toggle />
+</mat-toolbar>
+
+<mat-sidenav-container class="tf-container">
+  <mat-sidenav
+    class="tf-sidenav"
+    [mode]="compact() ? 'over' : 'side'"
+    [opened]="navOpened()"
+    (openedChange)="navOpened.set($event)"
+  >
+    <mat-nav-list>
+      <a
+        mat-list-item
+        routerLink="/jobs"
+        routerLinkActive
+        #jobsLink="routerLinkActive"
+        [routerLinkActiveOptions]="pathPrefix"
+        [activated]="jobsLink.isActive && !newJobLink.isActive"
+        tfPreload="jobs"
+        (click)="closeNavIfCompact()"
+      >
+        <mat-icon matListItemIcon svgIcon="tf:list" />
+        <span matListItemTitle i18n="@@nav.jobs">Jobs</span>
+      </a>
+      <a
+        mat-list-item
+        routerLink="/jobs/new"
+        routerLinkActive
+        #newJobLink="routerLinkActive"
+        [routerLinkActiveOptions]="pathExact"
+        [activated]="newJobLink.isActive"
+        tfPreload="jobs/new"
+        (click)="closeNavIfCompact()"
+      >
+        <mat-icon matListItemIcon svgIcon="tf:add" />
+        <span matListItemTitle i18n="@@nav.newJob">Новый job</span>
+      </a>
+      <a
+        mat-list-item
+        routerLink="/workers"
+        routerLinkActive
+        #workersLink="routerLinkActive"
+        [routerLinkActiveOptions]="pathPrefix"
+        [activated]="workersLink.isActive"
+        tfPreload="workers"
+        (click)="closeNavIfCompact()"
+      >
+        <mat-icon matListItemIcon svgIcon="tf:dns" />
+        <span matListItemTitle i18n="@@nav.workers">Воркеры</span>
+      </a>
+    </mat-nav-list>
+  </mat-sidenav>
+
+  <mat-sidenav-content>
+    <main class="tf-content">
+      <router-outlet />
+    </main>
+  </mat-sidenav-content>
+</mat-sidenav-container>
