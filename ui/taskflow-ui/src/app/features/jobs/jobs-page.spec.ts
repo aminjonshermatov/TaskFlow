@@ -14,7 +14,7 @@ import { JobsStore } from '@entities/job/data/jobs.store';
 import type { JobUpdate } from '@entities/job/model/job';
 import { jobFixture, updateFixture } from '@entities/job/testing/job-fixtures';
 import { BehaviorSubject, Subject } from 'rxjs';
-import { JobListStore, RELOAD_DEBOUNCE_MS } from './job-list.store';
+import { JobListStore, RELOAD_AFTER_HIDDEN_MS, RELOAD_DEBOUNCE_MS } from './job-list.store';
 import JobsPage from './jobs-page';
 
 function page(ids: readonly string[], nextAfter: string | null = null): JobPageHttpResponse {
@@ -285,7 +285,7 @@ describe('JobsPage', () => {
 
     TestBed.inject(JobsStore).applyUpdates([
       updateFixture('j1', 'retrying', 1),
-      updateFixture('j3', 'succeeded', 1),
+      updateFixture('j3', 'retrying', 1),
     ]);
     await settle();
     expect(store.staleCount()).toBe(2);
@@ -298,6 +298,20 @@ describe('JobsPage', () => {
     expect(stale()).toBeNull();
   });
 
+  it('offers no refresh for rows that finished, the page reloads for them anyway', async () => {
+    const { store, settle } = await open('/jobs?status=running');
+    backend.expectOne(listRequest(null)).flush(page(['j1', 'j2'], null));
+    await settle();
+
+    const finished = [updateFixture('j1', 'succeeded', 1)];
+    TestBed.inject(JobsStore).applyUpdates(finished);
+    events.updates$.next(finished);
+    expect(store.staleCount()).toBe(0);
+
+    await afterDebounce();
+    backend.expectOne(listRequest(null)).flush(page(['j2'], null));
+  });
+
   it('never counts rows as stale without a status filter', async () => {
     const { store, settle } = await open('/jobs');
     backend.expectOne(listRequest(null)).flush(page(['j1'], null));
@@ -307,29 +321,51 @@ describe('JobsPage', () => {
     expect(store.staleCount()).toBe(0);
   });
 
-  it('reloads the first page when the tab becomes visible again', async () => {
-    const { settle } = await open('/jobs?status=running');
-    backend.expectOne(listRequest(null)).flush(page(['j1'], null));
-    await settle();
+  describe('when the tab becomes visible again', () => {
+    async function openWithFakeTimers(url: string, after: string | null) {
+      const opened = await open(url);
+      backend.expectOne(listRequest(after)).flush(page(['j1'], null));
+      await opened.settle();
+      vi.useFakeTimers();
+      return opened;
+    }
 
-    visible$.next(false);
-    await afterDebounce();
-    backend.expectNone(listRequest(null));
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
-    visible$.next(true);
-    await afterDebounce();
-    backend.expectOne(listRequest(null)).flush(page(['j2'], null));
-  });
+    it('reloads the first page after a long absence', async () => {
+      await openWithFakeTimers('/jobs?status=running', null);
 
-  it('keeps later pages in place when the tab becomes visible again', async () => {
-    const { settle } = await open('/jobs?status=running&after=j5');
-    backend.expectOne(listRequest('j5')).flush(page(['j4'], null));
-    await settle();
+      visible$.next(false);
+      vi.advanceTimersByTime(RELOAD_AFTER_HIDDEN_MS);
+      visible$.next(true);
+      vi.advanceTimersByTime(RELOAD_DEBOUNCE_MS);
 
-    visible$.next(false);
-    visible$.next(true);
-    await afterDebounce();
-    backend.expectNone(listRequest('j5'));
+      backend.expectOne(listRequest(null)).flush(page(['j2'], null));
+    });
+
+    it('keeps the first page after a short absence, the live stream kept it fresh', async () => {
+      await openWithFakeTimers('/jobs?status=running', null);
+
+      visible$.next(false);
+      vi.advanceTimersByTime(RELOAD_AFTER_HIDDEN_MS - 1);
+      visible$.next(true);
+      vi.advanceTimersByTime(RELOAD_DEBOUNCE_MS);
+
+      backend.expectNone(listRequest(null));
+    });
+
+    it('keeps later pages in place even after a long absence', async () => {
+      await openWithFakeTimers('/jobs?status=running&after=j5', 'j5');
+
+      visible$.next(false);
+      vi.advanceTimersByTime(RELOAD_AFTER_HIDDEN_MS);
+      visible$.next(true);
+      vi.advanceTimersByTime(RELOAD_DEBOUNCE_MS);
+
+      backend.expectNone(listRequest('j5'));
+    });
   });
 
   it('keeps the list and offers a retry when loading fails', async () => {

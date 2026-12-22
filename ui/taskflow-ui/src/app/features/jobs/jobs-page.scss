@@ -38,6 +38,16 @@
 .tf-jobs__notice {
   background: var(--mat-sys-secondary-container);
   color: var(--mat-sys-on-secondary-container);
+  box-shadow: var(--mat-sys-level2);
+}
+
+.tf-jobs__float {
+  position: sticky;
+  bottom: 1rem;
+}
+
+.tf-jobs__float .tf-jobs__notice {
+  margin: 1rem 0 0;
 }
 
 .tf-jobs__problem {

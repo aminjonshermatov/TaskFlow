@@ -16,8 +16,8 @@ export interface JobListHistoryState {
   readonly cursors?: readonly (string | null)[];
 }
 
-export function outsideFilter(filter: JobStatus | null, status: JobStatus): boolean {
-  return filter !== null && status !== filter;
+export function matchesFilter(filter: JobStatus | null, status: JobStatus): boolean {
+  return filter === null || status === filter;
 }
 
 function isJobStatus(value: string | null): value is JobStatus {

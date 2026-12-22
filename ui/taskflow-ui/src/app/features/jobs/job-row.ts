@@ -4,7 +4,7 @@ import { JobsStore } from '@entities/job/data/jobs.store';
 import type { JobStatus } from '@entities/job/model/job';
 import { JobStatusChip } from '@entities/job/ui/job-status-chip';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
-import { outsideFilter } from './job-list-query';
+import { matchesFilter } from './job-list-query';
 
 @Component({
   selector: 'tf-job-row',
@@ -80,6 +80,6 @@ export class JobRow {
   protected readonly job = computed(() => this.jobs.entityMap()[this.jobId()]);
   protected readonly muted = computed(() => {
     const job = this.job();
-    return job !== undefined && outsideFilter(this.statusFilter(), job.status);
+    return job !== undefined && !matchesFilter(this.statusFilter(), job.status);
   });
 }
