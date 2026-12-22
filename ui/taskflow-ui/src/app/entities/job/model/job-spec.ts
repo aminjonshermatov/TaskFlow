@@ -11,6 +11,7 @@ import {
 import type { RetryHttpRequest } from '@core/api/generated/models/retry-http-request';
 import type { SubmitJobHttpRequest } from '@core/api/generated/models/submit-job-http-request';
 import type { FormatNumber } from '@shared/format/number';
+import type { Job } from './job';
 
 export type RetryReason = NonNullable<RetryHttpRequest['retryOn']>[number];
 export type DeliveryMode = 'at-most-once' | 'at-least-once';
@@ -106,6 +107,21 @@ export function draftToSpec(draft: JobSpecDraft): JobSpec {
           backoffSeconds: draft.backoffSeconds,
         };
   return { command: draft.command, startAt, timeoutSeconds: draft.timeoutSeconds, retry };
+}
+
+export type ClonableJob = Pick<Job, 'command' | 'startAt' | 'timeoutSeconds' | 'retry'>;
+
+export function cloneSpec(job: ClonableJob, now: number): JobSpec {
+  return {
+    command: job.command,
+    startAt: Date.parse(job.startAt) > now ? job.startAt : null,
+    timeoutSeconds: job.timeoutSeconds,
+    retry: {
+      maxAttempts: job.retry.maxAttempts,
+      retryOn: [...job.retry.retryOn],
+      backoffSeconds: job.retry.backoffSeconds,
+    },
+  };
 }
 
 export function specToDraft(spec: JobSpec): JobSpecDraft {

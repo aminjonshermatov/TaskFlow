@@ -53,3 +53,9 @@ export function isNotBehind(next: JobProgress, current: JobProgress): boolean {
   }
   return compareProgress(next, current) >= 0;
 }
+
+export const SHORT_ID_LENGTH = 8;
+
+export function shortJobId(id: string): string {
+  return id.slice(-SHORT_ID_LENGTH);
+}

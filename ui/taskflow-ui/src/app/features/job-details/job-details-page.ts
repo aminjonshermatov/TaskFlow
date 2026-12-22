@@ -1,10 +1,11 @@
 import { Location } from '@angular/common';
 import { Component, inject, input } from '@angular/core';
-import { MatIconButton } from '@angular/material/button';
+import { MatAnchor, MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { titleFromPage } from '@core/routing/app-title-strategy';
 import { JobsStore } from '@entities/job/data/jobs.store';
+import { shortJobId } from '@entities/job/model/job';
 import { JobCard } from '@entities/job/ui/job-card/job-card';
 
 export const TAB_TITLE_MAX = 40;
@@ -21,7 +22,7 @@ export function tabTitle(command: string, id: string): string {
     .map((part) => part.trim())
     .find((part) => part !== '');
   if (line === undefined) {
-    return id.slice(-8);
+    return shortJobId(id);
   }
   const chars = graphemes(line);
   return chars.length > TAB_TITLE_MAX ? `${chars.slice(0, TAB_TITLE_MAX - 1).join('')}…` : line;
@@ -29,7 +30,7 @@ export function tabTitle(command: string, id: string): string {
 
 @Component({
   selector: 'tf-job-details-page',
-  imports: [JobCard, MatIcon, MatIconButton],
+  imports: [JobCard, MatAnchor, MatIcon, MatIconButton, RouterLink],
   template: `
     <div class="tf-job-details__header">
       <button
@@ -42,6 +43,16 @@ export function tabTitle(command: string, id: string): string {
         <mat-icon svgIcon="tf:arrow_back" />
       </button>
       <h1 class="tf-page-title" i18n="@@jobDetails.title">Job</h1>
+      <span class="tf-job-details__spacer"></span>
+      <a
+        matButton
+        class="tf-job-details__clone"
+        routerLink="/jobs/new"
+        [queryParams]="{ from: id() }"
+      >
+        <mat-icon svgIcon="tf:control_point_duplicate" />
+        <span i18n="@@jobDetails.clone">Клонировать</span>
+      </a>
     </div>
     <tf-job-card [jobId]="id()" />
   `,
@@ -51,6 +62,10 @@ export function tabTitle(command: string, id: string): string {
       align-items: center;
       gap: 0.5rem;
       margin-bottom: 1rem;
+    }
+
+    .tf-job-details__spacer {
+      flex: 1 1 auto;
     }
 
     .tf-job-details__header .tf-page-title {

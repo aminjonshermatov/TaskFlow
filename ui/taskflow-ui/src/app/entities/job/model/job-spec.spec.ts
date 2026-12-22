@@ -3,6 +3,7 @@ import { signal } from '@angular/core';
 import { form } from '@angular/forms/signals';
 import {
   type JobSpecDraft,
+  cloneSpec,
   defaultJobSpecDraft,
   draftToSpec,
   jobSpecSchema,
@@ -217,5 +218,20 @@ describe('job spec', () => {
     expect(serverFieldMessage('timeoutSeconds', format)).toContain('<86400>');
     expect(serverFieldMessage('backoffSeconds', format)).toContain('<3600>');
     expect(serverFieldMessage('timeoutSeconds', format)).not.toContain('86400 ');
+  });
+
+  it('clones a job: same terms, start time only while it is still ahead', () => {
+    const job = {
+      command: 'echo hi',
+      startAt: '2027-01-15T10:00:00Z',
+      timeoutSeconds: 90,
+      retry: { maxAttempts: 3, retryOn: ['lost' as const], backoffSeconds: 5 },
+    };
+    const before = Date.parse('2027-01-15T09:59:59Z');
+    const after = Date.parse('2027-01-15T10:00:00Z');
+
+    expect(cloneSpec(job, before)).toEqual({ ...job, startAt: '2027-01-15T10:00:00Z' });
+    expect(cloneSpec(job, after).startAt).toBeNull();
+    expect(cloneSpec(job, before).retry.retryOn).not.toBe(job.retry.retryOn);
   });
 });

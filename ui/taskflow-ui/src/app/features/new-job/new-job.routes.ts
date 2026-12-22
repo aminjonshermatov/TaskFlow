@@ -9,5 +9,6 @@ export default [
     title: $localize`:@@newJob.pageTitle:Новый job`,
     loadComponent: () => import('./new-job-page'),
     canDeactivate: [confirmLeave],
+    runGuardsAndResolvers: 'paramsOrQueryParamsChange',
   },
 ] satisfies Routes;

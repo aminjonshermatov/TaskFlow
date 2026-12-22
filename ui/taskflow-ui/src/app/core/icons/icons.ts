@@ -14,6 +14,7 @@ import cancel from '@material-symbols/svg-400/outlined/cancel.svg';
 import check from '@material-symbols/svg-400/outlined/check.svg';
 import checkCircle from '@material-symbols/svg-400/outlined/check_circle.svg';
 import contentCopy from '@material-symbols/svg-400/outlined/content_copy.svg';
+import controlPointDuplicate from '@material-symbols/svg-400/outlined/control_point_duplicate.svg';
 import darkMode from '@material-symbols/svg-400/outlined/dark_mode.svg';
 import dns from '@material-symbols/svg-400/outlined/dns.svg';
 import error from '@material-symbols/svg-400/outlined/error.svg';
@@ -39,6 +40,7 @@ const ICONS: Readonly<Record<string, string>> = {
   check,
   check_circle: checkCircle,
   content_copy: contentCopy,
+  control_point_duplicate: controlPointDuplicate,
   dark_mode: darkMode,
   dns,
   error,
