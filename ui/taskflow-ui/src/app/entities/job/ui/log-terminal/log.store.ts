@@ -51,6 +51,7 @@ interface LogState {
   readonly following: boolean;
   readonly newCount: number;
   readonly evict: EvictSide;
+  readonly _recent: readonly LogLine[];
 }
 
 const initialState: LogState = {
@@ -66,6 +67,7 @@ const initialState: LogState = {
   following: true,
   newCount: 0,
   evict: 'top',
+  _recent: [],
 };
 
 function lastKey(window: LogWindow): LogKey | undefined {
@@ -84,13 +86,20 @@ export const LogStore = signalStore(
       ),
     ),
     lineCount: computed(() => store.window().lines.length + store.window().tail.length),
+    linesInMemory: computed(
+      () => store.window().lines.length + store.window().tail.length + store._recent().length,
+    ),
   })),
   withMethods(
     (store, api = inject(Api), sse = inject(SseClient), frame = inject(FRAME_SCHEDULER)) => {
       let generation = 0;
       let retryHistory: (() => void) | null = null;
       let pendingGap: LogKey | null = null;
-      let recent: readonly LogLine[] = [];
+
+      const withoutAttempt = (lines: readonly LogLine[], attempt: number): readonly LogLine[] =>
+        lines.some((line) => line.attempt === attempt)
+          ? lines.filter((line) => line.attempt !== attempt)
+          : lines;
 
       const ownLines = (lines: readonly LogLine[], attempt: number): readonly LogLine[] =>
         lines.filter((line) => line.attempt === attempt);
@@ -123,7 +132,8 @@ export const LogStore = signalStore(
           return;
         }
         const run = generation;
-        let fetched: readonly LogLine[] = gapAfter === null ? ownLines(recent, attempt) : [];
+        let fetched: readonly LogLine[] =
+          gapAfter === null ? ownLines(store._recent(), attempt) : [];
         let before: LogKey | undefined = { attempt: attempt + 1, seq: 0 };
         let reached = false;
         let exhausted = false;
@@ -159,6 +169,7 @@ export const LogStore = signalStore(
         patchState(store, {
           window: applyCatchUp(store.window(), fetched, gapAfter, reached, exhausted, WINDOW_LINES),
           historyError: null,
+          _recent: withoutAttempt(store._recent(), attempt),
         });
       };
 
@@ -175,7 +186,11 @@ export const LogStore = signalStore(
           }
           const batch: readonly LogLine[] = lines.splice(0);
           const others = batch.filter((line) => line.attempt !== store.attempt());
-          recent = keepNewest(mergeLines(recent, sortLines(others)), RECENT_LINES);
+          if (others.length > 0) {
+            patchState(store, {
+              _recent: keepNewest(mergeLines(store._recent(), sortLines(others)), RECENT_LINES),
+            });
+          }
           const latest = batch.reduce(
             (max, line) => Math.max(max, line.attempt),
             store.latestSeen(),
@@ -294,7 +309,6 @@ export const LogStore = signalStore(
               generation++;
               retryHistory = null;
               pendingGap = null;
-              recent = [];
               patchState(store, { ...initialState, jobId: id });
             }),
             switchMap((id) => stream(id)),
@@ -308,8 +322,8 @@ export const LogStore = signalStore(
           }
           const leaving = store.window();
           const leavingLines = leaving.atTail ? leaving.lines : leaving.tail;
-          recent = keepNewest(
-            mergeLines(recent, keepNewest(leavingLines, RECENT_LINES)),
+          const recent = keepNewest(
+            mergeLines(store._recent(), keepNewest(leavingLines, RECENT_LINES)),
             RECENT_LINES,
           );
           generation++;
@@ -317,6 +331,7 @@ export const LogStore = signalStore(
           pendingGap = null;
           patchState(store, {
             attempt,
+            _recent: recent,
             window: EMPTY_LOG_WINDOW,
             following: true,
             newCount: 0,

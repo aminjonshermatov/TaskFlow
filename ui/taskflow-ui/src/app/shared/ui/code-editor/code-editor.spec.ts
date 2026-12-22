@@ -36,6 +36,10 @@ describe('CodeEditor', () => {
     );
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   async function render() {
     const fixture = TestBed.createComponent(Host);
     await fixture.whenStable();
@@ -257,5 +261,27 @@ describe('CodeEditor', () => {
     await fixture.whenStable();
 
     expect(element.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false');
+  });
+
+  it('listens to clicks on the page only while the settings panel is open', async () => {
+    const added = vi.spyOn(document, 'addEventListener');
+    const removed = vi.spyOn(document, 'removeEventListener');
+    const pointerListeners = (calls: readonly (readonly unknown[])[]): number =>
+      calls.filter(([type]) => type === 'pointerdown').length;
+    const { fixture, element } = await render();
+    const toggle = element.querySelector<HTMLButtonElement>('.tf-code-editor__toggle');
+
+    expect(pointerListeners(added.mock.calls)).toBe(0);
+
+    toggle?.click();
+    await fixture.whenStable();
+    expect(pointerListeners(added.mock.calls)).toBe(1);
+    expect(pointerListeners(removed.mock.calls)).toBe(0);
+
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await fixture.whenStable();
+    expect(element.querySelector('.tf-code-editor__settings')).toBeNull();
+    expect(pointerListeners(removed.mock.calls)).toBe(1);
+    expect(pointerListeners(added.mock.calls)).toBe(1);
   });
 });

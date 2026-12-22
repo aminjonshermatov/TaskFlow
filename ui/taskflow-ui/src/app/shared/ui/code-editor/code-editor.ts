@@ -1,8 +1,11 @@
 import {
   Component,
+  DOCUMENT,
   ElementRef,
   Injector,
+  Renderer2,
   afterNextRender,
+  effect,
   inject,
   input,
   model,
@@ -30,7 +33,6 @@ let nextId = 0;
   imports: [CodeMirrorView, MatIcon, MatIconButton],
   host: {
     class: 'tf-code-editor',
-    '(document:pointerdown)': 'onDocumentPointer($event)',
     '[class.tf-code-editor--invalid]': 'invalid() && touched()',
     '[class.tf-code-editor--disabled]': 'disabled()',
   },
@@ -276,6 +278,8 @@ export class CodeEditor implements FormValueControl<string> {
   protected readonly settingsId = `tf-code-editor-settings-${String(nextId++)}`;
   private escapeUntil = 0;
   private readonly injector = inject(Injector);
+  private readonly document = inject(DOCUMENT);
+  private readonly renderer = inject(Renderer2);
   protected readonly tabSizes = TAB_SIZES;
   protected readonly keymaps = EDITOR_KEYMAPS;
   protected readonly keymapLabels: Readonly<Record<EditorKeymap, string>> = {
@@ -283,6 +287,18 @@ export class CodeEditor implements FormValueControl<string> {
     vim: 'Vim',
     emacs: 'Emacs',
   };
+
+  constructor() {
+    effect((onCleanup) => {
+      if (!this.settingsOpen()) {
+        return;
+      }
+      const stop = this.renderer.listen(this.document, 'pointerdown', (event: Event) => {
+        this.closeOnOutsidePointer(event);
+      });
+      onCleanup(stop);
+    });
+  }
 
   protected toggleSettings(): void {
     this.settingsOpen.update((open) => !open);
@@ -315,10 +331,7 @@ export class CodeEditor implements FormValueControl<string> {
     return panel?.contains(node) === true || toggle?.contains(node) === true;
   }
 
-  protected onDocumentPointer(event: Event): void {
-    if (!this.settingsOpen()) {
-      return;
-    }
+  private closeOnOutsidePointer(event: Event): void {
     const target = event.target as Node | null;
     if (target !== null && !this.inSettings(target)) {
       this.settingsOpen.set(false);
