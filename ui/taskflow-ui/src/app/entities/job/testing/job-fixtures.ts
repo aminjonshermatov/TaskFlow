@@ -1,0 +1,21 @@
+import type { Job, JobStatus, JobUpdate } from '../model/job';
+
+export function jobFixture(overrides: Partial<Job> = {}): Job {
+  return {
+    id: '0194f3a2-0000-7000-8000-000000000001',
+    command: 'echo hi',
+    timeoutSeconds: 60,
+    retry: { maxAttempts: 1, retryOn: ['lost'], backoffSeconds: 0 },
+    currentAttempt: 1,
+    status: 'queued',
+    createdAt: '2026-12-22T10:00:00Z',
+    startAt: '2026-12-22T10:00:00Z',
+    dueAt: null,
+    finishedAt: null,
+    ...overrides,
+  };
+}
+
+export function updateFixture(jobId: string, status: JobStatus, attempt: number): JobUpdate {
+  return { jobId, status, attempt };
+}
