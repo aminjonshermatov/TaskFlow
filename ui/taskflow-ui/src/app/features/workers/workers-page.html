@@ -14,7 +14,7 @@
 @if (store.requestStatus() === 'loading') {
   <p class="tf-workers__hint" i18n="@@workers.loading">Загружаем воркеров…</p>
 } @else if (store.workers().length === 0 && !store.error()) {
-  <p class="tf-workers__hint" i18n="@@workers.empty">Нет живых воркеров.</p>
+  <p class="tf-workers__hint tf-workers__hint--empty" i18n="@@workers.empty">Нет живых воркеров.</p>
 }
 
 @if (store.workers().length > 0) {

@@ -11,14 +11,18 @@ import { JobRetryPolicy } from './job-retry-policy';
   host: { class: 'tf-job-spec-summary' },
   template: `
     @if (startsNow()) {
-      <span i18n="@@jobSpec.summary.now">Запустится сразу</span>
+      <span class="tf-job-spec-summary__now" i18n="@@jobSpec.summary.now">Запустится сразу</span>
     } @else {
-      <span i18n="@@jobSpec.summary.at">Запустится {{ terms().startAt | dateTime }}</span>
+      <span class="tf-job-spec-summary__at" i18n="@@jobSpec.summary.at"
+        >Запустится {{ terms().startAt | dateTime }}</span
+      >
     }
     ·
     <tf-job-retry-policy [retry]="terms().retry" />
     ·
-    <span i18n="@@jobSpec.summary.timeout">таймаут {{ terms().timeoutSeconds }} с</span>
+    <span class="tf-job-spec-summary__timeout" i18n="@@jobSpec.summary.timeout"
+      >таймаут {{ terms().timeoutSeconds }} с</span
+    >
   `,
   styles: `
     :host {

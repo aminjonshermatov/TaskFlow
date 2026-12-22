@@ -128,4 +128,22 @@ module.exports = defineConfig([
     files: ['src/index.html'],
     rules: { '@angular-eslint/template/i18n': 'off' },
   },
+  {
+    files: ['src/**/*.spec.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Literal[value=/[А-Яа-яЁё]/]',
+          message:
+            'Tests must not depend on translated UI text (spec §8.5): assert state, roles, classes or the message constant instead.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/[А-Яа-яЁё]/]',
+          message:
+            'Tests must not depend on translated UI text (spec §8.5): assert state, roles, classes or the message constant instead.',
+        },
+      ],
+    },
+  },
 ]);

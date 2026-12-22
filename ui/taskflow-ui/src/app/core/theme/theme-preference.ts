@@ -1,9 +1,13 @@
-import { DOCUMENT, Injectable, inject, signal } from '@angular/core';
+import { DOCUMENT, DestroyRef, Injectable, inject, signal } from '@angular/core';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 export const THEME_STORAGE_KEY = 'tf-theme';
 const THEME_ATTRIBUTE = 'data-theme';
+
+export function parseThemeMode(stored: string | null | undefined): ThemeMode {
+  return stored === 'light' || stored === 'dark' ? stored : 'system';
+}
 
 @Injectable({ providedIn: 'root' })
 export class ThemePreference {
@@ -12,7 +16,25 @@ export class ThemePreference {
 
   readonly mode = this.modeState.asReadonly();
 
+  constructor() {
+    const view = this.document.defaultView;
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === THEME_STORAGE_KEY || event.key === null) {
+        this.apply(parseThemeMode(event.newValue));
+      }
+    };
+    view?.addEventListener('storage', onStorage);
+    inject(DestroyRef).onDestroy(() => {
+      view?.removeEventListener('storage', onStorage);
+    });
+  }
+
   setMode(mode: ThemeMode): void {
+    this.apply(mode);
+    this.writeStoredMode(mode);
+  }
+
+  private apply(mode: ThemeMode): void {
     this.modeState.set(mode);
     const root = this.document.documentElement;
     if (mode === 'system') {
@@ -20,13 +42,11 @@ export class ThemePreference {
     } else {
       root.setAttribute(THEME_ATTRIBUTE, mode);
     }
-    this.writeStoredMode(mode);
   }
 
   private readStoredMode(): ThemeMode {
     try {
-      const stored = this.document.defaultView?.localStorage.getItem(THEME_STORAGE_KEY);
-      return stored === 'light' || stored === 'dark' ? stored : 'system';
+      return parseThemeMode(this.document.defaultView?.localStorage.getItem(THEME_STORAGE_KEY));
     } catch {
       return 'system';
     }

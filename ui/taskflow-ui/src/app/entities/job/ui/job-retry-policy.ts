@@ -5,7 +5,7 @@ import type { JobRetry } from '../model/job-spec';
   selector: 'tf-job-retry-policy',
   template: `
     @if (retry().maxAttempts > 1) {
-      <span i18n="@@jobRetry.retries"
+      <span class="tf-job-retry-policy__retries" i18n="@@jobRetry.retries"
         >до
         {retry().maxAttempts, plural,
           one {{{ retry().maxAttempts }} попытки}
@@ -14,7 +14,9 @@ import type { JobRetry } from '../model/job-spec';
         при {{ reasons() }}, пауза {{ retry().backoffSeconds }} с</span
       >
     } @else {
-      <span i18n="@@jobRetry.once">одна попытка, без ретраев</span>
+      <span class="tf-job-retry-policy__once" i18n="@@jobRetry.once"
+        >одна попытка, без ретраев</span
+      >
     }
   `,
 })

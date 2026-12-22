@@ -7,6 +7,8 @@ import { Notifier } from '@core/notifications/notifier';
 import { Subject } from 'rxjs';
 import { JobEvents } from '../../data/job-events';
 import { jobFixture } from '../../testing/job-fixtures';
+import { formatDuration } from '@shared/format/duration';
+import { JOB_STATUS_VIEWS } from '../job-status-chip';
 import { JobCard } from './job-card';
 
 const ID = '0194f3a2-0000-7000-8000-0000000000c1';
@@ -48,12 +50,11 @@ describe('JobCard', () => {
       .flush(response, { status, statusText: status === 200 ? 'OK' : 'Error' });
     await fixture.whenStable();
     const element = fixture.nativeElement as HTMLElement;
-    const text = (): string => element.textContent.replace(/\s+/g, ' ');
-    return { fixture, element, text };
+    return { fixture, element };
   }
 
   it('shows fields, retry policy and one row per attempt', async () => {
-    const { element, text } = await render({
+    const { element } = await render({
       ...jobFixture({
         id: ID,
         command: 'sleep 1 && echo done',
@@ -84,10 +85,14 @@ describe('JobCard', () => {
     });
 
     expect(element.querySelector('pre')?.textContent).toBe('sleep 1 && echo done');
-    expect(text()).toContain('до 3 попыток при lost, failed, пауза 10 с');
+    expect(element.querySelector('.tf-job-retry-policy__retries')?.textContent).toContain(
+      'lost, failed',
+    );
     expect(element.querySelectorAll('tf-job-attempt-row')).toHaveLength(2);
-    expect(text()).toContain('5 с');
-    expect(text()).toContain('идёт');
+    expect(element.querySelector('tf-job-attempt-row tf-elapsed')?.textContent.trim()).toBe(
+      formatDuration(5_000),
+    );
+    expect(element.querySelectorAll('.tf-job-attempt-row__none')).toHaveLength(1);
   });
 
   it('marks the last attempt when its result differs from the job status', async () => {
@@ -107,8 +112,9 @@ describe('JobCard', () => {
     });
 
     const mark = element.querySelector('.tf-job-attempt-row__mismatch');
-    expect(mark?.getAttribute('aria-label')).toContain('Статус job-а — «Отменён»');
-    expect(element.textContent).not.toContain('Отменить');
+    expect(mark?.getAttribute('aria-label')).toContain(JOB_STATUS_VIEWS.canceled.label);
+    expect(mark?.getAttribute('aria-label')).toContain(JOB_STATUS_VIEWS.failed.label);
+    expect(element.querySelector('.tf-job-card__cancel')).toBeNull();
   });
 
   it('does not tick the duration of a lost attempt that has no end', async () => {
@@ -141,34 +147,31 @@ describe('JobCard', () => {
     const durations = [...element.querySelectorAll('tf-elapsed')].map((cell) =>
       cell.textContent.trim(),
     );
-    expect(durations.slice(-2)).toEqual(['—', '1 мин 0 с']);
+    expect(durations.slice(-2)).toEqual(['—', formatDuration(60_000)]);
     vi.useRealTimers();
   });
 
   it('explains that a job canceled before start has no attempts', async () => {
-    const { text } = await render({
+    const { element } = await render({
       ...jobFixture({ id: ID, status: 'canceled', currentAttempt: 0 }),
       attempts: [],
     });
 
-    expect(text()).toContain('Попыток не было');
+    expect(element.querySelector('.tf-job-card__hint--no-attempts')).not.toBeNull();
   });
 
   it('asks in a dialog and then sends the cancel request', async () => {
-    const { fixture, element, text } = await render({
+    const { fixture, element } = await render({
       ...jobFixture({ id: ID, status: 'running' }),
       attempts: [],
     });
 
-    const cancel = [...element.querySelectorAll('button')].find((button) =>
-      button.textContent.includes('Отменить'),
-    );
-    cancel?.click();
+    element.querySelector<HTMLButtonElement>('.tf-job-card__cancel')?.click();
     await fixture.whenStable();
     const confirm = [
       ...document.querySelectorAll<HTMLButtonElement>('mat-dialog-actions button'),
     ].at(-1);
-    expect(confirm?.textContent).toContain('Отменить job');
+    expect(document.querySelector('tf-confirm-dialog')).not.toBeNull();
     confirm?.click();
     await new Promise((resolve) => setTimeout(resolve, 300));
     await fixture.whenStable();
@@ -177,12 +180,12 @@ describe('JobCard', () => {
       .expectOne({ method: 'POST', url: `/api/jobs/${ID}/cancel` })
       .flush(null, { status: 202, statusText: 'Accepted' });
     await fixture.whenStable();
-    expect(text()).toContain('Отмена запрошена');
+    expect(element.querySelector('.tf-job-card__note--requested')).not.toBeNull();
   });
 
   it('says the job does not exist on 404', async () => {
-    const { text } = await render(null, 404);
+    const { element } = await render(null, 404);
 
-    expect(text()).toContain('Job не найден.');
+    expect(element.querySelector('.tf-job-card__message')).not.toBeNull();
   });
 });

@@ -20,15 +20,15 @@ describe('Notifier', () => {
   it('shows a message once per window, but shows a different message right away', async () => {
     const notifier = TestBed.inject(Notifier);
 
-    notifier.error('Нет связи');
-    notifier.error('Нет связи');
-    notifier.error('Сервис недоступен');
+    notifier.error('offline');
+    notifier.error('offline');
+    notifier.error('unavailable');
     await vi.waitFor(() => {
       expect(open).toHaveBeenCalledTimes(2);
     });
 
     now += NOTIFICATION_DURATION_MS;
-    notifier.error('Сервис недоступен');
+    notifier.error('unavailable');
     await vi.waitFor(() => {
       expect(open).toHaveBeenCalledTimes(3);
     });

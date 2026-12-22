@@ -15,6 +15,11 @@ import type NewJobPage from './new-job-page';
 @Component({ template: '' })
 class JobCardStub {}
 
+let current: () => HTMLElement = () => document.body;
+const pageElement = (): HTMLElement => current();
+const failure = (): Element | null => pageElement().querySelector('.tf-new-job__failure');
+const numberInputs = (): number => pageElement().querySelectorAll('input[type="number"]').length;
+
 const JOB_ID = '0194f3a2-0000-7000-8000-0000000000aa';
 
 describe('NewJobPage', () => {
@@ -91,8 +96,8 @@ describe('NewJobPage', () => {
       query('button[type="submit"]').click();
       await settle();
     };
-    const text = (): string => element().textContent.replace(/\s+/g, ' ');
-    return { harness, page, settle, query, typeCommand, setNumber, clickCreate, text };
+    current = element;
+    return { harness, page, settle, query, typeCommand, setNumber, clickCreate };
   }
 
   const submitRequest = () => backend.expectOne({ method: 'POST', url: '/api/jobs' });
@@ -122,12 +127,12 @@ describe('NewJobPage', () => {
   });
 
   it('does not send an invalid form and shows why', async () => {
-    const { clickCreate, text } = await open();
+    const { clickCreate, query } = await open();
 
     await clickCreate();
 
     backend.expectNone('/api/jobs');
-    expect(text()).toContain('Введите команду.');
+    expect(query('[id$="-command-errors"]').textContent.trim()).not.toBe('');
   });
 
   it('sends once on a double click', async () => {
@@ -154,7 +159,7 @@ describe('NewJobPage', () => {
   });
 
   it('retries with the same key after a network error and treats 200 like 201', async () => {
-    const { typeCommand, clickCreate, settle, text } = await open();
+    const { typeCommand, clickCreate, settle } = await open();
     await typeCommand('echo hi');
 
     await clickCreate();
@@ -162,7 +167,7 @@ describe('NewJobPage', () => {
     const key = first.request.headers.get('Idempotency-Key');
     first.error(new ProgressEvent('error'));
     await settle();
-    expect(text()).toContain('Нет связи с сервером');
+    expect(failure()).not.toBeNull();
     expect(notifier.error).not.toHaveBeenCalled();
 
     await clickCreate();
@@ -191,7 +196,7 @@ describe('NewJobPage', () => {
   });
 
   it('shows server validation errors on the fields', async () => {
-    const { typeCommand, clickCreate, settle, text } = await open();
+    const { typeCommand, clickCreate, settle } = await open();
     await typeCommand('echo hi');
 
     await clickCreate();
@@ -208,12 +213,12 @@ describe('NewJobPage', () => {
     );
     await settle();
 
-    expect(text()).toContain('Command is not allowed.');
-    expect(text()).toContain('Timeout must be between 1 and 86400.');
+    expect(pageElement().textContent).toContain('Command is not allowed.');
+    expect(pageElement().textContent).toContain('Timeout must be between 1 and 86400.');
   });
 
   it('explains a reused key and sends the next attempt with a new one', async () => {
-    const { typeCommand, clickCreate, settle, text } = await open();
+    const { typeCommand, clickCreate, settle } = await open();
     await typeCommand('echo hi');
 
     await clickCreate();
@@ -224,7 +229,7 @@ describe('NewJobPage', () => {
       { status: 422, statusText: 'Unprocessable Entity' },
     );
     await settle();
-    expect(text()).toContain('Ключ уже использован для другого запроса');
+    expect(failure()).not.toBeNull();
 
     await clickCreate();
     const second = submitRequest();
@@ -233,13 +238,13 @@ describe('NewJobPage', () => {
   });
 
   it('shows retry settings only for at-least-once and sends them', async () => {
-    const { typeCommand, query, settle, setNumber, clickCreate, text } = await open();
+    const { typeCommand, query, settle, setNumber, clickCreate } = await open();
     await typeCommand('echo hi');
-    expect(text()).not.toContain('Максимум попыток');
+    expect(numberInputs()).toBe(1);
 
     query('input[value="at-least-once"]').click();
     await settle();
-    expect(text()).toContain('Максимум попыток');
+    expect(numberInputs()).toBe(3);
     await setNumber(1, '5');
 
     await clickCreate();
@@ -249,16 +254,16 @@ describe('NewJobPage', () => {
   });
 
   it('hides a stale failure as soon as the form changes', async () => {
-    const { typeCommand, clickCreate, settle, text } = await open();
+    const { typeCommand, clickCreate, settle } = await open();
     await typeCommand('echo hi');
     await clickCreate();
     submitRequest().flush(null, { status: 503, statusText: 'Service Unavailable' });
     await settle();
-    expect(text()).toContain('Сервис временно недоступен');
+    expect(failure()).not.toBeNull();
 
     await typeCommand('echo bye');
 
-    expect(text()).not.toContain('Сервис временно недоступен');
+    expect(failure()).toBeNull();
   });
 
   it('links each error to its field and announces one summary', async () => {
@@ -269,14 +274,14 @@ describe('NewJobPage', () => {
 
     const timeout = query('input[type="number"]');
     const describedBy = timeout.getAttribute('aria-describedby') ?? '';
-    expect(query(`#${describedBy}`).textContent).toContain('Не меньше 1');
+    expect(query(`#${describedBy}`).textContent.trim()).not.toBe('');
     expect(query('textarea').getAttribute('aria-describedby')).toMatch(/-command-errors$/);
-    expect(query('[aria-live="polite"]').textContent).toContain('В форме 2 ошибки');
+    expect(query('[aria-live="polite"]').textContent).toMatch(/\b2\b/);
     expect(document.querySelectorAll('tf-field-errors[role="alert"]')).toHaveLength(0);
   });
 
   it('sends a local start time from the date field as UTC', async () => {
-    const { typeCommand, query, settle, clickCreate, text } = await open();
+    const { typeCommand, query, settle, clickCreate } = await open();
     await typeCommand('date');
 
     query('input[value="at"]').click();
@@ -285,7 +290,7 @@ describe('NewJobPage', () => {
     startAt.value = '2030-05-01T09:30:15';
     startAt.dispatchEvent(new Event('input'));
     await settle();
-    expect(text()).not.toContain('Запустится сразу');
+    expect(pageElement().querySelector('.tf-job-spec-summary__at')).not.toBeNull();
 
     await clickCreate();
     expect(submitRequest().request.body).toMatchObject({
