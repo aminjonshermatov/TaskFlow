@@ -96,6 +96,29 @@ describe('CodeEditor', () => {
     expect(content === null ? null : EditorView.findFromDOM(content)?.hasFocus).toBe(false);
   });
 
+  it('indents with Tab and lets the user leave with Escape, then Tab', async () => {
+    const { fixture, host, element } = await render();
+    const [block] = await fixture.getDeferBlocks();
+    await block?.render(DeferBlockState.Complete);
+    const content = element.querySelector<HTMLElement>('.cm-content');
+    const view = content === null ? null : EditorView.findFromDOM(content);
+    view?.dispatch({ selection: { anchor: 0 } });
+    const press = (key: string, keyCode: number, shiftKey = false): boolean =>
+      content?.dispatchEvent(
+        new KeyboardEvent('keydown', { key, keyCode, shiftKey, bubbles: true, cancelable: true }),
+      ) ?? true;
+
+    expect(press('Tab', 9)).toBe(false);
+    expect(host.command()).toBe('\techo hi');
+
+    press('Tab', 9, true);
+    expect(host.command()).toBe('echo hi');
+
+    press('Escape', 27);
+    expect(press('Tab', 9)).toBe(true);
+    expect(host.command()).toBe('echo hi');
+  });
+
   it('turns read-only when disabled', async () => {
     const { fixture, host, element } = await render();
     const [block] = await fixture.getDeferBlocks();

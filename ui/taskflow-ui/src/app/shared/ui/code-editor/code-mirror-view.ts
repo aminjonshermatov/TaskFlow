@@ -1,9 +1,10 @@
-import { history, defaultKeymap, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentLess, insertTab } from '@codemirror/commands';
 import {
   HighlightStyle,
   StreamLanguage,
   bracketMatching,
   indentOnInput,
+  indentUnit,
   syntaxHighlighting,
 } from '@codemirror/language';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
@@ -148,11 +149,16 @@ export class CodeMirrorView implements OnInit {
               history(),
               drawSelection(),
               indentOnInput(),
+              indentUnit.of('\t'),
               bracketMatching(),
               highlightActiveLine(),
               StreamLanguage.define(shell),
               syntaxHighlighting(highlightStyle),
-              keymap.of([...defaultKeymap, ...historyKeymap]),
+              keymap.of([
+                { key: 'Tab', run: insertTab, shift: indentLess },
+                ...defaultKeymap,
+                ...historyKeymap,
+              ]),
               theme,
               this.editable.of(EditorView.editable.of(!this.disabled())),
               this.attributes.of(EditorView.contentAttributes.of(this.contentAttributes())),
