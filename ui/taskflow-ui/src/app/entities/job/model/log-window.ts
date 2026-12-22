@@ -43,6 +43,7 @@ export const EMPTY_LOG_WINDOW: LogWindow = {
   historyDone: false,
 };
 
+// The functions below may return one of their inputs unchanged: never mutate an array after passing it in.
 export function compareKeys(a: LogKey, b: LogKey): number {
   return a.attempt === b.attempt ? a.seq - b.seq : a.attempt - b.attempt;
 }
@@ -239,6 +240,45 @@ function lineRow(line: LogLine): LogRow {
     lineRows.set(line, row);
   }
   return row;
+}
+
+export interface ScrollAnchor {
+  readonly rows: readonly LogRow[];
+  readonly index: number;
+  readonly within: number;
+}
+
+export function lowerBound(rows: readonly LogRow[], key: LogKey): number {
+  let low = 0;
+  let high = rows.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const row = rows[middle];
+    if (row?.kind === 'line' && compareKeys(row.line, key) < 0) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
+export function anchoredScrollTop(
+  anchor: ScrollAnchor,
+  rows: readonly LogRow[],
+  rowHeight: number,
+): number | null {
+  const anchored = anchor.rows[anchor.index];
+  if (anchored?.kind !== 'line') {
+    return null;
+  }
+  const index = lowerBound(rows, anchored.line);
+  const survivor = rows[index];
+  if (survivor?.kind !== 'line') {
+    return null;
+  }
+  const previousIndex = lowerBound(anchor.rows, survivor.line);
+  return Math.max(0, (index - previousIndex + anchor.index) * rowHeight + anchor.within);
 }
 
 export function buildRows(window: LogWindow, endStatus: string | null): readonly LogRow[] {
