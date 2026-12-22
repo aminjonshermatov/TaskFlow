@@ -4,8 +4,9 @@ import { Api } from '@core/api/generated/api';
 import { cancelJob } from '@core/api/generated/fn/jobs/cancel-job';
 import { getJob } from '@core/api/generated/fn/jobs/get-job';
 import type { JobHttpResponse } from '@core/api/generated/models/job-http-response';
-import { ApiError } from '@core/http/api-error';
+import { ApiError, toUserError } from '@core/http/api-error';
 import { requestContext } from '@core/http/request-options';
+import type { UserError } from '@shared/ui/error-text';
 import {
   setError,
   setLoaded,
@@ -56,7 +57,7 @@ interface JobCardState {
   readonly attempts: readonly JobAttempt[];
   readonly notFound: boolean;
   readonly cancelState: CancelState;
-  readonly cancelError: string | null;
+  readonly cancelError: UserError | null;
 }
 
 const initialState: JobCardState = {
@@ -190,7 +191,7 @@ export const JobCardStore = signalStore(
               } else {
                 patchState(store, {
                   cancelState: 'idle',
-                  cancelError: error instanceof ApiError ? error.userMessage : String(error),
+                  cancelError: toUserError(error),
                 });
               }
               return EMPTY;

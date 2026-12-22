@@ -1,7 +1,9 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import type { FieldTree, ValidationError } from '@angular/forms/signals';
+import { FORMAT_NUMBER, type FormatNumber } from '@shared/format/number';
+import { ErrorText, type UserError } from '@shared/ui/error-text';
 
-export function errorMessage(error: ValidationError): string {
+export function errorMessage(error: ValidationError, format: FormatNumber): string {
   if (error.message !== undefined) {
     return error.message;
   }
@@ -9,9 +11,9 @@ export function errorMessage(error: ValidationError): string {
     case 'required':
       return $localize`:@@fieldError.required:Обязательное поле.`;
     case 'min':
-      return $localize`:@@fieldError.min:Не меньше ${(error as ValidationError & { min: number }).min}:min:.`;
+      return $localize`:@@fieldError.min:Не меньше ${format((error as ValidationError & { min: number }).min)}:min:.`;
     case 'max':
-      return $localize`:@@fieldError.max:Не больше ${(error as ValidationError & { max: number }).max}:max:.`;
+      return $localize`:@@fieldError.max:Не больше ${format((error as ValidationError & { max: number }).max)}:max:.`;
     case 'parse':
       return $localize`:@@fieldError.parse:Некорректное значение.`;
     default:
@@ -19,12 +21,17 @@ export function errorMessage(error: ValidationError): string {
   }
 }
 
+export function errorDetail(error: ValidationError): string | null {
+  return 'detail' in error && typeof error.detail === 'string' ? error.detail : null;
+}
+
 @Component({
   selector: 'tf-field-errors',
+  imports: [ErrorText],
   host: { class: 'tf-field-errors', '[id]': 'id()' },
   template: `
-    @for (message of messages(); track $index) {
-      <span>{{ message }}</span>
+    @for (error of errors(); track $index) {
+      <tf-error-text [error]="error" />
     }
   `,
   styles: `
@@ -43,9 +50,15 @@ export function errorMessage(error: ValidationError): string {
 export class FieldErrors {
   readonly field = input.required<FieldTree<unknown>>();
   readonly id = input<string | null>(null);
+  private readonly format = inject(FORMAT_NUMBER);
 
-  protected readonly messages = computed(() => {
+  protected readonly errors = computed((): readonly UserError[] => {
     const state = this.field()();
-    return state.touched() ? state.errors().map(errorMessage) : [];
+    return state.touched()
+      ? state.errors().map((error) => ({
+          message: errorMessage(error, this.format),
+          detail: errorDetail(error),
+        }))
+      : [];
   });
 }

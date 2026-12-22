@@ -14,7 +14,7 @@ import { Router } from '@angular/router';
 import { CONFIRM } from '@core/browser/confirm';
 import { Api } from '@core/api/generated/api';
 import { submitJob } from '@core/api/generated/fn/jobs/submit-job';
-import { ApiError } from '@core/http/api-error';
+import { API_ERROR_MESSAGES, ApiError } from '@core/http/api-error';
 import { requestContext } from '@core/http/request-options';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import {
@@ -29,15 +29,19 @@ import {
 } from '@entities/job/model/job-spec';
 import { JobSpecForm } from '@entities/job/ui/job-spec-form';
 import { JobSpecSummary } from '@entities/job/ui/job-spec-summary';
+import { FORMAT_NUMBER } from '@shared/format/number';
+import { ErrorText, type UserError } from '@shared/ui/error-text';
 import { firstValueFrom } from 'rxjs';
 import { IdempotencyKeys } from './idempotency-keys';
 
 const UNPROCESSABLE_ENTITY = 422;
 const SUBMIT_CONTEXT = requestContext({ noGlobalError: true });
 
+export const KEY_REUSED_MESSAGE = $localize`:@@newJob.keyReused:Ключ уже использован для другого запроса. Нажмите «Создать» ещё раз — уйдёт новый ключ.`;
+
 @Component({
   selector: 'tf-new-job-page',
-  imports: [JobSpecForm, JobSpecSummary, MatButton],
+  imports: [ErrorText, JobSpecForm, JobSpecSummary, MatButton],
   host: { '(window:beforeunload)': 'onBeforeUnload($event)' },
   templateUrl: './new-job-page.html',
   styleUrl: './new-job-page.scss',
@@ -49,6 +53,7 @@ export default class NewJobPage {
   private readonly confirm = inject(CONFIRM);
   private readonly destroyRef = inject(DestroyRef);
   private readonly pendingTasks = inject(PendingTasks);
+  private readonly formatNumber = inject(FORMAT_NUMBER);
   private readonly keys = new IdempotencyKeys();
   private readonly initial = JSON.stringify(defaultJobSpecDraft());
   private created = false;
@@ -61,7 +66,7 @@ export default class NewJobPage {
   protected readonly startUnset = computed(
     () => this.draft().startMode === 'at' && this.terms().startAt === null,
   );
-  protected readonly failure = linkedSignal<JobSpecDraft, string | null>({
+  protected readonly failure = linkedSignal<JobSpecDraft, UserError | null>({
     source: this.draft,
     computation: () => null,
   });
@@ -117,20 +122,25 @@ export default class NewJobPage {
       throw error;
     }
     if (error.kind === 'validation') {
-      const { fieldErrors, otherMessages } = jobSpecServerErrors(this.spec, error.fieldErrors);
-      if (otherMessages.length > 0) {
-        this.failure.set(otherMessages.join(' '));
+      const { fieldErrors, otherDetails } = jobSpecServerErrors(
+        this.spec,
+        error.fieldErrors,
+        this.formatNumber,
+      );
+      if (otherDetails.length > 0) {
+        this.failure.set({
+          message: API_ERROR_MESSAGES.badRequest,
+          detail: otherDetails.join(' '),
+        });
       }
       return fieldErrors;
     }
     if (error.status === UNPROCESSABLE_ENTITY) {
       this.keys.forget();
-      this.failure.set(
-        $localize`:@@newJob.keyReused:Ключ уже использован для другого запроса. Нажмите «Создать» ещё раз — уйдёт новый ключ.`,
-      );
+      this.failure.set({ message: KEY_REUSED_MESSAGE, detail: error.serverDetail });
       return undefined;
     }
-    this.failure.set(error.userMessage);
+    this.failure.set(error.userError);
     return undefined;
   }
 }

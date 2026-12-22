@@ -4,8 +4,8 @@
   <tf-job-spec-form [spec]="spec" (submitShortcut)="create()">
     <div class="tf-new-job__footer">
       <tf-job-spec-summary [terms]="terms()" [startUnset]="startUnset()" />
-      @if (failure(); as message) {
-        <p class="tf-new-job__failure" role="alert">{{ message }}</p>
+      @if (failure(); as error) {
+        <p class="tf-new-job__failure" role="alert"><tf-error-text [error]="error" /></p>
       }
       <button
         matButton="filled"

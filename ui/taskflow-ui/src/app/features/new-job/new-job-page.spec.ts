@@ -9,8 +9,11 @@ import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
 import { Notifier } from '@core/notifications/notifier';
 import { JobsStore } from '@entities/job/data/jobs.store';
+import { serverFieldMessage } from '@entities/job/model/job-spec';
+import { FORMAT_NUMBER } from '@shared/format/number';
 import { jobFixture } from '@entities/job/testing/job-fixtures';
 import type NewJobPage from './new-job-page';
+import { KEY_REUSED_MESSAGE } from './new-job-page';
 import { firstValueFrom } from 'rxjs';
 
 @Component({ template: '' })
@@ -212,8 +215,24 @@ describe('NewJobPage', () => {
     );
     await settle();
 
-    expect(pageElement().textContent).toContain('Command is not allowed.');
-    expect(pageElement().textContent).toContain('Timeout must be between 1 and 86400.');
+    const shown = (field: string) => {
+      const errors = pageElement().querySelector(`[id$="-${field}-errors"]`);
+      return {
+        message: errors?.querySelector('.tf-error-text__message')?.textContent.trim(),
+        detail: errors?.querySelector('.tf-error-text__detail'),
+      };
+    };
+    expect(shown('command').message).toBe(
+      serverFieldMessage('command', TestBed.inject(FORMAT_NUMBER)),
+    );
+    expect(shown('command').detail?.textContent.trim()).toBe('Command is not allowed.');
+    expect(shown('command').detail?.getAttribute('lang')).toBe('en');
+    expect(shown('timeoutSeconds').message).toBe(
+      serverFieldMessage('timeoutSeconds', TestBed.inject(FORMAT_NUMBER)),
+    );
+    expect(shown('timeoutSeconds').detail?.textContent.trim()).toBe(
+      'Timeout must be between 1 and 86400.',
+    );
   });
 
   it('explains a reused key and sends the next attempt with a new one', async () => {
@@ -224,11 +243,20 @@ describe('NewJobPage', () => {
     const first = submitRequest();
     const key = first.request.headers.get('Idempotency-Key');
     first.flush(
-      { title: 'Idempotency-Key was already used for a different request.', status: 422 },
+      {
+        title: 'Idempotency-Key was already used for a different request.',
+        detail: 'Retry with the original request body, or use a new Idempotency-Key.',
+        status: 422,
+      },
       { status: 422, statusText: 'Unprocessable Entity' },
     );
     await settle();
-    expect(failure()).not.toBeNull();
+    expect(failure()?.querySelector('.tf-error-text__message')?.textContent.trim()).toBe(
+      KEY_REUSED_MESSAGE,
+    );
+    expect(failure()?.querySelector('.tf-error-text__detail')?.textContent.trim()).toBe(
+      'Retry with the original request body, or use a new Idempotency-Key.',
+    );
 
     clickCreate();
     const second = submitRequest();

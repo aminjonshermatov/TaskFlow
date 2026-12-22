@@ -36,8 +36,8 @@
     }
   </header>
 
-  @if (store.cancelError(); as message) {
-    <p class="tf-job-card__problem" role="alert">{{ message }}</p>
+  @if (store.cancelError(); as error) {
+    <p class="tf-job-card__problem" role="alert"><tf-error-text [error]="error" /></p>
   }
 
   <tf-job-card-fields [fields]="fields" />

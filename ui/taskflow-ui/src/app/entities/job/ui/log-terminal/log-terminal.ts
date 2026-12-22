@@ -16,6 +16,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
+import { ErrorText } from '@shared/ui/error-text';
 import { animationFrameScheduler, auditTime, fromEvent } from 'rxjs';
 import {
   type LogRow,
@@ -34,7 +35,7 @@ let nextId = 0;
 
 @Component({
   selector: 'tf-log-terminal',
-  imports: [MatButton],
+  imports: [ErrorText, MatButton],
   providers: [LogStore],
   host: { class: 'tf-log-terminal' },
   templateUrl: './log-terminal.html',

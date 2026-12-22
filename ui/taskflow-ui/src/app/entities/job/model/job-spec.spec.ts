@@ -8,6 +8,7 @@ import {
   jobSpecSchema,
   jobSpecServerErrors,
   parseLocalDateTime,
+  serverFieldMessage,
   sameTerms,
   specToDraft,
   termsOf,
@@ -178,18 +179,43 @@ describe('job spec', () => {
   it('puts server errors on fields, nested retry keys included, and keeps the rest', () => {
     const spec = formOf(draft());
 
-    const { fieldErrors, otherMessages } = jobSpecServerErrors(spec, {
-      Command: ['Command must not be empty.'],
-      'Retry.MaxAttempts': ['Max attempts must be between 1 and 10.'],
-      '$.timeoutSeconds': ['The JSON value could not be converted.'],
-      'Idempotency-Key': ['Idempotency-Key must not be empty.'],
-    });
+    const format = (value: number): string => `<${String(value)}>`;
+    const { fieldErrors, otherDetails } = jobSpecServerErrors(
+      spec,
+      {
+        Command: ['Command must not be empty.'],
+        'Retry.MaxAttempts': ['Max attempts must be between 1 and 10.'],
+        '$.timeoutSeconds': ['The JSON value could not be converted.'],
+        'Idempotency-Key': ['Idempotency-Key must not be empty.'],
+      },
+      format,
+    );
 
-    expect(fieldErrors.map((error) => [error.fieldTree, error.kind, error.message])).toEqual([
-      [spec.command, 'server', 'Command must not be empty.'],
-      [spec.maxAttempts, 'server', 'Max attempts must be between 1 and 10.'],
-      [spec.timeoutSeconds, 'server', 'The JSON value could not be converted.'],
+    expect(
+      fieldErrors.map((error) => [error.fieldTree, error.kind, error.message, error.detail]),
+    ).toEqual([
+      [spec.command, 'server', serverFieldMessage('command', format), 'Command must not be empty.'],
+      [
+        spec.maxAttempts,
+        'server',
+        serverFieldMessage('maxAttempts', format),
+        'Max attempts must be between 1 and 10.',
+      ],
+      [
+        spec.timeoutSeconds,
+        'server',
+        serverFieldMessage('timeoutSeconds', format),
+        'The JSON value could not be converted.',
+      ],
     ]);
-    expect(otherMessages).toEqual(['Idempotency-Key must not be empty.']);
+    expect(otherDetails).toEqual(['Idempotency-Key must not be empty.']);
+  });
+
+  it('formats the limits in server field messages with the given number format', () => {
+    const format = (value: number): string => `<${String(value)}>`;
+
+    expect(serverFieldMessage('timeoutSeconds', format)).toContain('<86400>');
+    expect(serverFieldMessage('backoffSeconds', format)).toContain('<3600>');
+    expect(serverFieldMessage('timeoutSeconds', format)).not.toContain('86400 ');
   });
 });

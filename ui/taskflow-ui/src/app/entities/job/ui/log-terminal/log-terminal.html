@@ -40,8 +40,8 @@
         >Загружаем историю…</span
       >
     }
-    @if (store.historyError(); as message) {
-      <span class="tf-log-terminal__problem" role="alert">{{ message }}</span>
+    @if (store.historyError(); as error) {
+      <span class="tf-log-terminal__problem" role="alert"><tf-error-text [error]="error" /></span>
       <button matButton type="button" (click)="store.retryHistory()" i18n="@@logTerminal.retry">
         Повторить
       </button>
