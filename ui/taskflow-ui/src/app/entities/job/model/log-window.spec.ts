@@ -3,6 +3,7 @@ import {
   type LogLine,
   type LogWindow,
   MAX_RENDERED_CHARS,
+  anchoredScrollTop,
   applyCatchUp,
   applyLive,
   applyOlder,
@@ -10,8 +11,11 @@ import {
   displayText,
   follows,
   linesFromEvent,
+  keepNewest,
+  lowerBound,
   mergeLines,
   reattach,
+  sortLines,
 } from './log-window';
 
 function line(attempt: number, seq: number, text = `${String(attempt)}.${String(seq)}`): LogLine {
@@ -28,6 +32,17 @@ const keys = (lines: readonly LogLine[]): string[] =>
 function windowOf(overrides: Partial<LogWindow>): LogWindow {
   return { ...EMPTY_LOG_WINDOW, ...overrides };
 }
+
+function frozen(lines: readonly LogLine[]): readonly LogLine[] {
+  return Object.freeze(lines.map((item) => Object.freeze({ ...item })));
+}
+
+function frozenWindow(overrides: Partial<LogWindow>): LogWindow {
+  const window = windowOf(overrides);
+  return Object.freeze({ ...window, lines: frozen(window.lines), tail: frozen(window.tail) });
+}
+
+const ROW = 20;
 
 describe('log window', () => {
   it('expands an SSE batch into lines with seq = firstSeq + index', () => {
@@ -227,5 +242,90 @@ describe('log window', () => {
   it('renders carriage returns like a terminal and cuts very long lines', () => {
     expect(displayText('10%\r50%\r100%\n')).toBe('100%');
     expect(displayText('x'.repeat(MAX_RENDERED_CHARS + 10))).toHaveLength(MAX_RENDERED_CHARS + 1);
+  });
+
+  describe('inputs are never changed in place', () => {
+    it('merges, sorts and trims frozen arrays', () => {
+      expect(keys(mergeLines(frozen(range(1, 0, 2)), frozen([line(1, 1), line(1, 5)])))).toEqual(
+        keys([...range(1, 0, 2), line(1, 5)]),
+      );
+      expect(keys(sortLines(frozen([line(1, 2), line(1, 0)])))).toEqual(['1:0', '1:2']);
+      expect(keepNewest(frozen(range(1, 0, 4)), 2)).toHaveLength(2);
+    });
+
+    it('applies live lines, history, catch-up and reattach to frozen windows', () => {
+      const max = 10;
+      const attached = frozenWindow({ lines: range(1, 0, 7) });
+      expect(applyLive(attached, frozen(range(1, 8, 12)), 'top', max).lines).toHaveLength(max);
+      expect(applyLive(attached, frozen(range(1, 8, 12)), 'bottom', max).atTail).toBe(false);
+      const detached = frozenWindow({
+        lines: range(1, 5, 12),
+        tail: range(1, 20, 21),
+        atTail: false,
+      });
+      expect(applyLive(detached, frozen([line(1, 22)]), 'bottom', max).tail).toHaveLength(2);
+      expect(applyOlder(attached, frozen(range(1, -4, -1)), true, max).lines).toHaveLength(8);
+      expect(reattach(detached, max).atTail).toBe(true);
+      expect(
+        applyCatchUp(attached, frozen(range(1, 6, 9)), line(1, 7), true, false, max).lines,
+      ).toHaveLength(10);
+      expect(
+        applyCatchUp(attached, frozen(range(1, 9, 9)), line(1, 3), false, true, max).lines,
+      ).toHaveLength(5);
+    });
+  });
+
+  describe('scroll anchor', () => {
+    const rowsOf = (lines: readonly LogLine[]) => buildRows(windowOf({ lines }), null);
+
+    it('finds the first row at or after a key, the end marker counting as the last', () => {
+      const rows = buildRows(
+        windowOf({ lines: [line(1, 0), line(1, 2), line(2, 0)] }),
+        'succeeded',
+      );
+      expect(lowerBound(rows, line(1, 2))).toBe(1);
+      expect(lowerBound(rows, line(1, 1))).toBe(1);
+      expect(lowerBound(rows, line(1, 9))).toBe(2);
+      expect(lowerBound(rows, line(3, 0))).toBe(3);
+    });
+
+    it('keeps the anchored row in place when lines are added below it', () => {
+      const before = rowsOf(range(1, 0, 99));
+      const after = rowsOf(range(1, 0, 120));
+      expect(anchoredScrollTop({ rows: before, index: 50, within: 7 }, after, ROW)).toBe(
+        50 * ROW + 7,
+      );
+    });
+
+    it('moves with the rows when history is prepended above', () => {
+      const before = rowsOf(range(1, 100, 199));
+      const after = rowsOf(range(1, 0, 199));
+      expect(anchoredScrollTop({ rows: before, index: 10, within: 0 }, after, ROW)).toBe(110 * ROW);
+    });
+
+    it('keeps the anchored row in place when rows above it are evicted', () => {
+      const before = rowsOf(range(1, 0, 99));
+      const after = rowsOf(range(1, 30, 130));
+      expect(anchoredScrollTop({ rows: before, index: 50, within: 5 }, after, ROW)).toBe(
+        20 * ROW + 5,
+      );
+    });
+
+    it('moves the view by less than a row when the anchored row itself is evicted', () => {
+      const before = rowsOf(range(1, 0, 99));
+      const after = rowsOf(range(1, 51, 130));
+      const anchor = { rows: before, index: 50, within: 5 };
+
+      expect(anchoredScrollTop(anchor, after, ROW)).toBe(0);
+      const firstSurvivorBefore = 51 * ROW - (50 * ROW + 5);
+      expect(firstSurvivorBefore).toBeLessThan(ROW);
+    });
+
+    it('gives up when nothing at or after the anchor is left', () => {
+      const before = rowsOf(range(1, 0, 99));
+      expect(
+        anchoredScrollTop({ rows: before, index: 50, within: 0 }, rowsOf(range(1, 0, 10)), ROW),
+      ).toBeNull();
+    });
   });
 });

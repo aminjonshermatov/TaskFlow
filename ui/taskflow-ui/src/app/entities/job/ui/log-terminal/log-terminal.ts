@@ -17,7 +17,12 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
 import { animationFrameScheduler, auditTime, fromEvent } from 'rxjs';
-import { type LogRow, MAX_RENDERED_CHARS } from '../../model/log-window';
+import {
+  type LogRow,
+  MAX_RENDERED_CHARS,
+  type ScrollAnchor,
+  anchoredScrollTop,
+} from '../../model/log-window';
 import { JOB_STATUS_VIEWS } from '../job-status-chip';
 import { LogStore } from './log.store';
 
@@ -26,11 +31,6 @@ export const HISTORY_PREFETCH_ROWS = 50;
 export const OVERSCAN_ROWS = 20;
 
 let nextId = 0;
-
-interface Anchor {
-  readonly key: string;
-  readonly within: number;
-}
 
 @Component({
   selector: 'tf-log-terminal',
@@ -80,7 +80,7 @@ export class LogTerminal {
     second: '2-digit',
     fractionalSecondDigits: 3,
   });
-  private anchor: Anchor | null = null;
+  private anchor: ScrollAnchor | null = null;
   private readonly injector = inject(Injector);
 
   constructor() {
@@ -178,7 +178,7 @@ export class LogTerminal {
     const atBottom = element.scrollHeight - top - element.clientHeight <= LOG_ROW_HEIGHT;
     const first = Math.floor(top / LOG_ROW_HEIGHT);
     const row = rows[first];
-    this.anchor = row === undefined ? null : { key: row.key, within: top - first * LOG_ROW_HEIGHT };
+    this.anchor = row === undefined ? null : this.anchorAt(rows, top);
     this.store.setEvictSide(first < rows.length / 2 ? 'bottom' : 'top');
 
     if (atBottom && !this.store.window().atTail) {
@@ -198,18 +198,23 @@ export class LogTerminal {
       return;
     }
     const anchor = this.anchor;
-    if (anchor === null) {
+    if (anchor === null || anchor.rows === rows) {
       return;
     }
-    const index = rows.findIndex((row) => row.key === anchor.key);
-    if (index === -1) {
+    const offset = anchoredScrollTop(anchor, rows, LOG_ROW_HEIGHT);
+    if (offset === null) {
       return;
     }
-    const offset = index * LOG_ROW_HEIGHT + anchor.within;
     if (Math.abs(element.scrollTop - offset) >= 1) {
       element.scrollTop = offset;
       this.scrollTop.set(offset);
     }
+    this.anchor = this.anchorAt(rows, offset);
+  }
+
+  private anchorAt(rows: readonly LogRow[], top: number): ScrollAnchor {
+    const index = Math.floor(top / LOG_ROW_HEIGHT);
+    return { rows, index, within: top - index * LOG_ROW_HEIGHT };
   }
 
   private scrollToEnd(): void {

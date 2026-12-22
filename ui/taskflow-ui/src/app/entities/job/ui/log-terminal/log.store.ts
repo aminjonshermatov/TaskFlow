@@ -92,7 +92,7 @@ export const LogStore = signalStore(
       let pendingGap: LogKey | null = null;
       let recent: readonly LogLine[] = [];
 
-      const ownLines = (lines: readonly LogLine[], attempt: number): LogLine[] =>
+      const ownLines = (lines: readonly LogLine[], attempt: number): readonly LogLine[] =>
         lines.filter((line) => line.attempt === attempt);
 
       const fetchPage = (id: string, before: LogKey | undefined): Promise<JobLogPageHttpResponse> =>
@@ -123,7 +123,7 @@ export const LogStore = signalStore(
           return;
         }
         const run = generation;
-        let fetched: LogLine[] = gapAfter === null ? ownLines(recent, attempt) : [];
+        let fetched: readonly LogLine[] = gapAfter === null ? ownLines(recent, attempt) : [];
         let before: LogKey | undefined = { attempt: attempt + 1, seq: 0 };
         let reached = false;
         let exhausted = false;
@@ -173,15 +173,15 @@ export const LogStore = signalStore(
           if (lines.length === 0) {
             return;
           }
-          const others = lines.filter((line) => line.attempt !== store.attempt());
+          const batch: readonly LogLine[] = lines.splice(0);
+          const others = batch.filter((line) => line.attempt !== store.attempt());
           recent = keepNewest(mergeLines(recent, sortLines(others)), RECENT_LINES);
-          const latest = Math.max(store.latestSeen(), ...lines.map((line) => line.attempt));
+          const latest = Math.max(store.latestSeen(), ...batch.map((line) => line.attempt));
           if (latest !== store.latestSeen()) {
             patchState(store, { latestSeen: latest });
           }
           const attempt = store.attempt();
-          const own = attempt === null ? [] : ownLines(lines, attempt);
-          lines.length = 0;
+          const own = attempt === null ? [] : ownLines(batch, attempt);
           if (own.length === 0) {
             return;
           }
