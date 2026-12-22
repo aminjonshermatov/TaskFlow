@@ -1,0 +1,78 @@
+<div class="tf-log-terminal__toolbar">
+  <label class="tf-log-terminal__toggle">
+    <input type="checkbox" [checked]="showTime()" (change)="toggleTime($event)" />
+    <span i18n="@@logTerminal.showTime">Время</span>
+  </label>
+  @if (store.loadingOlder()) {
+    <span class="tf-log-terminal__hint" role="status" i18n="@@logTerminal.loadingOlder"
+      >Загружаем историю…</span
+    >
+  }
+  @if (store.historyError(); as message) {
+    <span class="tf-log-terminal__problem" role="alert">{{ message }}</span>
+    <button matButton type="button" (click)="store.retryHistory()" i18n="@@logTerminal.retry">
+      Повторить
+    </button>
+  }
+  <span class="tf-log-terminal__spacer"></span>
+  @if (!store.following()) {
+    <button matButton="tonal" type="button" (click)="follow()" i18n="@@logTerminal.follow">
+      Следить{store.newCount(), plural,
+        =0 {}
+        one {· {{ store.newCount() }} новая}
+        few {· {{ store.newCount() }} новые}
+        many {· {{ store.newCount() }} новых}
+        other {· {{ store.newCount() }} новых}
+      }
+    </button>
+  }
+</div>
+
+<div
+  #viewport
+  class="tf-log-terminal__viewport"
+  role="log"
+  tabindex="0"
+  i18n-aria-label="@@logTerminal.label"
+  aria-label="Логи job-а"
+  [class.tf-log-terminal__viewport--no-time]="!showTime()"
+>
+  <div class="tf-log-terminal__spacer-y" [style.height.px]="totalHeight()">
+    <div
+      class="tf-log-terminal__rows"
+      [style.transform]="'translateY(' + range().start * rowHeight + 'px)'"
+    >
+      @for (row of visibleRows(); track row.key) {
+        <div class="tf-log-terminal__row" [class.tf-log-terminal__row--meta]="row.kind !== 'line'">
+          @switch (row.kind) {
+            @case ('line') {
+              <span class="tf-log-terminal__time">{{ time(row.line.ts) }}</span>
+              <span
+                class="tf-log-terminal__text"
+                [class.tf-log-terminal__text--stderr]="row.line.stream === 'stderr'"
+                [attr.title]="row.line.text.length > maxChars ? row.line.text : null"
+                >{{ row.text }}</span
+              >
+            }
+            @case ('attempt') {
+              <span i18n="@@logTerminal.attempt">— попытка {{ row.attempt }} —</span>
+            }
+            @case ('end') {
+              <span i18n="@@logTerminal.end">— поток закрыт: {{ statusLabel(row.status) }} —</span>
+            }
+          }
+        </div>
+      }
+    </div>
+  </div>
+</div>
+
+@if (store.rows().length === 0) {
+  <p class="tf-log-terminal__empty" i18n="@@logTerminal.empty">
+    @if (store.opened()) {
+      Вывода пока нет.
+    } @else {
+      Подключаемся к логам…
+    }
+  </p>
+}

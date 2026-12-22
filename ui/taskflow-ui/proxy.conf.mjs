@@ -7,6 +7,11 @@ export default {
     changeOrigin: false,
     configure: (proxy) => {
       proxy.on('proxyRes', (proxyRes, _request, response) => {
+        if (proxyRes.headers['content-type']?.startsWith('text/event-stream')) {
+          process.nextTick(() => {
+            response.flushHeaders();
+          });
+        }
         proxyRes.on('close', () => {
           if (!response.writableEnded) {
             response.destroy();

@@ -4,6 +4,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dialog';
 import { filter } from 'rxjs';
 import { JobStatusChip } from '../job-status-chip';
+import { LogTerminal } from '../log-terminal/log-terminal';
 import { JobAttemptRow } from './job-attempt-row';
 import { JobCardFields, type JobCardFieldsView, sameFields } from './job-card-fields';
 import { JobCardStore } from './job-card.store';
@@ -12,7 +13,7 @@ let nextId = 0;
 
 @Component({
   selector: 'tf-job-card',
-  imports: [JobAttemptRow, JobCardFields, JobStatusChip, MatButton],
+  imports: [JobAttemptRow, JobCardFields, JobStatusChip, LogTerminal, MatButton],
   providers: [JobCardStore],
   host: { class: 'tf-job-card' },
   templateUrl: './job-card.html',
