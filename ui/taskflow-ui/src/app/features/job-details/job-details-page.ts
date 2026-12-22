@@ -9,6 +9,12 @@ import { JobCard } from '@entities/job/ui/job-card/job-card';
 
 export const TAB_TITLE_MAX = 40;
 
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+export function graphemes(text: string): string[] {
+  return Array.from(GRAPHEMES.segment(text), ({ segment }) => segment);
+}
+
 export function tabTitle(command: string, id: string): string {
   const line = command
     .split('\n')
@@ -17,7 +23,8 @@ export function tabTitle(command: string, id: string): string {
   if (line === undefined) {
     return id.slice(-8);
   }
-  return line.length > TAB_TITLE_MAX ? `${line.slice(0, TAB_TITLE_MAX - 1)}…` : line;
+  const chars = graphemes(line);
+  return chars.length > TAB_TITLE_MAX ? `${chars.slice(0, TAB_TITLE_MAX - 1).join('')}…` : line;
 }
 
 @Component({

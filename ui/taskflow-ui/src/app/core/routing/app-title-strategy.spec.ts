@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { TitleStrategy, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { AppTitleStrategy, titleFromPage } from './app-title-strategy';
+import { AppTitleStrategy, PageTitle, titleFromPage } from './app-title-strategy';
 
 @Component({ template: '' })
 class EmptyPage {}
@@ -62,5 +62,17 @@ describe('AppTitleStrategy', () => {
     await harness.fixture.whenStable();
     await harness.navigateByUrl('/workers');
     expect(title.getTitle()).toBe('Workers · TaskFlow');
+  });
+
+  it('lets only the page that set the title clear it', () => {
+    const page = TestBed.inject(PageTitle);
+    const releaseOld = page.set('old');
+    const releaseNew = page.set('new');
+
+    releaseOld();
+    expect(page.detail()).toBe('new');
+
+    releaseNew();
+    expect(page.detail()).toBeNull();
   });
 });

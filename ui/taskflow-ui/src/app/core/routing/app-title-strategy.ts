@@ -1,40 +1,56 @@
-import { DestroyRef, Injectable, effect, inject } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { type RouterStateSnapshot, TitleStrategy } from '@angular/router';
 
 export const APP_TITLE = 'TaskFlow';
 
+interface PageTitleEntry {
+  readonly text: string;
+}
+
+@Injectable({ providedIn: 'root' })
+export class PageTitle {
+  private readonly current = signal<PageTitleEntry | null>(null);
+
+  readonly detail = computed(() => this.current()?.text ?? null);
+
+  set(text: string): () => void {
+    const entry: PageTitleEntry = { text };
+    this.current.set(entry);
+    return () => {
+      if (this.current() === entry) {
+        this.current.set(null);
+      }
+    };
+  }
+}
+
 @Injectable()
 export class AppTitleStrategy extends TitleStrategy {
   private readonly title = inject(Title);
-  private routeTitle: string | undefined;
-  private detail: string | null = null;
+  private readonly page = inject(PageTitle);
+  private readonly routeTitle = signal<string | undefined>(undefined);
+
+  constructor() {
+    super();
+    effect(() => {
+      const pageTitle = this.page.detail() ?? this.routeTitle();
+      this.title.setTitle(pageTitle === undefined ? APP_TITLE : `${pageTitle} · ${APP_TITLE}`);
+    });
+  }
 
   override updateTitle(snapshot: RouterStateSnapshot): void {
-    this.routeTitle = this.buildTitle(snapshot);
-    this.render();
-  }
-
-  setDetail(detail: string | null): void {
-    this.detail = detail;
-    this.render();
-  }
-
-  private render(): void {
-    const pageTitle = this.detail ?? this.routeTitle;
-    this.title.setTitle(pageTitle === undefined ? APP_TITLE : `${pageTitle} · ${APP_TITLE}`);
+    this.routeTitle.set(this.buildTitle(snapshot));
   }
 }
 
 export function titleFromPage(detail: () => string | null): void {
-  const strategy = inject(TitleStrategy);
-  if (!(strategy instanceof AppTitleStrategy)) {
-    return;
-  }
-  effect(() => {
-    strategy.setDetail(detail());
-  });
-  inject(DestroyRef).onDestroy(() => {
-    strategy.setDetail(null);
+  const page = inject(PageTitle);
+  const text = computed(detail);
+  effect((onCleanup) => {
+    const current = text();
+    if (current !== null) {
+      onCleanup(page.set(current));
+    }
   });
 }

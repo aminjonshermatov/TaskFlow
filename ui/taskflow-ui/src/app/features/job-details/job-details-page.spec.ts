@@ -9,14 +9,16 @@ import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
 import { AppTitleStrategy } from '@core/routing/app-title-strategy';
 import { JobEvents } from '@entities/job/data/job-events';
+import { JobsStore } from '@entities/job/data/jobs.store';
 import { jobFixture } from '@entities/job/testing/job-fixtures';
 import { Subject } from 'rxjs';
-import { TAB_TITLE_MAX, tabTitle } from './job-details-page';
+import { TAB_TITLE_MAX, graphemes, tabTitle } from './job-details-page';
 
 @Component({ template: '' })
 class ListStub {}
 
 const ID = '0194f3a2-0000-7000-8000-0000000000d1';
+const OTHER = '0194f3a2-0000-7000-8000-0000000000d2';
 
 describe('JobDetailsPage', () => {
   let backend: HttpTestingController;
@@ -87,6 +89,11 @@ describe('JobDetailsPage', () => {
     await harness.fixture.whenStable();
 
     expect(title.getTitle()).toBe('sleep 5 · TaskFlow');
+
+    const setTitle = vi.spyOn(title, 'setTitle');
+    TestBed.inject(JobsStore).upsert([jobFixture({ id: OTHER, command: 'echo other' })]);
+    await harness.fixture.whenStable();
+    expect(setTitle).not.toHaveBeenCalled();
   });
 });
 
@@ -99,6 +106,13 @@ describe('tabTitle', () => {
     const title = tabTitle('x'.repeat(TAB_TITLE_MAX + 10), ID);
     expect(title).toHaveLength(TAB_TITLE_MAX);
     expect(title.endsWith('…')).toBe(true);
+  });
+
+  it('never cuts a character in half, composed emoji included', () => {
+    const family = '👨‍👩‍👧';
+    const title = tabTitle(`${'x'.repeat(TAB_TITLE_MAX - 2)}${family}🚀🚀`, ID);
+    expect(graphemes(title)).toHaveLength(TAB_TITLE_MAX);
+    expect(title).toBe(`${'x'.repeat(TAB_TITLE_MAX - 2)}${family}…`);
   });
 
   it('falls back to the end of the id for a blank command', () => {
