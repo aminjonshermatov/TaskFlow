@@ -1,0 +1,18 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	reverse_proxy {
+		dynamic a coordinator 8080 {
+			refresh 5s
+		}
+		lb_policy round_robin
+		lb_try_duration 10s
+		lb_try_interval 250ms
+		health_uri /healthz/ready
+		health_interval 5s
+		flush_interval -1
+	}
+}
