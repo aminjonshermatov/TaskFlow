@@ -7,6 +7,7 @@ import {
 
 export interface AppConfig {
   readonly apiBaseUrl: string;
+  readonly httpRetryDelaysMs: readonly number[];
 }
 
 export const APP_CONFIG = new InjectionToken<AppConfig>('APP_CONFIG');
@@ -15,28 +16,54 @@ export class AppConfigError extends Error {
   override readonly name = 'AppConfigError';
 }
 
-const SAME_ORIGIN_PATH = /^\/(?!\/)/;
+export const DEFAULT_HTTP_RETRY_DELAYS_MS: readonly number[] = [500, 1_000, 2_000];
+const MAX_RETRIES = 10;
+const MAX_RETRY_DELAY_MS = 60_000;
 const ABSOLUTE_HTTP_URL = /^https?:\/\/[^/]/i;
 
 export function parseAppConfig(raw: unknown): AppConfig {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new AppConfigError('config.json must contain a JSON object');
   }
-  const { apiBaseUrl } = raw as Record<string, unknown>;
-  if (typeof apiBaseUrl !== 'string') {
+  const { apiBaseUrl, httpRetryDelaysMs } = raw as Record<string, unknown>;
+  return {
+    apiBaseUrl: parseApiBaseUrl(apiBaseUrl),
+    httpRetryDelaysMs: parseRetryDelays(httpRetryDelaysMs),
+  };
+}
+
+function parseApiBaseUrl(value: unknown): string {
+  if (typeof value !== 'string') {
     throw new AppConfigError('config.json: "apiBaseUrl" must be a string');
   }
-  const normalized = apiBaseUrl.trim().replace(/\/+$/, '');
-  if (
-    normalized !== '' &&
-    !SAME_ORIGIN_PATH.test(normalized) &&
-    !ABSOLUTE_HTTP_URL.test(normalized)
-  ) {
+  const normalized = value.trim().replace(/\/+$/, '');
+  if (normalized !== '' && !ABSOLUTE_HTTP_URL.test(normalized)) {
     throw new AppConfigError(
-      `config.json: "apiBaseUrl" must be empty (same origin), a path starting with "/" or an http(s) URL, got "${apiBaseUrl}"`,
+      `config.json: "apiBaseUrl" must be empty (same origin) or the coordinator's http(s) origin, got "${value}"`,
     );
   }
-  return { apiBaseUrl: normalized };
+  return normalized;
+}
+
+function parseRetryDelays(value: unknown): readonly number[] {
+  if (value === undefined) {
+    return DEFAULT_HTTP_RETRY_DELAYS_MS;
+  }
+  if (
+    !Array.isArray(value) ||
+    value.length > MAX_RETRIES ||
+    !value.every(
+      (delay): delay is number =>
+        Number.isInteger(delay) &&
+        (delay as number) >= 0 &&
+        (delay as number) <= MAX_RETRY_DELAY_MS,
+    )
+  ) {
+    throw new AppConfigError(
+      `config.json: "httpRetryDelaysMs" must be at most ${String(MAX_RETRIES)} whole numbers of milliseconds from 0 to ${String(MAX_RETRY_DELAY_MS)}`,
+    );
+  }
+  return value;
 }
 
 export async function loadAppConfig(
