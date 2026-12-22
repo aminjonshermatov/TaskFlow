@@ -11,6 +11,7 @@ import { FRAME_SCHEDULER } from '@core/rx/buffer-per-frame';
 import { SseClient, type SseNotification, SseStaleError } from '@core/sse/sse-client';
 import { Observable, type Subscriber } from 'rxjs';
 import { LOG_STREAM_RETRY_MS, LogStore, WINDOW_LINES } from './log.store';
+import { MAX_LOG_LINES } from '../../model/log-window';
 
 const ID = '0194f3a2-0000-7000-8000-0000000000e1';
 
@@ -344,9 +345,8 @@ describe('LogStore', () => {
     connection().next(log(1, 0, 12_000));
     await frame();
 
-    expect(store.window().lines.length + store.window().tail.length).toBeLessThanOrEqual(
-      WINDOW_LINES,
-    );
+    expect(store.lineCount()).toBeLessThanOrEqual(WINDOW_LINES);
+    expect(store.linesInMemory()).toBeLessThanOrEqual(MAX_LOG_LINES);
   });
 
   it('does not lose fresh lines of an attempt when switching away and back', async () => {
@@ -363,7 +363,27 @@ describe('LogStore', () => {
     await settle();
 
     expect(keys()).toEqual(['1:0', '1:1', '1:2', '1:3']);
-    expect(store.recent().some((line) => line.attempt === 1)).toBe(false);
+  });
+
+  it('keeps each line once: the shown attempt leaves the buffer, others stay in it', async () => {
+    await openWith(lines(1, 0, 1));
+    connection().next(log(1, 2, 2));
+    await frame();
+
+    store.setLastAttempt(2);
+    store.selectAttempt(2);
+    pageRequest().flush({ lines: [], nextBefore: null });
+    await settle();
+    connection().next(log(2, 0, 3));
+    await frame();
+    expect(store.linesInMemory()).toBe(4 + 3);
+
+    store.selectAttempt(1);
+    pageRequest().flush({ lines: lines(1, 0, 1), nextBefore: null });
+    await settle();
+
+    expect(store.lineCount()).toBe(4);
+    expect(store.linesInMemory()).toBe(4 + 3);
   });
 
   it('keeps the recent lines of an attempt until its catch-up succeeds', async () => {
@@ -379,7 +399,13 @@ describe('LogStore', () => {
     pageRequest().flush(null, { status: 503, statusText: 'Service Unavailable' });
     await settle();
 
-    expect(store.recent().filter((line) => line.attempt === 1)).toHaveLength(4);
+    expect(store.lineCount()).toBe(0);
+    expect(store.linesInMemory()).toBe(4);
+    store.retryHistory();
+    pageRequest().flush({ lines: lines(1, 0, 1), nextBefore: null });
+    await settle();
+    expect(keys()).toEqual(['1:0', '1:1', '1:2', '1:3']);
+    expect(store.linesInMemory()).toBe(4);
   });
 
   it('closes the stream when the job changes', async () => {

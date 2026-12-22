@@ -51,7 +51,7 @@ interface LogState {
   readonly following: boolean;
   readonly newCount: number;
   readonly evict: EvictSide;
-  readonly recent: readonly LogLine[];
+  readonly _recent: readonly LogLine[];
 }
 
 const initialState: LogState = {
@@ -67,7 +67,7 @@ const initialState: LogState = {
   following: true,
   newCount: 0,
   evict: 'top',
-  recent: [],
+  _recent: [],
 };
 
 function lastKey(window: LogWindow): LogKey | undefined {
@@ -86,6 +86,9 @@ export const LogStore = signalStore(
       ),
     ),
     lineCount: computed(() => store.window().lines.length + store.window().tail.length),
+    linesInMemory: computed(
+      () => store.window().lines.length + store.window().tail.length + store._recent().length,
+    ),
   })),
   withMethods(
     (store, api = inject(Api), sse = inject(SseClient), frame = inject(FRAME_SCHEDULER)) => {
@@ -130,7 +133,7 @@ export const LogStore = signalStore(
         }
         const run = generation;
         let fetched: readonly LogLine[] =
-          gapAfter === null ? ownLines(store.recent(), attempt) : [];
+          gapAfter === null ? ownLines(store._recent(), attempt) : [];
         let before: LogKey | undefined = { attempt: attempt + 1, seq: 0 };
         let reached = false;
         let exhausted = false;
@@ -166,7 +169,7 @@ export const LogStore = signalStore(
         patchState(store, {
           window: applyCatchUp(store.window(), fetched, gapAfter, reached, exhausted, WINDOW_LINES),
           historyError: null,
-          recent: withoutAttempt(store.recent(), attempt),
+          _recent: withoutAttempt(store._recent(), attempt),
         });
       };
 
@@ -185,7 +188,7 @@ export const LogStore = signalStore(
           const others = batch.filter((line) => line.attempt !== store.attempt());
           if (others.length > 0) {
             patchState(store, {
-              recent: keepNewest(mergeLines(store.recent(), sortLines(others)), RECENT_LINES),
+              _recent: keepNewest(mergeLines(store._recent(), sortLines(others)), RECENT_LINES),
             });
           }
           const latest = batch.reduce(
@@ -320,7 +323,7 @@ export const LogStore = signalStore(
           const leaving = store.window();
           const leavingLines = leaving.atTail ? leaving.lines : leaving.tail;
           const recent = keepNewest(
-            mergeLines(store.recent(), keepNewest(leavingLines, RECENT_LINES)),
+            mergeLines(store._recent(), keepNewest(leavingLines, RECENT_LINES)),
             RECENT_LINES,
           );
           generation++;
@@ -328,7 +331,7 @@ export const LogStore = signalStore(
           pendingGap = null;
           patchState(store, {
             attempt,
-            recent,
+            _recent: recent,
             window: EMPTY_LOG_WINDOW,
             following: true,
             newCount: 0,
