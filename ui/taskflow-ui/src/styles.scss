@@ -45,6 +45,10 @@ html {
   --tf-code-builtin: light-dark(#00687a, #6ed4ea);
   --tf-code-active-line: color-mix(in srgb, var(--mat-sys-primary) 6%, transparent);
   --tf-code-selection: color-mix(in srgb, var(--mat-sys-primary) 25%, transparent);
+
+  --tf-log-background: var(--mat-sys-surface-container-lowest);
+  --tf-log-stdout: var(--mat-sys-on-surface);
+  --tf-log-stderr: light-dark(#b3261e, #ffb4ab);
 }
 
 html[data-theme='light'] {

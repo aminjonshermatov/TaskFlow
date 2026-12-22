@@ -25,6 +25,7 @@ import list from '@material-symbols/svg-400/outlined/list.svg';
 import menu from '@material-symbols/svg-400/outlined/menu.svg';
 import playCircle from '@material-symbols/svg-400/outlined/play_circle.svg';
 import schedule from '@material-symbols/svg-400/outlined/schedule.svg';
+import settings from '@material-symbols/svg-400/outlined/settings.svg';
 import timerOff from '@material-symbols/svg-400/outlined/timer_off.svg';
 
 export const ICON_NAMESPACE = 'tf';
@@ -49,6 +50,7 @@ const ICONS: Readonly<Record<string, string>> = {
   menu,
   play_circle: playCircle,
   schedule,
+  settings,
   timer_off: timerOff,
 };
 

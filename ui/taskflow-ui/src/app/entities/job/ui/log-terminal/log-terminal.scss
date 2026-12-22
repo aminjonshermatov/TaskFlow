@@ -1,0 +1,146 @@
+:host {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tf-log-terminal__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+.tf-log-terminal__tab {
+  margin-bottom: -1px;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-title-small);
+  cursor: pointer;
+}
+
+.tf-log-terminal__tab:hover {
+  color: var(--mat-sys-on-surface);
+}
+
+.tf-log-terminal__tab[aria-selected='true'] {
+  border-bottom-color: var(--mat-sys-primary);
+  color: var(--mat-sys-primary);
+}
+
+.tf-log-terminal__tab:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: -2px;
+}
+
+.tf-log-terminal__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tf-log-terminal__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+}
+
+.tf-log-terminal__toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font: var(--mat-sys-body-medium);
+  cursor: pointer;
+}
+
+.tf-log-terminal__toggle input {
+  margin: 0;
+  accent-color: var(--mat-sys-primary);
+}
+
+.tf-log-terminal__spacer {
+  flex: 1;
+}
+
+.tf-log-terminal__hint {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.tf-log-terminal__problem {
+  color: var(--mat-sys-error);
+  font: var(--mat-sys-body-small);
+}
+
+.tf-log-terminal__viewport {
+  height: 28rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: var(--mat-sys-corner-small);
+  background: var(--tf-log-background);
+  color: var(--tf-log-stdout);
+  font-family: var(--tf-font-mono);
+  font-size: 0.8125rem;
+}
+
+.tf-log-terminal__viewport {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.tf-log-terminal__spacer-y {
+  position: relative;
+}
+
+.tf-log-terminal__rows {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 100%;
+  width: max-content;
+  will-change: transform;
+}
+
+.tf-log-terminal__row {
+  display: flex;
+  height: 20px;
+  padding: 0 0.75rem;
+  line-height: 20px;
+  white-space: pre;
+}
+
+.tf-log-terminal__row--meta {
+  justify-content: center;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.tf-log-terminal__time {
+  flex: none;
+  width: 7.5rem;
+  color: var(--mat-sys-on-surface-variant);
+  user-select: none;
+}
+
+.tf-log-terminal__viewport--no-time .tf-log-terminal__time {
+  display: none;
+}
+
+.tf-log-terminal__text--stderr {
+  color: var(--tf-log-stderr);
+}
+
+.tf-log-terminal__empty {
+  position: absolute;
+  inset: 3.5rem 0 auto;
+  margin: 0;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-medium);
+  text-align: center;
+  pointer-events: none;
+}
