@@ -36,7 +36,9 @@ TS-клиент генерирует `ng-openapi-gen` (`ng-openapi-gen.json`) и
 
 Повторяются только безопасные запросы: `GET`, `POST` с `Idempotency-Key` (повтор с тем же ключом не создаёт второй job, spec §5.3) и `POST …/cancel` (повтор даёт `202` или `409`). Транзиентные ошибки — сеть, `502`, `503`, `504`; пауза — `Retry-After` или backoff с джиттером. Ошибки валидации (`400` с полями) snackbar не показывают — их показывает форма.
 
-SSE — `SseClient.connect(EVENT_STREAM)` / `connect(jobLogStream(id))` (`core/sse`, `core/api/sse-streams.ts`): типы событий — из сгенерированных моделей, `open` приходит на каждое подключение и переподключение, отписка закрывает `EventSource`.
+Все ошибки HTTP приходят вызывающему как `ApiError` (`core/http/api-error.ts`: `kind` — `network` / `validation` / `problem`, `status`, `fieldErrors`), а не `HttpErrorResponse`: сужайте тип через `instanceof ApiError`.
+
+SSE — `SseClient.connect(EVENT_STREAM)` / `connect(jobLogStream(id))` (`core/sse`, `core/api/sse-streams.ts`): типы данных событий — из сгенерированных моделей, имена событий сверяются тестом с `x-sse-events` в `openapi.json`, `open` приходит на каждое подключение и переподключение, отписка закрывает `EventSource`.
 
 ## Проверки
 

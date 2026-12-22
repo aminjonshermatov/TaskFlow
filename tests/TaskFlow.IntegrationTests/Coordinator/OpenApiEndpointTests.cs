@@ -78,6 +78,9 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
       ["#/components/schemas/JobLogEventHttpResponse", "#/components/schemas/JobLogEndHttpResponse", "#/components/schemas/SsePingHttpResponse"],
       events.EnumerateArray().Select(e => e.GetProperty("$ref").GetString()));
     Assert.True(responses.GetProperty("404").GetProperty("content").TryGetProperty("application/problem+json", out _));
+    Assert.Equal(
+      [("log", "JobLogEventHttpResponse"), ("end", "JobLogEndHttpResponse"), ("ping", "SsePingHttpResponse")],
+      SseEventNames(responses.GetProperty("200")));
 
     var log = root.GetProperty("components").GetProperty("schemas").GetProperty("JobLogEventHttpResponse").GetProperty("properties");
     Assert.Equal(["attempt", "firstSeq", "lines"], log.EnumerateObject().Select(p => p.Name));
@@ -96,6 +99,10 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
     Assert.Equal(
       ["#/components/schemas/JobUpdatedHttpResponse", "#/components/schemas/SsePingHttpResponse"],
       events.EnumerateArray().Select(e => e.GetProperty("$ref").GetString()));
+
+    Assert.Equal(
+      [("job-updated", "JobUpdatedHttpResponse"), ("ping", "SsePingHttpResponse")],
+      SseEventNames(get.GetProperty("responses").GetProperty("200")));
 
     var update = root.GetProperty("components").GetProperty("schemas").GetProperty("JobUpdatedHttpResponse").GetProperty("properties");
     Assert.Equal(["jobId", "status", "attempt"], update.EnumerateObject().Select(p => p.Name));
@@ -220,6 +227,10 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
 
     throw new InvalidOperationException($"TaskFlow.slnx was not found above {AppContext.BaseDirectory}.");
   }
+
+  private static List<(string Event, string? Schema)> SseEventNames(JsonElement response) =>
+    [.. response.GetProperty("content").GetProperty("text/event-stream").GetProperty("x-sse-events")
+      .EnumerateObject().Select(e => (e.Name, e.Value.GetString()))];
 
   private static void AssertRange(JsonElement schema, int minimum, int maximum)
   {

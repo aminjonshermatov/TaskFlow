@@ -109,7 +109,7 @@ export const retryInterceptor: HttpInterceptorFn = (request, next) => {
   );
 };
 
-export const HTTP_INTERCEPTORS: readonly HttpInterceptorFn[] = [
+export const TASKFLOW_INTERCEPTORS: readonly HttpInterceptorFn[] = [
   loadingInterceptor,
   errorInterceptor,
   retryInterceptor,

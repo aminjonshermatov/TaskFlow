@@ -1,11 +1,16 @@
 import { HttpClient, HttpHeaders, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import type { Observable } from 'rxjs';
+import { type Observable, throwError } from 'rxjs';
 import { APP_CONFIG, type AppConfig } from '@core/config/app-config';
 import { Notifier } from '@core/notifications/notifier';
 import { ApiError } from './api-error';
-import { HTTP_INTERCEPTORS, IDEMPOTENCY_KEY_HEADER, parseRetryAfterMs } from './interceptors';
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  TASKFLOW_INTERCEPTORS,
+  errorInterceptor,
+  parseRetryAfterMs,
+} from './interceptors';
 import { LoadingIndicator } from './loading-indicator';
 import { requestContext } from './request-options';
 
@@ -25,7 +30,7 @@ describe('HTTP interceptors', () => {
     const config: AppConfig = { apiBaseUrl: '', httpRetryDelaysMs: RETRY_DELAYS };
     TestBed.configureTestingModule({
       providers: [
-        provideHttpClient(withInterceptors([...HTTP_INTERCEPTORS])),
+        provideHttpClient(withInterceptors([...TASKFLOW_INTERCEPTORS])),
         provideHttpClientTesting(),
         { provide: APP_CONFIG, useValue: config },
         { provide: Notifier, useValue: notifier },
@@ -161,6 +166,24 @@ describe('HTTP interceptors', () => {
   });
 
   describe('errors', () => {
+    it('passes errors that are not HTTP responses through unchanged', () => {
+      const failure = new Error('serialization failed');
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideHttpClient(withInterceptors([errorInterceptor, () => throwError(() => failure)])),
+          provideHttpClientTesting(),
+          { provide: Notifier, useValue: notifier },
+        ],
+      });
+
+      const result = capture(TestBed.inject(HttpClient).get('/api/jobs'));
+
+      expect(result.error).toBe(failure);
+      expect(notifier.error).not.toHaveBeenCalled();
+      backend = TestBed.inject(HttpTestingController);
+    });
+
     it('leaves validation errors to the form', () => {
       const result = capture(http.post('/api/jobs', {}));
 
