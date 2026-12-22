@@ -103,10 +103,16 @@ describe('CodeEditor', () => {
     const content = element.querySelector<HTMLElement>('.cm-content');
     const view = content === null ? null : EditorView.findFromDOM(content);
     view?.dispatch({ selection: { anchor: 0 } });
-    const press = (key: string, keyCode: number, shiftKey = false): boolean =>
-      content?.dispatchEvent(
-        new KeyboardEvent('keydown', { key, keyCode, shiftKey, bubbles: true, cancelable: true }),
-      ) ?? true;
+    const press = (key: string, code: number, shiftKey = false): boolean => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(event, 'keyCode', { value: code });
+      return content?.dispatchEvent(event) ?? true;
+    };
 
     expect(press('Tab', 9)).toBe(false);
     expect(host.command()).toBe('\techo hi');
