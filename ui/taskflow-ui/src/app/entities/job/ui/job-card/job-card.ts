@@ -2,6 +2,7 @@ import { Component, computed, inject, input } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dialog';
+import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
 import { JobStatusChip } from '../job-status-chip';
 import { LogTerminal } from '../log-terminal/log-terminal';
@@ -13,7 +14,7 @@ let nextId = 0;
 
 @Component({
   selector: 'tf-job-card',
-  imports: [JobAttemptRow, JobCardFields, JobStatusChip, LogTerminal, MatButton],
+  imports: [ErrorText, JobAttemptRow, JobCardFields, JobStatusChip, LogTerminal, MatButton],
   providers: [JobCardStore],
   host: { class: 'tf-job-card' },
   templateUrl: './job-card.html',

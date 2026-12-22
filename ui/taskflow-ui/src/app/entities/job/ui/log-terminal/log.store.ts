@@ -4,7 +4,8 @@ import { getJobLogs } from '@core/api/generated/fn/jobs/get-job-logs';
 import type { JobLogEndHttpResponse } from '@core/api/generated/models/job-log-end-http-response';
 import type { JobLogPageHttpResponse } from '@core/api/generated/models/job-log-page-http-response';
 import { type JobLogStreamMessages, jobLogStream } from '@core/api/sse-streams';
-import { ApiError } from '@core/http/api-error';
+import { toUserError } from '@core/http/api-error';
+import type { UserError } from '@shared/ui/error-text';
 import { requestContext } from '@core/http/request-options';
 import { FRAME_SCHEDULER, bufferPerFrame } from '@core/rx/buffer-per-frame';
 import { SseClient, type SseNotification } from '@core/sse/sse-client';
@@ -47,7 +48,7 @@ interface LogState {
   readonly endStatus: JobLogEndHttpResponse['status'] | null;
   readonly opened: boolean;
   readonly loadingOlder: boolean;
-  readonly historyError: string | null;
+  readonly historyError: UserError | null;
   readonly following: boolean;
   readonly newCount: number;
   readonly evict: EvictSide;
@@ -122,7 +123,7 @@ export const LogStore = signalStore(
       const failed = (error: unknown, again: () => void): void => {
         retryHistory = again;
         patchState(store, {
-          historyError: error instanceof ApiError ? error.userMessage : String(error),
+          historyError: toUserError(error),
         });
       };
 

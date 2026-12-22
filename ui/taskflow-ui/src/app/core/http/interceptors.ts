@@ -84,7 +84,7 @@ export const errorInterceptor: HttpInterceptorFn = (request, next) => {
       }
       const apiError = ApiError.from(error);
       if (!request.context.get(NO_GLOBAL_ERROR) && apiError.kind !== 'validation') {
-        notifier.error(apiError.userMessage);
+        notifier.error(apiError.userError);
       }
       return throwError(() => apiError);
     }),

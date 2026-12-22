@@ -1,5 +1,6 @@
 import { Component, computed, input } from '@angular/core';
 import type { FieldTree, ValidationError } from '@angular/forms/signals';
+import { ErrorText, type UserError } from '@shared/ui/error-text';
 
 export function errorMessage(error: ValidationError): string {
   if (error.message !== undefined) {
@@ -19,12 +20,17 @@ export function errorMessage(error: ValidationError): string {
   }
 }
 
+export function errorDetail(error: ValidationError): string | null {
+  return 'detail' in error && typeof error.detail === 'string' ? error.detail : null;
+}
+
 @Component({
   selector: 'tf-field-errors',
+  imports: [ErrorText],
   host: { class: 'tf-field-errors', '[id]': 'id()' },
   template: `
-    @for (message of messages(); track $index) {
-      <span>{{ message }}</span>
+    @for (error of errors(); track $index) {
+      <tf-error-text [error]="error" />
     }
   `,
   styles: `
@@ -44,8 +50,12 @@ export class FieldErrors {
   readonly field = input.required<FieldTree<unknown>>();
   readonly id = input<string | null>(null);
 
-  protected readonly messages = computed(() => {
+  protected readonly errors = computed((): readonly UserError[] => {
     const state = this.field()();
-    return state.touched() ? state.errors().map(errorMessage) : [];
+    return state.touched()
+      ? state
+          .errors()
+          .map((error) => ({ message: errorMessage(error), detail: errorDetail(error) }))
+      : [];
   });
 }

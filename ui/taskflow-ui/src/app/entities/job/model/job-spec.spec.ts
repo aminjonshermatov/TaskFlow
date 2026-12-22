@@ -8,6 +8,7 @@ import {
   jobSpecSchema,
   jobSpecServerErrors,
   parseLocalDateTime,
+  serverFieldMessage,
   sameTerms,
   specToDraft,
   termsOf,
@@ -178,18 +179,30 @@ describe('job spec', () => {
   it('puts server errors on fields, nested retry keys included, and keeps the rest', () => {
     const spec = formOf(draft());
 
-    const { fieldErrors, otherMessages } = jobSpecServerErrors(spec, {
+    const { fieldErrors, otherDetails } = jobSpecServerErrors(spec, {
       Command: ['Command must not be empty.'],
       'Retry.MaxAttempts': ['Max attempts must be between 1 and 10.'],
       '$.timeoutSeconds': ['The JSON value could not be converted.'],
       'Idempotency-Key': ['Idempotency-Key must not be empty.'],
     });
 
-    expect(fieldErrors.map((error) => [error.fieldTree, error.kind, error.message])).toEqual([
-      [spec.command, 'server', 'Command must not be empty.'],
-      [spec.maxAttempts, 'server', 'Max attempts must be between 1 and 10.'],
-      [spec.timeoutSeconds, 'server', 'The JSON value could not be converted.'],
+    expect(
+      fieldErrors.map((error) => [error.fieldTree, error.kind, error.message, error.detail]),
+    ).toEqual([
+      [spec.command, 'server', serverFieldMessage('command'), 'Command must not be empty.'],
+      [
+        spec.maxAttempts,
+        'server',
+        serverFieldMessage('maxAttempts'),
+        'Max attempts must be between 1 and 10.',
+      ],
+      [
+        spec.timeoutSeconds,
+        'server',
+        serverFieldMessage('timeoutSeconds'),
+        'The JSON value could not be converted.',
+      ],
     ]);
-    expect(otherMessages).toEqual(['Idempotency-Key must not be empty.']);
+    expect(otherDetails).toEqual(['Idempotency-Key must not be empty.']);
   });
 });

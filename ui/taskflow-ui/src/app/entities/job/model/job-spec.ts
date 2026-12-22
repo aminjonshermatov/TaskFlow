@@ -221,26 +221,51 @@ const SERVER_ERROR_FIELDS: Readonly<Record<string, ServerErrorField>> = {
   'retry.backoffseconds': 'backoffSeconds',
 };
 
+export function serverFieldMessage(field: ServerErrorField): string {
+  switch (field) {
+    case 'command':
+      return $localize`:@@jobSpec.server.command:Сервер не принял команду.`;
+    case 'startAt':
+      return $localize`:@@jobSpec.server.startAt:Сервер не принял время запуска.`;
+    case 'timeoutSeconds':
+      return $localize`:@@jobSpec.server.timeout:Таймаут — от ${JOB_LIMITS.timeoutSeconds.min}:min: до ${JOB_LIMITS.timeoutSeconds.max}:max: с.`;
+    case 'maxAttempts':
+      return $localize`:@@jobSpec.server.maxAttempts:Попыток — от ${JOB_LIMITS.retryAttempts.min}:min: до ${JOB_LIMITS.retryAttempts.max}:max:.`;
+    case 'retryOn':
+      return $localize`:@@jobSpec.server.retryOn:Сервер не принял причины ретрая.`;
+    case 'backoffSeconds':
+      return $localize`:@@jobSpec.server.backoff:Пауза — от ${JOB_LIMITS.backoffSeconds.min}:min: до ${JOB_LIMITS.backoffSeconds.max}:max: с.`;
+  }
+}
+
+export interface ServerFieldError extends ValidationError.WithFieldTree {
+  readonly kind: 'server';
+  readonly detail: string;
+}
+
 export interface JobSpecServerErrors {
-  readonly fieldErrors: ValidationError.WithFieldTree[];
-  readonly otherMessages: readonly string[];
+  readonly fieldErrors: ServerFieldError[];
+  readonly otherDetails: readonly string[];
 }
 
 export function jobSpecServerErrors(
   spec: FieldTree<JobSpecDraft>,
   errors: Readonly<Record<string, readonly string[]>>,
 ): JobSpecServerErrors {
-  const fieldErrors: ValidationError.WithFieldTree[] = [];
-  const otherMessages: string[] = [];
+  const fieldErrors: ServerFieldError[] = [];
+  const otherDetails: string[] = [];
   for (const [key, messages] of Object.entries(errors)) {
     const field = SERVER_ERROR_FIELDS[key.replace(/^\$\./, '').toLowerCase()];
-    for (const message of messages) {
-      if (field === undefined) {
-        otherMessages.push(message);
-      } else {
-        fieldErrors.push({ kind: 'server', message, fieldTree: spec[field] });
-      }
+    if (field === undefined) {
+      otherDetails.push(...messages);
+      continue;
     }
+    fieldErrors.push({
+      kind: 'server',
+      message: serverFieldMessage(field),
+      detail: messages.join(' '),
+      fieldTree: spec[field],
+    });
   }
-  return { fieldErrors, otherMessages };
+  return { fieldErrors, otherDetails };
 }

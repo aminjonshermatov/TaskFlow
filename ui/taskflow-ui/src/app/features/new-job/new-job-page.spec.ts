@@ -9,8 +9,10 @@ import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
 import { Notifier } from '@core/notifications/notifier';
 import { JobsStore } from '@entities/job/data/jobs.store';
+import { serverFieldMessage } from '@entities/job/model/job-spec';
 import { jobFixture } from '@entities/job/testing/job-fixtures';
 import type NewJobPage from './new-job-page';
+import { KEY_REUSED_MESSAGE } from './new-job-page';
 import { firstValueFrom } from 'rxjs';
 
 @Component({ template: '' })
@@ -212,8 +214,20 @@ describe('NewJobPage', () => {
     );
     await settle();
 
-    expect(pageElement().textContent).toContain('Command is not allowed.');
-    expect(pageElement().textContent).toContain('Timeout must be between 1 and 86400.');
+    const shown = (field: string) => {
+      const errors = pageElement().querySelector(`[id$="-${field}-errors"]`);
+      return {
+        message: errors?.querySelector('.tf-error-text__message')?.textContent.trim(),
+        detail: errors?.querySelector('.tf-error-text__detail'),
+      };
+    };
+    expect(shown('command').message).toBe(serverFieldMessage('command'));
+    expect(shown('command').detail?.textContent.trim()).toBe('Command is not allowed.');
+    expect(shown('command').detail?.getAttribute('lang')).toBe('en');
+    expect(shown('timeoutSeconds').message).toBe(serverFieldMessage('timeoutSeconds'));
+    expect(shown('timeoutSeconds').detail?.textContent.trim()).toBe(
+      'Timeout must be between 1 and 86400.',
+    );
   });
 
   it('explains a reused key and sends the next attempt with a new one', async () => {
@@ -228,7 +242,12 @@ describe('NewJobPage', () => {
       { status: 422, statusText: 'Unprocessable Entity' },
     );
     await settle();
-    expect(failure()).not.toBeNull();
+    expect(failure()?.querySelector('.tf-error-text__message')?.textContent.trim()).toBe(
+      KEY_REUSED_MESSAGE,
+    );
+    expect(failure()?.querySelector('.tf-error-text__detail')?.textContent.trim()).toBe(
+      'Idempotency-Key was already used for a different request.',
+    );
 
     clickCreate();
     const second = submitRequest();

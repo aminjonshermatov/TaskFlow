@@ -1,24 +1,27 @@
 import { Injectable, Injector, inject } from '@angular/core';
+import type { UserError } from '@shared/ui/error-text';
 
 export const NOTIFICATION_DURATION_MS = 5_000;
 
 @Injectable({ providedIn: 'root' })
 export class Notifier {
   private readonly injector = inject(Injector);
-  private lastMessage: string | null = null;
+  private lastKey: string | null = null;
   private lastShownAt = Number.NEGATIVE_INFINITY;
 
-  error(message: string): void {
+  error(error: UserError): void {
+    const key = `${error.message}\n${error.detail ?? ''}`;
     const now = performance.now();
-    if (message === this.lastMessage && now - this.lastShownAt < NOTIFICATION_DURATION_MS) {
+    if (key === this.lastKey && now - this.lastShownAt < NOTIFICATION_DURATION_MS) {
       return;
     }
-    this.lastMessage = message;
+    this.lastKey = key;
     this.lastShownAt = now;
 
-    import('@angular/material/snack-bar')
-      .then(({ MatSnackBar }) =>
-        this.injector.get(MatSnackBar).open(message, $localize`:@@notifications.dismiss:Закрыть`, {
+    Promise.all([import('@angular/material/snack-bar'), import('./error-snack')])
+      .then(([{ MatSnackBar }, { ErrorSnack }]) =>
+        this.injector.get(MatSnackBar).openFromComponent(ErrorSnack, {
+          data: error,
           duration: NOTIFICATION_DURATION_MS,
         }),
       )

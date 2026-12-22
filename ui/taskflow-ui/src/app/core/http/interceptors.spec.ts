@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { type Observable, throwError } from 'rxjs';
 import { APP_CONFIG, type AppConfig } from '@core/config/app-config';
 import { Notifier } from '@core/notifications/notifier';
-import { ApiError } from './api-error';
+import { API_ERROR_MESSAGES, ApiError } from './api-error';
 import {
   IDEMPOTENCY_KEY_HEADER,
   TASKFLOW_INTERCEPTORS,
@@ -200,6 +200,22 @@ describe('HTTP interceptors', () => {
 
       expect((result.error as ApiError).kind).toBe('validation');
       expect(notifier.error).not.toHaveBeenCalled();
+    });
+
+    it('notifies in its own words and keeps the API text as the detail', () => {
+      capture(http.get('/api/jobs/0194'));
+
+      backend
+        .expectOne('/api/jobs/0194')
+        .flush(
+          { title: 'Not Found', detail: 'Job 0194 was not found.', status: 404 },
+          { status: 404, statusText: 'Not Found' },
+        );
+
+      expect(notifier.error).toHaveBeenCalledWith({
+        message: API_ERROR_MESSAGES.notFound,
+        detail: 'Job 0194 was not found.',
+      });
     });
 
     it('respects NO_GLOBAL_ERROR', () => {
