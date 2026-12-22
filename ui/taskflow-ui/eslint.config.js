@@ -136,12 +136,12 @@ module.exports = defineConfig([
         {
           selector: 'Literal[value=/[А-Яа-яЁё]/]',
           message:
-            'Tests must not depend on translated UI text (spec §8.5): assert state, roles, classes or the message constant instead.',
+            'Tests must not compare text from templates or $localize (spec §8.5); Cyrillic only catches the common case. Assert state, roles, BEM modifier classes or the message constant instead.',
         },
         {
           selector: 'TemplateElement[value.raw=/[А-Яа-яЁё]/]',
           message:
-            'Tests must not depend on translated UI text (spec §8.5): assert state, roles, classes or the message constant instead.',
+            'Tests must not compare text from templates or $localize (spec §8.5); Cyrillic only catches the common case. Assert state, roles, BEM modifier classes or the message constant instead.',
         },
       ],
     },
