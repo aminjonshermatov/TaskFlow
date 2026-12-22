@@ -66,10 +66,7 @@ describe('NewJobPage', () => {
       return native;
     };
     const page = (): NewJobPage => harness.routeDebugElement?.componentInstance as NewJobPage;
-    const settle = async (): Promise<void> => {
-      await new Promise((resolve) => setTimeout(resolve));
-      await harness.fixture.whenStable();
-    };
+    const settle = (): Promise<void> => harness.fixture.whenStable();
     const query = (selector: string): HTMLElement => {
       const found = element().querySelector<HTMLElement>(selector);
       if (found === null) {
@@ -92,9 +89,9 @@ describe('NewJobPage', () => {
       input.dispatchEvent(new Event('input'));
       await settle();
     };
-    const clickCreate = async (): Promise<void> => {
+    const clickCreate = (): void => {
       query('button[type="submit"]').click();
-      await settle();
+      TestBed.tick();
     };
     current = element;
     return { harness, page, settle, query, typeCommand, setNumber, clickCreate };
@@ -106,7 +103,7 @@ describe('NewJobPage', () => {
     const { typeCommand, clickCreate, settle } = await open();
     await typeCommand('echo hi');
 
-    await clickCreate();
+    clickCreate();
     const request = submitRequest();
     expect(request.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
     expect(request.request.body).toEqual({
@@ -129,7 +126,7 @@ describe('NewJobPage', () => {
   it('does not send an invalid form and shows why', async () => {
     const { clickCreate, query } = await open();
 
-    await clickCreate();
+    clickCreate();
 
     backend.expectNone('/api/jobs');
     expect(query('[id$="-command-errors"]').textContent.trim()).not.toBe('');
@@ -142,10 +139,11 @@ describe('NewJobPage', () => {
     const button = query('button[type="submit"]') as HTMLButtonElement;
     button.click();
     button.click();
-    await settle();
+    TestBed.tick();
 
     expect(button.disabled).toBe(true);
     submitRequest().flush(jobFixture({ id: JOB_ID }));
+    await settle();
   });
 
   it('submits with Ctrl+Enter from the command editor', async () => {
@@ -153,16 +151,16 @@ describe('NewJobPage', () => {
     await typeCommand('echo hi');
 
     query('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
-    await settle();
 
     submitRequest().flush(jobFixture({ id: JOB_ID }));
+    await settle();
   });
 
   it('retries with the same key after a network error and treats 200 like 201', async () => {
     const { typeCommand, clickCreate, settle } = await open();
     await typeCommand('echo hi');
 
-    await clickCreate();
+    clickCreate();
     const first = submitRequest();
     const key = first.request.headers.get('Idempotency-Key');
     first.error(new ProgressEvent('error'));
@@ -170,7 +168,7 @@ describe('NewJobPage', () => {
     expect(failure()).not.toBeNull();
     expect(notifier.error).not.toHaveBeenCalled();
 
-    await clickCreate();
+    clickCreate();
     const second = submitRequest();
     expect(second.request.headers.get('Idempotency-Key')).toBe(key);
     second.flush(jobFixture({ id: JOB_ID }), { status: 200, statusText: 'OK' });
@@ -183,13 +181,13 @@ describe('NewJobPage', () => {
     const { typeCommand, clickCreate } = await open();
     await typeCommand('echo hi');
 
-    await clickCreate();
+    clickCreate();
     const first = submitRequest();
     const key = first.request.headers.get('Idempotency-Key');
     first.flush(null, { status: 503, statusText: 'Service Unavailable' });
 
     await typeCommand('echo bye');
-    await clickCreate();
+    clickCreate();
     const second = submitRequest();
     expect(second.request.headers.get('Idempotency-Key')).not.toBe(key);
     second.flush(jobFixture({ id: JOB_ID }));
@@ -199,7 +197,7 @@ describe('NewJobPage', () => {
     const { typeCommand, clickCreate, settle } = await open();
     await typeCommand('echo hi');
 
-    await clickCreate();
+    clickCreate();
     submitRequest().flush(
       {
         title: 'One or more validation errors occurred.',
@@ -221,7 +219,7 @@ describe('NewJobPage', () => {
     const { typeCommand, clickCreate, settle } = await open();
     await typeCommand('echo hi');
 
-    await clickCreate();
+    clickCreate();
     const first = submitRequest();
     const key = first.request.headers.get('Idempotency-Key');
     first.flush(
@@ -231,7 +229,7 @@ describe('NewJobPage', () => {
     await settle();
     expect(failure()).not.toBeNull();
 
-    await clickCreate();
+    clickCreate();
     const second = submitRequest();
     expect(second.request.headers.get('Idempotency-Key')).not.toBe(key);
     second.flush(jobFixture({ id: JOB_ID }));
@@ -247,7 +245,7 @@ describe('NewJobPage', () => {
     expect(numberInputs()).toBe(3);
     await setNumber(1, '5');
 
-    await clickCreate();
+    clickCreate();
     expect(submitRequest().request.body).toMatchObject({
       retry: { maxAttempts: 5, retryOn: ['lost'], backoffSeconds: 10 },
     });
@@ -256,7 +254,7 @@ describe('NewJobPage', () => {
   it('hides a stale failure as soon as the form changes', async () => {
     const { typeCommand, clickCreate, settle } = await open();
     await typeCommand('echo hi');
-    await clickCreate();
+    clickCreate();
     submitRequest().flush(null, { status: 503, statusText: 'Service Unavailable' });
     await settle();
     expect(failure()).not.toBeNull();
@@ -270,7 +268,7 @@ describe('NewJobPage', () => {
     const { query, setNumber, clickCreate } = await open();
     await setNumber(0, '0');
 
-    await clickCreate();
+    clickCreate();
 
     const timeout = query('input[type="number"]');
     const describedBy = timeout.getAttribute('aria-describedby') ?? '';
@@ -292,10 +290,41 @@ describe('NewJobPage', () => {
     await settle();
     expect(pageElement().querySelector('.tf-job-spec-summary__at')).not.toBeNull();
 
-    await clickCreate();
+    clickCreate();
     expect(submitRequest().request.body).toMatchObject({
       startAt: new Date(2030, 4, 1, 9, 30, 15).toISOString(),
     });
+  });
+
+  it('says the start time is not set instead of starting now', async () => {
+    const { query, settle } = await open();
+    const summary = (part: string): Element | null =>
+      pageElement().querySelector(`.tf-job-spec-summary__${part}`);
+    expect(summary('now')).not.toBeNull();
+
+    query('input[value="at"]').click();
+    await settle();
+
+    expect(summary('unset')).not.toBeNull();
+    expect(summary('now')).toBeNull();
+  });
+
+  it('keeps the app unstable until the job is sent and the card opens', async () => {
+    const { typeCommand, clickCreate, settle } = await open();
+    await typeCommand('echo hi');
+
+    clickCreate();
+    let stable = false;
+    void settle().then(() => {
+      stable = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(stable).toBe(false);
+
+    submitRequest().flush(jobFixture({ id: JOB_ID }));
+    await settle();
+    expect(stable).toBe(true);
+    expect(TestBed.inject(Router).url).toBe(`/jobs/${JOB_ID}`);
   });
 
   it('asks before leaving a filled form, but not an untouched one', async () => {

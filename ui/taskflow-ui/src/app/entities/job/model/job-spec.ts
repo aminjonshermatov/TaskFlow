@@ -67,9 +67,17 @@ export function defaultJobSpecDraft(): JobSpecDraft {
   };
 }
 
+export function parseLocalDateTime(value: string): Date | null {
+  if (value === '') {
+    return null;
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function draftToSpec(draft: JobSpecDraft): JobSpec {
   const startAt =
-    draft.startMode === 'at' && draft.startAt !== '' ? new Date(draft.startAt).toISOString() : null;
+    draft.startMode === 'at' ? (parseLocalDateTime(draft.startAt)?.toISOString() ?? null) : null;
   const retry: JobRetry =
     draft.mode === 'at-most-once'
       ? { maxAttempts: 1, retryOn: [], backoffSeconds: 0 }
@@ -149,9 +157,13 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
     spec,
     ({ value }) => value().startMode === 'at',
     (when) => {
-      required(when.startAt, {
-        message: $localize`:@@jobSpec.startAt.required:Укажите дату и время запуска.`,
-      });
+      const startAtMissing = $localize`:@@jobSpec.startAt.required:Укажите дату и время запуска.`;
+      required(when.startAt, { message: startAtMissing });
+      validate(when.startAt, ({ value }) =>
+        value() !== '' && parseLocalDateTime(value()) === null
+          ? { kind: 'startAtInvalid', message: startAtMissing }
+          : undefined,
+      );
     },
   );
 

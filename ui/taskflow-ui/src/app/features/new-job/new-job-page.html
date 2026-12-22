@@ -3,7 +3,7 @@
 <form class="tf-new-job" novalidate (submit)="$event.preventDefault(); create()">
   <tf-job-spec-form [spec]="spec" (submitShortcut)="create()">
     <div class="tf-new-job__footer">
-      <tf-job-spec-summary [terms]="terms()" />
+      <tf-job-spec-summary [terms]="terms()" [startUnset]="startUnset()" />
       @if (failure(); as message) {
         <p class="tf-new-job__failure" role="alert">{{ message }}</p>
       }

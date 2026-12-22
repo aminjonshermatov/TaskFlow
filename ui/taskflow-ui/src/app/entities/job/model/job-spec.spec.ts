@@ -71,6 +71,11 @@ describe('job spec', () => {
     expect(draftToSpec(draft({ startMode: 'now', startAt: local })).startAt).toBeNull();
   });
 
+  it('treats an invalid start time as missing instead of throwing', () => {
+    expect(() => draftToSpec(draft({ startMode: 'at', startAt: 'not a date' }))).not.toThrow();
+    expect(draftToSpec(draft({ startMode: 'at', startAt: 'not a date' })).startAt).toBeNull();
+  });
+
   it('round-trips a spec through the draft', () => {
     const spec = draftToSpec(
       draft({
@@ -139,6 +144,13 @@ describe('job spec', () => {
       expect(errorKinds(draft({ startMode: 'at', startAt: '' }))).toEqual({
         startAt: ['required'],
       });
+    });
+
+    it('rejects an invalid start time when starting later', () => {
+      expect(errorKinds(draft({ startMode: 'at', startAt: 'not a date' }))).toEqual({
+        startAt: ['startAtInvalid'],
+      });
+      expect(formOf(draft({ startMode: 'now', startAt: 'not a date' }))().valid()).toBe(true);
     });
   });
 
