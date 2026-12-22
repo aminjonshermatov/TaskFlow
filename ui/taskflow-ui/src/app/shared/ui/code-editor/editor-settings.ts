@@ -1,0 +1,104 @@
+import { DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
+
+export const TAB_SIZES = [2, 4, 8] as const;
+export const EDITOR_KEYMAPS = ['default', 'vim', 'emacs'] as const;
+
+export type TabSize = (typeof TAB_SIZES)[number];
+export type EditorKeymap = (typeof EDITOR_KEYMAPS)[number];
+
+export interface EditorSettingsValue {
+  readonly tabSize: TabSize;
+  readonly indentWithTabs: boolean;
+  readonly keymap: EditorKeymap;
+  readonly autocomplete: boolean;
+}
+
+export const DEFAULT_EDITOR_SETTINGS: EditorSettingsValue = {
+  tabSize: 4,
+  indentWithTabs: true,
+  keymap: 'default',
+  autocomplete: true,
+};
+
+export const EDITOR_SETTINGS_KEY = 'tf.editor-settings';
+
+export const EDITOR_SETTINGS_STORAGE = new InjectionToken<Storage | null>(
+  'EDITOR_SETTINGS_STORAGE',
+  {
+    providedIn: 'root',
+    factory: () => {
+      try {
+        return window.localStorage;
+      } catch {
+        return null;
+      }
+    },
+  },
+);
+
+function oneOf<T>(allowed: readonly T[], value: unknown, fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback;
+}
+
+export function parseEditorSettings(raw: string | null): EditorSettingsValue {
+  if (raw === null) {
+    return DEFAULT_EDITOR_SETTINGS;
+  }
+  let stored: Partial<Record<keyof EditorSettingsValue, unknown>>;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    stored = typeof parsed === 'object' && parsed !== null ? parsed : {};
+  } catch {
+    return DEFAULT_EDITOR_SETTINGS;
+  }
+  return {
+    tabSize: oneOf(TAB_SIZES, stored.tabSize, DEFAULT_EDITOR_SETTINGS.tabSize),
+    indentWithTabs:
+      typeof stored.indentWithTabs === 'boolean'
+        ? stored.indentWithTabs
+        : DEFAULT_EDITOR_SETTINGS.indentWithTabs,
+    keymap: oneOf(EDITOR_KEYMAPS, stored.keymap, DEFAULT_EDITOR_SETTINGS.keymap),
+    autocomplete:
+      typeof stored.autocomplete === 'boolean'
+        ? stored.autocomplete
+        : DEFAULT_EDITOR_SETTINGS.autocomplete,
+  };
+}
+
+@Injectable({ providedIn: 'root' })
+export class EditorSettings {
+  private readonly storage = inject(EDITOR_SETTINGS_STORAGE);
+  private readonly state = signal(this.read());
+
+  readonly value = this.state.asReadonly();
+
+  constructor() {
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key === EDITOR_SETTINGS_KEY) {
+        this.state.set(parseEditorSettings(event.newValue));
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    inject(DestroyRef).onDestroy(() => {
+      window.removeEventListener('storage', onStorage);
+    });
+  }
+
+  update(change: Partial<EditorSettingsValue>): void {
+    const next = { ...this.state(), ...change };
+    this.state.set(next);
+    try {
+      this.storage?.setItem(EDITOR_SETTINGS_KEY, JSON.stringify(next));
+    } catch {
+      return;
+    }
+  }
+
+  private read(): EditorSettingsValue {
+    try {
+      return parseEditorSettings(this.storage?.getItem(EDITOR_SETTINGS_KEY) ?? null);
+    } catch {
+      return DEFAULT_EDITOR_SETTINGS;
+    }
+  }
+}

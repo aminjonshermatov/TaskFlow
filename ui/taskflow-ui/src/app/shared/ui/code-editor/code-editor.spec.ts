@@ -1,7 +1,11 @@
 import { Component, signal } from '@angular/core';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
+import { MatIconRegistry } from '@angular/material/icon';
+import { DomSanitizer } from '@angular/platform-browser';
+import { insertNewlineAndIndent } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { CodeEditor } from './code-editor';
+import { EDITOR_SETTINGS_STORAGE, EditorSettings } from './editor-settings';
 
 @Component({
   imports: [CodeEditor],
@@ -21,7 +25,15 @@ class Host {
 
 describe('CodeEditor', () => {
   beforeEach(() => {
-    TestBed.configureTestingModule({ deferBlockBehavior: DeferBlockBehavior.Manual });
+    TestBed.configureTestingModule({
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+      providers: [{ provide: EDITOR_SETTINGS_STORAGE, useValue: null }],
+    });
+    TestBed.inject(MatIconRegistry).addSvgIconLiteralInNamespace(
+      'tf',
+      'settings',
+      TestBed.inject(DomSanitizer).bypassSecurityTrustHtml('<svg></svg>'),
+    );
   });
 
   async function render() {
@@ -123,6 +135,63 @@ describe('CodeEditor', () => {
     press('Escape', 27);
     expect(press('Tab', 9)).toBe(true);
     expect(host.command()).toBe('echo hi');
+  });
+
+  it('indents the line after then and moves fi back', async () => {
+    const { fixture, host, element } = await render();
+    const [block] = await fixture.getDeferBlocks();
+    await block?.render(DeferBlockState.Complete);
+    const content = element.querySelector<HTMLElement>('.cm-content');
+    const view = content === null ? null : EditorView.findFromDOM(content);
+    if (view === null) {
+      throw new Error('no editor');
+    }
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'if true; then' } });
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+
+    insertNewlineAndIndent(view);
+    view.dispatch(view.state.replaceSelection('echo yes'));
+    insertNewlineAndIndent(view);
+    view.dispatch(
+      view.state.update({
+        changes: { from: view.state.selection.main.head, insert: 'fi' },
+        selection: { anchor: view.state.selection.main.head + 2 },
+        userEvent: 'input.type',
+      }),
+    );
+
+    expect(host.command()).toBe('if true; then\n\techo yes\nfi');
+  });
+
+  it('follows the indentation settings', async () => {
+    const { fixture, host, element } = await render();
+    TestBed.inject(EditorSettings).update({ tabSize: 2, indentWithTabs: false });
+    const [block] = await fixture.getDeferBlocks();
+    await block?.render(DeferBlockState.Complete);
+    const content = element.querySelector<HTMLElement>('.cm-content');
+    const view = content === null ? null : EditorView.findFromDOM(content);
+    view?.dispatch({ selection: { anchor: 0 } });
+
+    const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'keyCode', { value: 9 });
+    content?.dispatchEvent(event);
+
+    expect(host.command()).toBe('  echo hi');
+  });
+
+  it('saves settings changed in the panel', async () => {
+    const { fixture, element } = await render();
+    element.querySelector<HTMLButtonElement>('.tf-code-editor__toggle')?.click();
+    await fixture.whenStable();
+
+    const selects = element.querySelectorAll<HTMLSelectElement>('.tf-code-editor__settings select');
+    const keymap = selects[2];
+    if (keymap !== undefined) {
+      keymap.value = 'vim';
+      keymap.dispatchEvent(new Event('change'));
+    }
+
+    expect(TestBed.inject(EditorSettings).value().keymap).toBe('vim');
   });
 
   it('turns read-only when disabled', async () => {

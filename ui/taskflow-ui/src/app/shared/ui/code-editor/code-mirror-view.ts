@@ -1,14 +1,27 @@
-import { defaultKeymap, history, historyKeymap, indentLess, insertTab } from '@codemirror/commands';
+import { acceptCompletion, autocompletion, completionKeymap } from '@codemirror/autocomplete';
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentLess,
+  indentMore,
+} from '@codemirror/commands';
 import {
   HighlightStyle,
-  StreamLanguage,
   bracketMatching,
+  getIndentUnit,
   indentOnInput,
+  indentString,
   indentUnit,
   syntaxHighlighting,
 } from '@codemirror/language';
-import { shell } from '@codemirror/legacy-modes/mode/shell';
-import { Compartment, EditorState, Prec } from '@codemirror/state';
+import {
+  Compartment,
+  EditorState,
+  type Extension,
+  Prec,
+  type StateCommand,
+} from '@codemirror/state';
 import {
   EditorView,
   drawSelection,
@@ -30,6 +43,52 @@ import {
   untracked,
 } from '@angular/core';
 import { tags } from '@lezer/highlight';
+import { bash, bashCompletions } from './bash';
+import {
+  DEFAULT_EDITOR_SETTINGS,
+  type EditorKeymap,
+  type EditorSettingsValue,
+} from './editor-settings';
+
+const insertIndent: StateCommand = ({ state, dispatch }) => {
+  if (state.selection.ranges.some((range) => !range.empty)) {
+    return indentMore({ state, dispatch });
+  }
+  dispatch(
+    state.update(state.replaceSelection(indentString(state, getIndentUnit(state))), {
+      scrollIntoView: true,
+      userEvent: 'input',
+    }),
+  );
+  return true;
+};
+
+function indentation(settings: EditorSettingsValue): Extension {
+  return [
+    EditorState.tabSize.of(settings.tabSize),
+    indentUnit.of(settings.indentWithTabs ? '\t' : ' '.repeat(settings.tabSize)),
+  ];
+}
+
+function completion(settings: EditorSettingsValue): Extension {
+  return settings.autocomplete
+    ? [
+        autocompletion({ override: [bashCompletions], icons: false, defaultKeymap: false }),
+        Prec.highest(keymap.of(completionKeymap.filter((binding) => binding.key !== 'Enter'))),
+      ]
+    : [];
+}
+
+async function loadKeymap(keymapName: EditorKeymap): Promise<Extension> {
+  switch (keymapName) {
+    case 'vim':
+      return (await import('@replit/codemirror-vim')).vim();
+    case 'emacs':
+      return (await import('@replit/codemirror-emacs')).emacs();
+    default:
+      return [];
+  }
+}
 
 export interface EditorFocus {
   readonly start: number;
@@ -70,6 +129,23 @@ const theme = EditorView.theme({
     backgroundColor: 'var(--tf-code-selection)',
   },
   '.cm-matchingBracket': { outline: '1px solid var(--mat-sys-outline)' },
+  '.cm-tooltip': {
+    border: '1px solid var(--mat-sys-outline-variant)',
+    borderRadius: 'var(--mat-sys-corner-extra-small)',
+    backgroundColor: 'var(--mat-sys-surface-container)',
+    color: 'var(--mat-sys-on-surface)',
+  },
+  '.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--tf-font-mono)' },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+    backgroundColor: 'var(--mat-sys-secondary-container)',
+    color: 'var(--mat-sys-on-secondary-container)',
+  },
+  '.cm-completionDetail': { color: 'var(--mat-sys-on-surface-variant)', fontStyle: 'normal' },
+  '.cm-snippetField': { backgroundColor: 'var(--tf-code-selection)' },
+  '.cm-panels': {
+    backgroundColor: 'var(--mat-sys-surface-container-low)',
+    color: 'var(--mat-sys-on-surface)',
+  },
 });
 
 @Component({
@@ -89,12 +165,17 @@ export class CodeMirrorView implements OnInit {
   readonly label = input('');
   readonly describedBy = input<string | null>(null);
   readonly focusAt = input<EditorFocus | null>(null);
+  readonly settings = input<EditorSettingsValue>(DEFAULT_EDITOR_SETTINGS);
   readonly touch = output();
   readonly submitShortcut = output();
 
   private readonly parent = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly editable = new Compartment();
   private readonly attributes = new Compartment();
+  private readonly indentationSettings = new Compartment();
+  private readonly completionSettings = new Compartment();
+  private readonly keymapSettings = new Compartment();
+  private keymapRequest = 0;
   private view: EditorView | undefined;
 
   constructor() {
@@ -113,7 +194,26 @@ export class CodeMirrorView implements OnInit {
         effects: [this.editable.reconfigure(editable), this.attributes.reconfigure(attributes)],
       });
     });
+    effect(() => {
+      const settings = this.settings();
+      this.view?.dispatch({
+        effects: [
+          this.indentationSettings.reconfigure(indentation(settings)),
+          this.completionSettings.reconfigure(completion(settings)),
+        ],
+      });
+    });
+    effect(() => {
+      const keymapName = this.settings().keymap;
+      const request = ++this.keymapRequest;
+      void loadKeymap(keymapName).then((extension) => {
+        if (request === this.keymapRequest) {
+          this.view?.dispatch({ effects: this.keymapSettings.reconfigure(extension) });
+        }
+      });
+    });
     inject(DestroyRef).onDestroy(() => {
+      this.keymapRequest++;
       this.view?.destroy();
     });
   }
@@ -133,6 +233,7 @@ export class CodeMirrorView implements OnInit {
           state: EditorState.create({
             doc: this.value(),
             extensions: [
+              this.keymapSettings.of([]),
               Prec.highest(
                 keymap.of([
                   {
@@ -149,13 +250,18 @@ export class CodeMirrorView implements OnInit {
               history(),
               drawSelection(),
               indentOnInput(),
-              indentUnit.of('\t'),
+              this.indentationSettings.of(indentation(this.settings())),
               bracketMatching(),
               highlightActiveLine(),
-              StreamLanguage.define(shell),
+              bash(),
               syntaxHighlighting(highlightStyle),
+              this.completionSettings.of(completion(this.settings())),
               keymap.of([
-                { key: 'Tab', run: insertTab, shift: indentLess },
+                {
+                  key: 'Tab',
+                  run: (view) => acceptCompletion(view) || insertIndent(view),
+                  shift: indentLess,
+                },
                 ...defaultKeymap,
                 ...historyKeymap,
               ]),
