@@ -1,8 +1,15 @@
 import { expect, test } from '@playwright/test';
-import { cardStatus, createJob, expectStatus, logLines } from './ui';
+import {
+  cardStatus,
+  collectLog,
+  createJob,
+  expectStatus,
+  logLines,
+  numberedLines,
+  scrollLogToTop,
+} from './ui';
 
 const LINES = 600;
-const ROW_HEIGHT_PX = 20;
 
 test('a finished job shows every log line once after a reload, history included', async ({
   page,
@@ -11,41 +18,10 @@ test('a finished job shows every log line once after a reload, history included'
   await expectStatus(cardStatus(page), 'succeeded', 30_000);
 
   await page.reload();
-  const viewport = page.locator('.tf-log-terminal__viewport');
   await expect(logLines(page).first()).toBeVisible();
+  await scrollLogToTop(page, 'line 1');
+  const log = await collectLog(page);
 
-  await expect
-    .poll(
-      async () => {
-        await viewport.evaluate((element) => {
-          element.scrollTop = 0;
-        });
-        return logLines(page).first().textContent();
-      },
-      { timeout: 30_000 },
-    )
-    .toBe('line 1');
-
-  const seen = new Set<string>();
-  for (;;) {
-    for (const text of await logLines(page).allTextContents()) {
-      seen.add(text);
-    }
-    const atEnd = await viewport.evaluate((element) => {
-      const before = element.scrollTop;
-      element.scrollTop = before + element.clientHeight;
-      return element.scrollTop === before;
-    });
-    if (atEnd) {
-      break;
-    }
-    await expect(logLines(page).first()).toBeVisible();
-  }
-
-  const expected = Array.from({ length: LINES }, (_, index) => `line ${String(index + 1)}`);
-  expect([...seen].sort()).toEqual([...expected].sort());
-  const rows = await page
-    .locator('.tf-log-terminal__spacer-y')
-    .evaluate((element) => element.getBoundingClientRect().height);
-  expect(rows / ROW_HEIGHT_PX).toBe(LINES + 1);
+  expect([...log.lines].sort()).toEqual(numberedLines('line', LINES).sort());
+  expect(log.rows).toBe(LINES + 1);
 });

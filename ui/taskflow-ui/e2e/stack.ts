@@ -26,3 +26,19 @@ export function workerContainers(): string[] {
 export function docker(...args: string[]): void {
   execFileSync('docker', args, { cwd: REPO_ROOT, stdio: 'ignore' });
 }
+
+export function pausedWorkers(): string[] {
+  return execFileSync(
+    'docker',
+    ['compose', '--profile', 'full', 'ps', '-q', '--status', 'paused', 'worker'],
+    { cwd: REPO_ROOT, encoding: 'utf8' },
+  )
+    .split('\n')
+    .filter((id) => id !== '');
+}
+
+export function unpauseWorkers(): void {
+  for (const id of pausedWorkers()) {
+    docker('unpause', id);
+  }
+}

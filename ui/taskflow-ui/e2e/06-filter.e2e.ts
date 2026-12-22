@@ -11,11 +11,8 @@ test('the list filters by status and keeps the filter in the address', async ({
   await page.goto('/jobs');
   await page.locator('.tf-jobs__chip[data-status="failed"]').click();
   await expect(page).toHaveURL(/[?&]status=failed\b/);
+  await expect(page.locator('tf-job-row tf-job-status-chip:not([title="failed"])')).toHaveCount(0);
   await expect(jobRow(page, id)).toBeVisible();
-  const statuses = await page
-    .locator('tf-job-row tf-job-status-chip')
-    .evaluateAll((chips) => chips.map((chip) => chip.getAttribute('title')));
-  expect(new Set(statuses)).toEqual(new Set(['failed']));
 
   const shared = await context.newPage();
   await shared.goto('/jobs?status=failed');

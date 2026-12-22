@@ -1,7 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { EXPECTED_WORKERS, docker, workerContainers } from './stack';
+import { EXPECTED_WORKERS, docker, unpauseWorkers, workerContainers } from './stack';
 
 const GONE_BUDGET_MS = 20_000;
+
+test.afterEach(() => {
+  unpauseWorkers();
+});
 
 test('a worker that stops sending heartbeats leaves the list within the budget', async ({
   page,
@@ -15,10 +19,8 @@ test('a worker that stops sending heartbeats leaves the list within the budget',
     throw new Error('No worker containers found');
   }
   docker('pause', victim);
-  try {
-    await expect(rows).toHaveCount(EXPECTED_WORKERS - 1, { timeout: GONE_BUDGET_MS });
-  } finally {
-    docker('unpause', victim);
-  }
+  await expect(rows).toHaveCount(EXPECTED_WORKERS - 1, { timeout: GONE_BUDGET_MS });
+
+  docker('unpause', victim);
   await expect(rows).toHaveCount(EXPECTED_WORKERS, { timeout: 30_000 });
 });
