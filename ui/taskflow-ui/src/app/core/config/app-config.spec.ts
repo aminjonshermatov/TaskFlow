@@ -1,20 +1,29 @@
 import { AppConfigError, loadAppConfig, parseAppConfig } from './app-config';
 
 describe('parseAppConfig', () => {
-  it('accepts a config and drops trailing slashes from the API base URL', () => {
-    expect(parseAppConfig({ apiBaseUrl: '/api//' })).toEqual({ apiBaseUrl: '/api' });
+  it.each([
+    ['', ''],
+    ['/', ''],
+    ['/api//', '/api'],
+    ['  http://gateway:8080/  ', 'http://gateway:8080'],
+    ['https://taskflow.example', 'https://taskflow.example'],
+  ])('normalizes apiBaseUrl %j to %j', (apiBaseUrl, expected) => {
+    expect(parseAppConfig({ apiBaseUrl })).toEqual({ apiBaseUrl: expected });
   });
 
-  it.each([null, 'config', 42, []])('rejects %j as not an object with apiBaseUrl', (raw) => {
+  it.each([null, 'config', 42, []])('rejects %j as not a JSON object', (raw) => {
     expect(() => parseAppConfig(raw)).toThrow(AppConfigError);
   });
 
-  it.each([{}, { apiBaseUrl: '' }, { apiBaseUrl: '   ' }, { apiBaseUrl: 8080 }])(
-    'rejects %j as a missing or empty apiBaseUrl',
-    (raw) => {
-      expect(() => parseAppConfig(raw)).toThrow(/apiBaseUrl/);
-    },
-  );
+  it.each([
+    {},
+    { apiBaseUrl: 8080 },
+    { apiBaseUrl: 'api' },
+    { apiBaseUrl: '//cdn.example' },
+    { apiBaseUrl: 'ftp://host' },
+  ])('rejects %j as an invalid apiBaseUrl', (raw) => {
+    expect(() => parseAppConfig(raw)).toThrow(/apiBaseUrl/);
+  });
 });
 
 describe('loadAppConfig', () => {

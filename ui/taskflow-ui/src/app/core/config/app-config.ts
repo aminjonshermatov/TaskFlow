@@ -15,15 +15,28 @@ export class AppConfigError extends Error {
   override readonly name = 'AppConfigError';
 }
 
+const SAME_ORIGIN_PATH = /^\/(?!\/)/;
+const ABSOLUTE_HTTP_URL = /^https?:\/\/[^/]/i;
+
 export function parseAppConfig(raw: unknown): AppConfig {
-  if (typeof raw !== 'object' || raw === null) {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new AppConfigError('config.json must contain a JSON object');
   }
   const { apiBaseUrl } = raw as Record<string, unknown>;
-  if (typeof apiBaseUrl !== 'string' || apiBaseUrl.trim() === '') {
-    throw new AppConfigError('config.json: "apiBaseUrl" must be a non-empty string');
+  if (typeof apiBaseUrl !== 'string') {
+    throw new AppConfigError('config.json: "apiBaseUrl" must be a string');
   }
-  return { apiBaseUrl: apiBaseUrl.replace(/\/+$/, '') };
+  const normalized = apiBaseUrl.trim().replace(/\/+$/, '');
+  if (
+    normalized !== '' &&
+    !SAME_ORIGIN_PATH.test(normalized) &&
+    !ABSOLUTE_HTTP_URL.test(normalized)
+  ) {
+    throw new AppConfigError(
+      `config.json: "apiBaseUrl" must be empty (same origin), a path starting with "/" or an http(s) URL, got "${apiBaseUrl}"`,
+    );
+  }
+  return { apiBaseUrl: normalized };
 }
 
 export async function loadAppConfig(

@@ -55,9 +55,8 @@ export class IntentPreloading implements PreloadingStrategy {
 @Directive({
   selector: '[tfPreload]',
   host: {
-    '(mouseenter)': 'request()',
+    '(pointerenter)': 'request()',
     '(focusin)': 'request()',
-    '(touchstart)': 'request()',
   },
 })
 export class PreloadOnIntent {

@@ -10,7 +10,7 @@ export class GlobalErrorHandler implements ErrorHandler {
   handleError(error: unknown): void {
     console.error(error);
 
-    const now = Date.now();
+    const now = performance.now();
     if (now - this.lastShownAt < ERROR_SNACKBAR_THROTTLE_MS) {
       return;
     }

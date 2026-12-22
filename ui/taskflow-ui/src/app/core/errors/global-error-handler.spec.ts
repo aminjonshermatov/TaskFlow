@@ -9,7 +9,7 @@ describe('GlobalErrorHandler', () => {
   beforeEach(() => {
     open = vi.fn();
     now = 1_000_000;
-    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     TestBed.configureTestingModule({
       providers: [GlobalErrorHandler, { provide: MatSnackBar, useValue: { open } }],

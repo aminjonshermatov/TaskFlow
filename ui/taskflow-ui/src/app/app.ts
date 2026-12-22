@@ -6,12 +6,26 @@ import { MatIcon } from '@angular/material/icon';
 import { MatListItem, MatListItemIcon, MatListItemTitle, MatNavList } from '@angular/material/list';
 import { MatSidenav, MatSidenavContainer, MatSidenavContent } from '@angular/material/sidenav';
 import { MatToolbar } from '@angular/material/toolbar';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import {
+  type IsActiveMatchOptions,
+  RouterLink,
+  RouterLinkActive,
+  RouterOutlet,
+} from '@angular/router';
 import { PreloadOnIntent } from '@core/routing/intent-preloading';
 import { ThemeToggle } from '@core/theme/theme-toggle';
 import { map } from 'rxjs';
 
 export const COMPACT_LAYOUT_QUERY = '(max-width: 959.98px)';
+
+const PATH_PREFIX: IsActiveMatchOptions = {
+  paths: 'subset',
+  queryParams: 'ignored',
+  matrixParams: 'ignored',
+  fragment: 'ignored',
+};
+
+const PATH_EXACT: IsActiveMatchOptions = { ...PATH_PREFIX, paths: 'exact' };
 
 @Component({
   selector: 'tf-root',
@@ -44,6 +58,9 @@ export class App {
   );
 
   protected readonly navOpened = linkedSignal(() => !this.compact());
+
+  protected readonly pathPrefix = PATH_PREFIX;
+  protected readonly pathExact = PATH_EXACT;
 
   protected toggleNav(): void {
     this.navOpened.update((opened) => !opened);

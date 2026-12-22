@@ -27,8 +27,8 @@
         routerLink="/jobs"
         routerLinkActive
         #jobsLink="routerLinkActive"
-        [routerLinkActiveOptions]="{ exact: true }"
-        [activated]="jobsLink.isActive"
+        [routerLinkActiveOptions]="pathPrefix"
+        [activated]="jobsLink.isActive && !newJobLink.isActive"
         tfPreload="jobs"
         (click)="closeNavIfCompact()"
       >
@@ -40,7 +40,7 @@
         routerLink="/jobs/new"
         routerLinkActive
         #newJobLink="routerLinkActive"
-        [routerLinkActiveOptions]="{ exact: true }"
+        [routerLinkActiveOptions]="pathExact"
         [activated]="newJobLink.isActive"
         tfPreload="jobs/new"
         (click)="closeNavIfCompact()"
@@ -53,6 +53,7 @@
         routerLink="/workers"
         routerLinkActive
         #workersLink="routerLinkActive"
+        [routerLinkActiveOptions]="pathPrefix"
         [activated]="workersLink.isActive"
         tfPreload="workers"
         (click)="closeNavIfCompact()"
