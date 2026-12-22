@@ -50,7 +50,7 @@ export function tabTitle(command: string, id: string): string {
         routerLink="/jobs/new"
         [queryParams]="{ from: id() }"
       >
-        <mat-icon svgIcon="tf:content_copy" />
+        <mat-icon svgIcon="tf:control_point_duplicate" />
         <span i18n="@@jobDetails.clone">Клонировать</span>
       </a>
     </div>

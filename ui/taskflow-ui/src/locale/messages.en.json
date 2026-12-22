@@ -183,6 +183,7 @@
     "jobDetails.clone": "Clone",
     "newJob.clone.loading": " Loading the job to copy… ",
     "newJob.clone.failed": "Could not load the job to copy — the form is empty.",
-    "newJob.clone.source": " Copy of job {$START_LINK}{$INTERPOLATION}{$CLOSE_LINK}"
+    "newJob.clone.source": " Copy of job {$START_LINK}{$INTERPOLATION}{$CLOSE_LINK}",
+    "newJob.clone.retry": " Retry "
   }
 }

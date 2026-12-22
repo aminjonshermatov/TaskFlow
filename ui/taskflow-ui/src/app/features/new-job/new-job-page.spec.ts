@@ -8,6 +8,7 @@ import { APP_CONFIG } from '@core/config/app-config';
 import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
 import { Notifier } from '@core/notifications/notifier';
+import { Clock } from '@core/time/clock';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import { serverFieldMessage } from '@entities/job/model/job-spec';
 import { FORMAT_NUMBER } from '@shared/format/number';
@@ -61,6 +62,7 @@ describe('NewJobPage', () => {
 
   afterEach(() => {
     backend.verify();
+    vi.restoreAllMocks();
   });
 
   async function open(url = '/jobs/new') {
@@ -441,6 +443,33 @@ describe('NewJobPage', () => {
       expect(cloneNote('failed')).not.toBeNull();
       expect(commandValue()).toBe('');
       expect(notifier.error).not.toHaveBeenCalled();
+    });
+
+    it('offers to retry loading the job to copy', async () => {
+      const { settle } = await open(`/jobs/new?from=${SOURCE_ID}`);
+      backend
+        .expectOne(`/api/jobs/${SOURCE_ID}`)
+        .flush(null, { status: 500, statusText: 'Server Error' });
+      await settle();
+
+      cloneNote('failed')?.querySelector('button')?.click();
+      TestBed.tick();
+      backend.expectOne(`/api/jobs/${SOURCE_ID}`).flush({ ...source(), attempts: [] });
+      await settle();
+
+      expect(cloneNote('failed')).toBeNull();
+      expect(commandValue()).toBe('echo again');
+    });
+
+    it('decides about the start time by the app clock', async () => {
+      vi.spyOn(TestBed.inject(Clock), 'now').mockReturnValue(Date.parse('3000-01-01T00:00:00Z'));
+      TestBed.inject(JobsStore).upsert([source({ startAt: '2999-01-01T00:00:00Z' })]);
+      const { clickCreate } = await open(`/jobs/new?from=${SOURCE_ID}`);
+
+      clickCreate();
+      const request = submitRequest();
+      expect(request.request.body).toMatchObject({ startAt: null });
+      request.flush(jobFixture({ id: JOB_ID }));
     });
 
     it('asks before leaving only when the clone was changed, also for a plain New job link', async () => {

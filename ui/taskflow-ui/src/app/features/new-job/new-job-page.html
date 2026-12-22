@@ -1,7 +1,7 @@
 <h1 class="tf-page-title" i18n="@@newJob.title">Новый job</h1>
 
-@let source = clone();
-@if (source.kind === 'loading') {
+@let cloned = clone();
+@if (cloned.kind === 'loading') {
   <p
     class="tf-new-job__clone tf-new-job__clone--loading"
     role="status"
@@ -9,20 +9,23 @@
   >
     Загружаем job для копирования…
   </p>
-} @else if (source.kind === 'failed') {
+} @else if (cloned.kind === 'failed') {
   <div class="tf-new-job__clone tf-new-job__clone--failed" role="alert">
     <span i18n="@@newJob.clone.failed"
       >Не удалось загрузить job для копирования — форма пустая.</span
     >
-    <tf-error-text [error]="source.error" />
+    <tf-error-text [error]="cloned.error" />
+    <button matButton type="button" (click)="retryClone()" i18n="@@newJob.clone.retry">
+      Повторить
+    </button>
   </div>
-} @else if (source.kind === 'ready') {
+} @else if (cloned.kind === 'ready') {
   <p class="tf-new-job__clone tf-new-job__clone--ready" i18n="@@newJob.clone.source">
-    Копия job-а <a [routerLink]="['/jobs', source.id]">{{ source.shortId }}</a>
+    Копия job-а <a [routerLink]="['/jobs', cloned.id]">{{ cloned.shortId }}</a>
   </p>
 }
 
-@if (source.kind !== 'loading') {
+@if (cloned.kind !== 'loading') {
   <form class="tf-new-job" novalidate (submit)="$event.preventDefault(); create()">
     <tf-job-spec-form [spec]="spec" (submitShortcut)="create()">
       <div class="tf-new-job__footer">

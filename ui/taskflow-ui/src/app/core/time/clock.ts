@@ -11,4 +11,8 @@ export class Clock {
     map(() => Date.now()),
     share(),
   );
+
+  now(): number {
+    return Date.now();
+  }
 }
