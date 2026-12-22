@@ -71,6 +71,7 @@ export const LogStore = signalStore(
     (store, api = inject(Api), sse = inject(SseClient), frame = inject(FRAME_SCHEDULER)) => {
       let generation = 0;
       let retryHistory: (() => void) | null = null;
+      let pendingGap: LogKey | null = null;
 
       const fetchPage = (id: string, before: LogKey | undefined): Promise<JobLogPageHttpResponse> =>
         firstValueFrom(
@@ -137,7 +138,7 @@ export const LogStore = signalStore(
       const applyNotifications = (
         id: string,
         notifications: readonly SseNotification<JobLogStreamMessages>[],
-        gap: { after: LogKey | null; pending: boolean },
+        gap: { pending: boolean },
       ): void => {
         const lines: LogLine[] = [];
         let endStatus = store.endStatus();
@@ -167,11 +168,13 @@ export const LogStore = signalStore(
               patchState(store, { opened: true });
               void catchUp(id, null);
             } else if (gap.pending) {
-              const window = reattach(store.window());
-              gap.after = window.lines.at(-1) ?? null;
+              const gapAfter = lastKey(store.window()) ?? null;
               gap.pending = false;
-              patchState(store, { window, following: true, newCount: 0 });
-              void catchUp(id, gap.after);
+              if (store.window().atTail) {
+                void catchUp(id, gapAfter);
+              } else {
+                pendingGap = gapAfter;
+              }
             }
           } else if (notification.event === 'log') {
             lines.push(...linesFromEvent(notification.data));
@@ -214,7 +217,7 @@ export const LogStore = signalStore(
       };
 
       const stream = (id: string) => {
-        const gap = { after: null as LogKey | null, pending: false };
+        const gap = { pending: false };
         return defer(() => sse.connect(jobLogStream(id))).pipe(
           tap({
             error: () => {
@@ -235,6 +238,7 @@ export const LogStore = signalStore(
             tap((id) => {
               generation++;
               retryHistory = null;
+              pendingGap = null;
               patchState(store, { ...initialState, jobId: id });
             }),
             switchMap((id) => stream(id)),
@@ -249,6 +253,12 @@ export const LogStore = signalStore(
         },
         follow(): void {
           patchState(store, { window: reattach(store.window()), following: true, newCount: 0 });
+          const id = store.jobId();
+          if (pendingGap !== null && id !== null) {
+            const gapAfter = pendingGap;
+            pendingGap = null;
+            void catchUp(id, gapAfter);
+          }
         },
         setFollowing(following: boolean): void {
           if (following !== store.following()) {

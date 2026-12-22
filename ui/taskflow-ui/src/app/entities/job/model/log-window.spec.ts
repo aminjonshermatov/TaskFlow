@@ -93,21 +93,21 @@ describe('log window', () => {
       expect(window.atTail).toBe(true);
     });
 
-    it('evicts from the bottom while the user reads history and keeps the rest in the tail', () => {
-      const window = applyLive(windowOf({ lines: range(1, 0, 4) }), range(1, 5, 7), 'bottom', 5);
+    it('evicts from the bottom while the user reads history and keeps the newest in the tail', () => {
+      const window = applyLive(windowOf({ lines: range(1, 0, 4) }), range(1, 5, 10), 'bottom', 10);
 
-      expect(keys(window.lines)).toEqual(keys(range(1, 0, 4)));
-      expect(keys(window.tail)).toEqual(keys(range(1, 5, 7)));
+      expect(keys(window.lines)).toEqual(keys(range(1, 0, 7)));
+      expect(keys(window.tail)).toEqual(keys(range(1, 9, 10)));
       expect(window.atTail).toBe(false);
     });
 
     it('collects lines into the bounded tail while detached', () => {
-      const detached = windowOf({ lines: range(1, 0, 4), tail: range(1, 5, 6), atTail: false });
+      const detached = windowOf({ lines: range(1, 0, 7), tail: range(1, 8, 9), atTail: false });
 
-      const window = applyLive(detached, range(1, 7, 12), 'bottom', 5);
+      const window = applyLive(detached, range(1, 10, 15), 'bottom', 10);
 
-      expect(keys(window.lines)).toEqual(keys(range(1, 0, 4)));
-      expect(keys(window.tail)).toEqual(keys(range(1, 8, 12)));
+      expect(keys(window.lines)).toEqual(keys(range(1, 0, 7)));
+      expect(keys(window.tail)).toEqual(keys(range(1, 14, 15)));
     });
   });
 
@@ -119,13 +119,30 @@ describe('log window', () => {
       expect(window.historyDone).toBe(true);
     });
 
-    it('evicts the bottom on overflow and moves it to the tail', () => {
+    it('evicts the bottom on overflow and moves the newest of it to the tail', () => {
       const window = applyOlder(windowOf({ lines: range(1, 5, 9) }), range(1, 0, 4), false, 6);
 
-      expect(keys(window.lines)).toEqual(keys(range(1, 0, 5)));
-      expect(keys(window.tail)).toEqual(keys(range(1, 6, 9)));
+      expect(keys(window.lines)).toEqual(keys(range(1, 0, 4)));
+      expect(keys(window.tail)).toEqual(keys(range(1, 9, 9)));
       expect(window.atTail).toBe(false);
     });
+  });
+
+  it('never keeps more than the limit in the window and the tail together', () => {
+    const max = 50;
+    let window = applyCatchUp(EMPTY_LOG_WINDOW, range(1, 1_000, 1_039), null, false, false, max);
+    let next = 1_040;
+    for (let step = 0; step < 30; step++) {
+      window = applyLive(window, range(1, next, next + 6), step % 3 === 0 ? 'top' : 'bottom', max);
+      next += 7;
+      const first = window.lines[0];
+      if (first !== undefined && first.seq > 0) {
+        const from = Math.max(0, first.seq - 9);
+        window = applyOlder(window, range(1, from, first.seq - 1), from === 0, max);
+      }
+      expect(window.lines.length + window.tail.length).toBeLessThanOrEqual(max);
+    }
+    expect(keys(reattach(window, max).lines).length).toBeLessThanOrEqual(max);
   });
 
   describe('reattach', () => {

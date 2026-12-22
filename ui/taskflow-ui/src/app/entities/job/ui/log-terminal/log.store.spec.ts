@@ -195,6 +195,40 @@ describe('LogStore', () => {
     expect(keys()).toEqual(lines(1, 0, 10).map((item) => `1:${String(item.seq)}`));
   });
 
+  it('keeps a detached view still on reconnect and fills the gap on follow', async () => {
+    vi.useFakeTimers();
+    await openWith([]);
+    store.setFollowing(false);
+    store.setEvictSide('bottom');
+    connection().next(log(1, 0, 10_001));
+    await frame();
+    expect(store.window().atTail).toBe(false);
+
+    connection().error(new SseStaleError('silent'));
+    vi.advanceTimersByTime(LOG_STREAM_RETRY_MS);
+    connection().next({ type: 'open' });
+    connection().next(log(1, 10_050, 2));
+    await frame();
+    backend.expectNone(`/api/jobs/${ID}/logs`);
+    expect(store.window().atTail).toBe(false);
+    expect(store.following()).toBe(false);
+
+    store.follow();
+    const newest = pageRequest();
+    expect(newest.request.params.has('beforeSeq')).toBe(false);
+    newest.flush({ lines: lines(1, 9_990, 10_049), nextBefore: { attempt: 1, seq: 9_990 } });
+    await settle();
+
+    const window = store.window();
+    expect(window.atTail).toBe(true);
+    expect(window.lines.at(-1)?.seq).toBe(10_051);
+    expect(
+      window.lines.every(
+        (item, index) => index === 0 || item.seq === (window.lines[index - 1]?.seq ?? 0) + 1,
+      ),
+    ).toBe(true);
+  });
+
   it('loads an older page before the first line and stops at the start of the archive', async () => {
     await openWith(lines(1, 500, 999), { attempt: 1, seq: 500 });
 

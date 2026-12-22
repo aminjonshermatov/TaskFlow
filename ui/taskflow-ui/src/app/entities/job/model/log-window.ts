@@ -7,6 +7,27 @@ export type EvictSide = 'top' | 'bottom';
 
 export const MAX_LOG_LINES = 10_000;
 export const MAX_RENDERED_CHARS = 2_000;
+export const TAIL_SHARE = 5;
+
+export function tailLimit(max: number): number {
+  return Math.max(1, Math.floor(max / TAIL_SHARE));
+}
+
+function detach(
+  window: LogWindow,
+  lines: readonly LogLine[],
+  exhausted: boolean,
+  max: number,
+): LogWindow {
+  const keep = max - tailLimit(max);
+  const evicted = lines.slice(keep);
+  return {
+    lines: lines.slice(0, keep),
+    tail: keepNewest(mergeLines(evicted, window.tail), tailLimit(max)),
+    atTail: false,
+    historyDone: exhausted,
+  };
+}
 
 export interface LogWindow {
   readonly lines: readonly LogLine[];
@@ -117,7 +138,7 @@ export function applyLive(
   }
   const sorted = sortLines(batch);
   if (!window.atTail) {
-    return { ...window, tail: keepNewest(mergeLines(window.tail, sorted), max) };
+    return { ...window, tail: keepNewest(mergeLines(window.tail, sorted), tailLimit(max)) };
   }
   const lines = mergeLines(window.lines, sorted);
   if (lines === window.lines) {
@@ -129,12 +150,7 @@ export function applyLive(
   if (evict === 'top') {
     return { ...window, lines: keepNewest(lines, max), historyDone: false };
   }
-  return {
-    ...window,
-    lines: lines.slice(0, max),
-    tail: keepNewest(lines.slice(max), max),
-    atTail: false,
-  };
+  return detach(window, lines, window.historyDone, max);
 }
 
 export function applyOlder(
@@ -144,16 +160,11 @@ export function applyOlder(
   max = MAX_LOG_LINES,
 ): LogWindow {
   const lines = mergeLines(window.lines, sortLines(page));
-  if (lines.length <= max) {
+  const limit = window.atTail ? max : max - tailLimit(max);
+  if (lines.length <= limit) {
     return { ...window, lines, historyDone: exhausted };
   }
-  const evicted = lines.slice(max);
-  return {
-    lines: lines.slice(0, max),
-    tail: keepNewest(mergeLines(evicted, window.tail), max),
-    atTail: false,
-    historyDone: exhausted,
-  };
+  return detach(window, lines, exhausted, max);
 }
 
 export function reattach(window: LogWindow, max = MAX_LOG_LINES): LogWindow {
