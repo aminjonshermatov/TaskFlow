@@ -8,14 +8,92 @@ import { type IndentContext, StreamLanguage, indentService } from '@codemirror/l
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import type { Extension } from '@codemirror/state';
 
-const OPENS = /(?:^|[\s;])(?:then|do|else|in)$|[{(]$/;
+const OPENING_WORDS = new Set(['then', 'do', 'else']);
 const CASE_BRANCH = /^\(?[^\s()]+\)/;
 const ENDS_CASE_BRANCH = /(?:;;&?|;&)$/;
 const CLOSES = /^(?:(?:fi|done|esac|else|elif)\b|[})])/;
 const INDENT_ON_INPUT = /^\s*(?:fi|done|esac|else|elif|\}|\)|;;)$/;
+const SEPARATORS = new Set([';', '&', '|']);
+const REDIRECT_SIDES = new Set(['<', '>']);
 
-function code(line: string): string {
-  return line.replace(/(?:^|\s)#.*$/, '').trim();
+export interface ScannedLine {
+  readonly code: string;
+  readonly words: readonly string[];
+  readonly endsWithBracket: boolean;
+  readonly quote: "'" | '"' | null;
+  readonly inComment: boolean;
+}
+
+function isSeparator(line: string, i: number): boolean {
+  const char = line.charAt(i);
+  if (!SEPARATORS.has(char)) {
+    return false;
+  }
+  return !(char === '&' && (REDIRECT_SIDES.has(line.charAt(i - 1)) || line.charAt(i + 1) === '>'));
+}
+
+export function scanLine(line: string): ScannedLine {
+  let words: string[] = [];
+  let word = '';
+  let quote: "'" | '"' | null = null;
+  let quoted = false;
+  let bracket = false;
+  let codeEnd = line.length;
+  const endWord = (): void => {
+    if (word !== '' || quoted) {
+      words.push(word);
+    }
+    word = '';
+    quoted = false;
+  };
+  for (let i = 0; i < line.length; i++) {
+    const char = line.charAt(i);
+    if (quote !== null) {
+      if (char === '\\' && quote === '"') {
+        word += line.charAt(++i);
+      } else if (char === quote) {
+        quote = null;
+      } else {
+        word += char;
+      }
+      bracket = false;
+    } else if (char === '\\') {
+      word += line.charAt(++i);
+      bracket = false;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      quoted = true;
+      bracket = false;
+    } else if (char === '#' && word === '' && !quoted) {
+      codeEnd = i;
+      break;
+    } else if (/\s/.test(char)) {
+      endWord();
+    } else if (isSeparator(line, i)) {
+      endWord();
+      words = [];
+      bracket = false;
+    } else {
+      word += char;
+      bracket = char === '{' || char === '(';
+    }
+  }
+  endWord();
+  return {
+    code: line.slice(0, codeEnd).trim(),
+    words,
+    endsWithBracket: bracket,
+    quote,
+    inComment: codeEnd < line.length,
+  };
+}
+
+function opens(line: ScannedLine): boolean {
+  const first = line.words[0];
+  if (line.endsWithBracket || (first !== undefined && OPENING_WORDS.has(first))) {
+    return true;
+  }
+  return first === 'case' && line.words.at(-1) === 'in';
 }
 
 export function bashIndentColumns(
@@ -26,12 +104,13 @@ export function bashIndentColumns(
 ): number {
   let columns = previousIndent;
   if (previousLine !== null) {
-    const previous = code(previousLine);
+    const scanned = scanLine(previousLine);
+    const previous = scanned.code;
     const branch = CASE_BRANCH.test(previous);
     const endsBranch = ENDS_CASE_BRANCH.test(previous);
     if (branch && !endsBranch) {
       columns += unit;
-    } else if (!branch && OPENS.test(previous)) {
+    } else if (!branch && opens(scanned)) {
       columns += unit;
     } else if (!branch && endsBranch) {
       columns -= unit;
@@ -213,26 +292,11 @@ export function declaredVariables(text: string): string[] {
   return [...names].sort();
 }
 
-function quoteBefore(line: string): "'" | '"' | null {
-  let quote: "'" | '"' | null = null;
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-    if (char === '\\' && quote !== "'") {
-      i++;
-    } else if ((char === "'" || char === '"') && (quote === null || quote === char)) {
-      quote = quote === null ? char : null;
-    } else if (char === '#' && quote === null && (i === 0 || /\s/.test(line[i - 1] ?? ''))) {
-      return "'";
-    }
-  }
-  return quote;
-}
-
 export function bashCompletions(context: CompletionContext): CompletionResult | null {
   const line = context.state.doc.lineAt(context.pos);
   const before = line.text.slice(0, context.pos - line.from);
-  const quote = quoteBefore(before);
-  if (quote === "'") {
+  const scanned = scanLine(before);
+  if (scanned.inComment || scanned.quote === "'") {
     return null;
   }
 
@@ -252,7 +316,7 @@ export function bashCompletions(context: CompletionContext): CompletionResult | 
     };
   }
 
-  if (quote === '"') {
+  if (scanned.quote === '"') {
     return null;
   }
   const word = context.matchBefore(/(?:[A-Za-z_][\w-]*)?$/);

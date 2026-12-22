@@ -1,3 +1,4 @@
+import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { THEME_STORAGE_KEY, ThemePreference } from './theme-preference';
 
@@ -86,5 +87,16 @@ describe('ThemePreference', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'dark' }));
 
     expect(preference.mode()).toBe('system');
+  });
+
+  it('touches no window outside the browser', () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    TestBed.configureTestingModule({ providers: [{ provide: PLATFORM_ID, useValue: 'server' }] });
+    const preference = TestBed.inject(ThemePreference);
+
+    expect(preference.mode()).toBe('system');
+    preference.setMode('light');
+    expect(preference.mode()).toBe('light');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
   });
 });
