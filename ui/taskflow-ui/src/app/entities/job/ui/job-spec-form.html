@@ -1,0 +1,116 @@
+<div class="tf-spec">
+  <section class="tf-spec__command" [attr.aria-labelledby]="id + '-command'">
+    <h2 class="tf-spec__title" [id]="id + '-command'" i18n="@@jobSpec.command">Команда</h2>
+    <tf-code-editor
+      class="tf-spec__editor"
+      i18n-label="@@jobSpec.command.label"
+      label="Команда bash"
+      [formField]="spec().command"
+      (submitShortcut)="submitShortcut.emit()"
+    />
+    <tf-field-errors [field]="spec().command" />
+    <p class="tf-spec__hint" i18n="@@jobSpec.command.hint">
+      Выполняется как <code>bash -c</code>. Ctrl+Enter — создать.
+    </p>
+  </section>
+
+  <div class="tf-spec__side">
+    <section class="tf-spec__card" [attr.aria-labelledby]="id + '-start'">
+      <h2 class="tf-spec__title" [id]="id + '-start'" i18n="@@jobSpec.start">Запуск</h2>
+
+      <div
+        class="tf-spec__choice"
+        role="radiogroup"
+        i18n-aria-label="@@jobSpec.startMode"
+        aria-label="Когда запустить"
+      >
+        <label>
+          <input type="radio" value="now" [formField]="spec().startMode" />
+          <span i18n="@@jobSpec.startMode.now">Сразу</span>
+        </label>
+        <label>
+          <input type="radio" value="at" [formField]="spec().startMode" />
+          <span i18n="@@jobSpec.startMode.at">В заданное время</span>
+        </label>
+      </div>
+
+      @if (startsAt()) {
+        <label class="tf-spec__field">
+          <span i18n="@@jobSpec.startAt">Дата и время (местное)</span>
+          <input type="datetime-local" step="1" [formField]="spec().startAt" />
+        </label>
+        <tf-field-errors [field]="spec().startAt" />
+        @if (startAtInPast()) {
+          <p class="tf-spec__hint" i18n="@@jobSpec.startAt.past">
+            Это время уже прошло — job запустится сразу.
+          </p>
+        }
+      }
+
+      <label class="tf-spec__field">
+        <span i18n="@@jobSpec.timeout">Таймаут, с</span>
+        <input type="number" [formField]="spec().timeoutSeconds" />
+      </label>
+      <tf-field-errors [field]="spec().timeoutSeconds" />
+    </section>
+
+    <section class="tf-spec__card" [attr.aria-labelledby]="id + '-reliability'">
+      <h2 class="tf-spec__title" [id]="id + '-reliability'" i18n="@@jobSpec.reliability">
+        Надёжность
+      </h2>
+
+      <div
+        class="tf-spec__choice"
+        role="radiogroup"
+        i18n-aria-label="@@jobSpec.mode"
+        aria-label="Режим выполнения"
+      >
+        <label>
+          <input type="radio" value="at-most-once" [formField]="spec().mode" />
+          <span>
+            <span class="tf-spec__option" i18n="@@jobSpec.mode.atMostOnce">at-most-once</span>
+            <span class="tf-spec__hint" i18n="@@jobSpec.mode.atMostOnce.hint"
+              >Одна попытка: команда не выполнится дважды.</span
+            >
+          </span>
+        </label>
+        <label>
+          <input type="radio" value="at-least-once" [formField]="spec().mode" />
+          <span>
+            <span class="tf-spec__option" i18n="@@jobSpec.mode.atLeastOnce">at-least-once</span>
+            <span class="tf-spec__hint" i18n="@@jobSpec.mode.atLeastOnce.hint"
+              >Ретраи по выбранным причинам: при сбое сети команда может выполниться дважды.</span
+            >
+          </span>
+        </label>
+      </div>
+
+      @if (atLeastOnce()) {
+        <label class="tf-spec__field">
+          <span i18n="@@jobSpec.maxAttempts">Максимум попыток</span>
+          <input type="number" [formField]="spec().maxAttempts" />
+        </label>
+        <tf-field-errors [field]="spec().maxAttempts" />
+
+        <fieldset class="tf-spec__reasons">
+          <legend i18n="@@jobSpec.retryOn">Ретраить при</legend>
+          @for (reason of reasons; track reason) {
+            <label>
+              <input type="checkbox" [formField]="spec().retryOn[reason]" />
+              <span class="tf-mono">{{ reason }}</span>
+            </label>
+          }
+        </fieldset>
+        <tf-field-errors [field]="spec().retryOn" />
+
+        <label class="tf-spec__field">
+          <span i18n="@@jobSpec.backoff">Пауза перед ретраем, с</span>
+          <input type="number" [formField]="spec().backoffSeconds" />
+        </label>
+        <tf-field-errors [field]="spec().backoffSeconds" />
+      }
+    </section>
+
+    <ng-content />
+  </div>
+</div>

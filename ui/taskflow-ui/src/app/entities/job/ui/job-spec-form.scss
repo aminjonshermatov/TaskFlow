@@ -1,0 +1,128 @@
+:host {
+  display: block;
+  container-type: inline-size;
+}
+
+.tf-spec {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+@container (min-width: 56rem) {
+  .tf-spec {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+
+  .tf-spec__editor {
+    min-height: 28rem;
+  }
+}
+
+.tf-spec__command,
+.tf-spec__side,
+.tf-spec__card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tf-spec__side {
+  gap: 1rem;
+}
+
+.tf-spec__card {
+  padding: 1rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: var(--mat-sys-corner-medium);
+  background: var(--mat-sys-surface-container-low);
+}
+
+.tf-spec__title {
+  margin: 0;
+  font: var(--mat-sys-title-medium);
+}
+
+.tf-spec__hint {
+  margin: 0;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.tf-spec__choice,
+.tf-spec__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tf-spec__choice label,
+.tf-spec__reasons label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.tf-spec__choice label > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.tf-spec__option {
+  font: var(--mat-sys-label-large);
+}
+
+.tf-spec__reasons {
+  flex-flow: row wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tf-spec__reasons legend {
+  width: 100%;
+  margin-bottom: 0.25rem;
+  padding: 0;
+  font: var(--mat-sys-body-medium);
+}
+
+input[type='radio'],
+input[type='checkbox'] {
+  margin: 0.15rem 0 0;
+  accent-color: var(--mat-sys-primary);
+}
+
+.tf-spec__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font: var(--mat-sys-body-medium);
+}
+
+.tf-spec__field input {
+  box-sizing: border-box;
+  max-width: 16rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--mat-sys-outline);
+  border-radius: var(--mat-sys-corner-extra-small);
+  background: var(--mat-sys-surface-container-lowest);
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-large);
+  color-scheme: inherit;
+}
+
+.tf-spec__field input:focus-visible {
+  border-color: var(--mat-sys-primary);
+  outline: 1px solid var(--mat-sys-primary);
+}
+
+.tf-spec__field input[aria-invalid='true'] {
+  border-color: var(--mat-sys-error);
+}
+
+.tf-spec__hint code {
+  font-family: var(--tf-font-mono);
+}

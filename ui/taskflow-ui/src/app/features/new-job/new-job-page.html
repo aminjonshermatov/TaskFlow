@@ -1,0 +1,20 @@
+<h1 class="tf-page-title" i18n="@@newJob.title">Новый job</h1>
+
+<form class="tf-new-job" novalidate (submit)="$event.preventDefault(); create()">
+  <tf-job-spec-form [spec]="spec" (submitShortcut)="create()">
+    <div class="tf-new-job__footer">
+      <tf-job-spec-summary [terms]="terms()" />
+      @if (failure(); as message) {
+        <p class="tf-new-job__failure" role="alert">{{ message }}</p>
+      }
+      <button
+        matButton="filled"
+        type="submit"
+        [disabled]="spec().submitting()"
+        i18n="@@newJob.create"
+      >
+        Создать
+      </button>
+    </div>
+  </tf-job-spec-form>
+</form>
