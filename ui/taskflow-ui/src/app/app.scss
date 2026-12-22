@@ -5,6 +5,7 @@
 }
 
 .tf-toolbar {
+  flex: none;
   position: relative;
   view-transition-name: tf-toolbar;
   gap: 0.5rem;
@@ -23,6 +24,7 @@
 
 .tf-container {
   flex: 1 1 auto;
+  min-height: 0;
 }
 
 .tf-sidenav {
