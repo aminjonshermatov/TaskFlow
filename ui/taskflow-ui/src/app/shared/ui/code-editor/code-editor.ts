@@ -1,6 +1,6 @@
-import { Component, ElementRef, inject, input, model, output } from '@angular/core';
+import { Component, ElementRef, inject, input, model, output, signal } from '@angular/core';
 import type { FormValueControl } from '@angular/forms/signals';
-import { CodeMirrorView } from './code-mirror-view';
+import { CodeMirrorView, type EditorFocus } from './code-mirror-view';
 
 @Component({
   selector: 'tf-code-editor',
@@ -16,6 +16,8 @@ import { CodeMirrorView } from './code-mirror-view';
         [(value)]="value"
         [disabled]="disabled()"
         [label]="label()"
+        [describedBy]="describedBy()"
+        [focusAt]="fallbackFocus()"
         (touch)="touch.emit()"
         (submitShortcut)="submitShortcut.emit()"
       />
@@ -26,8 +28,13 @@ import { CodeMirrorView } from './code-mirror-view';
         [value]="value()"
         [disabled]="disabled()"
         [attr.aria-label]="label()"
+        [attr.aria-describedby]="describedBy()"
         (input)="onFallbackInput($event)"
-        (blur)="touch.emit()"
+        (focus)="rememberFocus($event)"
+        (select)="rememberFocus($event)"
+        (keyup)="rememberFocus($event)"
+        (click)="rememberFocus($event)"
+        (blur)="onFallbackBlur()"
         (keydown.control.enter)="onFallbackSubmit($event)"
         (keydown.meta.enter)="onFallbackSubmit($event)"
       ></textarea>
@@ -81,6 +88,7 @@ export class CodeEditor implements FormValueControl<string> {
   readonly invalid = input(false);
   readonly touched = input(false);
   readonly label = input('');
+  readonly describedBy = input<string | null>(null);
   readonly touch = output();
   readonly submitShortcut = output();
 
@@ -90,8 +98,21 @@ export class CodeEditor implements FormValueControl<string> {
     this.host.querySelector<HTMLElement>('.cm-content, textarea')?.focus();
   }
 
+  protected readonly fallbackFocus = signal<EditorFocus | null>(null);
+
   protected onFallbackInput(event: Event): void {
     this.value.set((event.target as HTMLTextAreaElement).value);
+    this.rememberFocus(event);
+  }
+
+  protected rememberFocus(event: Event): void {
+    const textarea = event.target as HTMLTextAreaElement;
+    this.fallbackFocus.set({ start: textarea.selectionStart, end: textarea.selectionEnd });
+  }
+
+  protected onFallbackBlur(): void {
+    this.fallbackFocus.set(null);
+    this.touch.emit();
   }
 
   protected onFallbackSubmit(event: Event): void {

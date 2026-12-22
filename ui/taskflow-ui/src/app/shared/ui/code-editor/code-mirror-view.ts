@@ -30,6 +30,11 @@ import {
 } from '@angular/core';
 import { tags } from '@lezer/highlight';
 
+export interface EditorFocus {
+  readonly start: number;
+  readonly end: number;
+}
+
 const highlightStyle = HighlightStyle.define([
   { tag: tags.keyword, color: 'var(--tf-code-keyword)' },
   { tag: [tags.string, tags.special(tags.string)], color: 'var(--tf-code-string)' },
@@ -81,6 +86,8 @@ export class CodeMirrorView implements OnInit {
   readonly value = model.required<string>();
   readonly disabled = input(false);
   readonly label = input('');
+  readonly describedBy = input<string | null>(null);
+  readonly focusAt = input<EditorFocus | null>(null);
   readonly touch = output();
   readonly submitShortcut = output();
 
@@ -100,7 +107,7 @@ export class CodeMirrorView implements OnInit {
     });
     effect(() => {
       const editable = EditorView.editable.of(!this.disabled());
-      const attributes = EditorView.contentAttributes.of({ 'aria-label': this.label() });
+      const attributes = EditorView.contentAttributes.of(this.contentAttributes());
       this.view?.dispatch({
         effects: [this.editable.reconfigure(editable), this.attributes.reconfigure(attributes)],
       });
@@ -108,6 +115,13 @@ export class CodeMirrorView implements OnInit {
     inject(DestroyRef).onDestroy(() => {
       this.view?.destroy();
     });
+  }
+
+  private contentAttributes(): Record<string, string> {
+    const describedBy = this.describedBy();
+    return describedBy === null
+      ? { 'aria-label': this.label() }
+      : { 'aria-label': this.label(), 'aria-describedby': describedBy };
   }
 
   ngOnInit(): void {
@@ -141,7 +155,7 @@ export class CodeMirrorView implements OnInit {
               keymap.of([...defaultKeymap, ...historyKeymap]),
               theme,
               this.editable.of(EditorView.editable.of(!this.disabled())),
-              this.attributes.of(EditorView.contentAttributes.of({ 'aria-label': this.label() })),
+              this.attributes.of(EditorView.contentAttributes.of(this.contentAttributes())),
               EditorView.updateListener.of((update) => {
                 if (update.docChanged) {
                   this.value.set(update.state.doc.toString());
@@ -156,5 +170,13 @@ export class CodeMirrorView implements OnInit {
           }),
         }),
     );
+    const focusAt = untracked(this.focusAt);
+    if (focusAt !== null) {
+      const length = this.view.state.doc.length;
+      this.view.dispatch({
+        selection: { anchor: Math.min(focusAt.start, length), head: Math.min(focusAt.end, length) },
+      });
+      this.view.focus();
+    }
   }
 }

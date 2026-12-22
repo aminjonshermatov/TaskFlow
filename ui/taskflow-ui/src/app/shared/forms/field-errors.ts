@@ -21,7 +21,7 @@ export function errorMessage(error: ValidationError): string {
 
 @Component({
   selector: 'tf-field-errors',
-  host: { class: 'tf-field-errors', role: 'alert' },
+  host: { class: 'tf-field-errors', '[id]': 'id()' },
   template: `
     @for (message of messages(); track $index) {
       <span>{{ message }}</span>
@@ -42,6 +42,7 @@ export function errorMessage(error: ValidationError): string {
 })
 export class FieldErrors {
   readonly field = input.required<FieldTree<unknown>>();
+  readonly id = input<string | null>(null);
 
   protected readonly messages = computed(() => {
     const state = this.field()();

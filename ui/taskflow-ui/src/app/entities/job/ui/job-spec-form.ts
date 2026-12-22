@@ -22,6 +22,11 @@ export class JobSpecForm {
   protected readonly id = `tf-job-spec-${String(nextId++)}`;
   protected readonly reasons = RETRY_REASONS;
 
+  protected readonly errorCount = computed(() => {
+    const state = this.spec()();
+    return state.touched() ? state.errorSummary().length : 0;
+  });
+
   protected readonly startsAt = computed(() => this.spec().startMode().value() === 'at');
   protected readonly atLeastOnce = computed(() => this.spec().mode().value() === 'at-least-once');
   private readonly now = toSignal(inject(Clock).now$, { initialValue: Date.now() });

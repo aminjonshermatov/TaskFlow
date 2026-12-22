@@ -1,3 +1,14 @@
+<p class="tf-visually-hidden" aria-live="polite">
+  @if (errorCount() > 0) {
+    <span i18n="@@jobSpec.errorCount">{errorCount(), plural,
+      one {В форме {{ errorCount() }} ошибка}
+      few {В форме {{ errorCount() }} ошибки}
+      many {В форме {{ errorCount() }} ошибок}
+      other {В форме {{ errorCount() }} ошибки}
+    }</span>
+  }
+</p>
+
 <div class="tf-spec">
   <section class="tf-spec__command" [attr.aria-labelledby]="id + '-command'">
     <h2 class="tf-spec__title" [id]="id + '-command'" i18n="@@jobSpec.command">Команда</h2>
@@ -6,9 +17,10 @@
       i18n-label="@@jobSpec.command.label"
       label="Команда bash"
       [formField]="spec().command"
+      [describedBy]="id + '-command-errors'"
       (submitShortcut)="submitShortcut.emit()"
     />
-    <tf-field-errors [field]="spec().command" />
+    <tf-field-errors [field]="spec().command" [id]="id + '-command-errors'" />
     <p class="tf-spec__hint" i18n="@@jobSpec.command.hint">
       Выполняется как <code>bash -c</code>. Ctrl+Enter — создать.
     </p>
@@ -37,9 +49,14 @@
       @if (startsAt()) {
         <label class="tf-spec__field">
           <span i18n="@@jobSpec.startAt">Дата и время (местное)</span>
-          <input type="datetime-local" step="1" [formField]="spec().startAt" />
+          <input
+            type="datetime-local"
+            step="1"
+            [formField]="spec().startAt"
+            [attr.aria-describedby]="id + '-startAt-errors'"
+          />
         </label>
-        <tf-field-errors [field]="spec().startAt" />
+        <tf-field-errors [field]="spec().startAt" [id]="id + '-startAt-errors'" />
         @if (startAtInPast()) {
           <p class="tf-spec__hint" i18n="@@jobSpec.startAt.past">
             Это время уже прошло — job запустится сразу.
@@ -49,9 +66,13 @@
 
       <label class="tf-spec__field">
         <span i18n="@@jobSpec.timeout">Таймаут, с</span>
-        <input type="number" [formField]="spec().timeoutSeconds" />
+        <input
+          type="number"
+          [formField]="spec().timeoutSeconds"
+          [attr.aria-describedby]="id + '-timeoutSeconds-errors'"
+        />
       </label>
-      <tf-field-errors [field]="spec().timeoutSeconds" />
+      <tf-field-errors [field]="spec().timeoutSeconds" [id]="id + '-timeoutSeconds-errors'" />
     </section>
 
     <section class="tf-spec__card" [attr.aria-labelledby]="id + '-reliability'">
@@ -88,11 +109,15 @@
       @if (atLeastOnce()) {
         <label class="tf-spec__field">
           <span i18n="@@jobSpec.maxAttempts">Максимум попыток</span>
-          <input type="number" [formField]="spec().maxAttempts" />
+          <input
+            type="number"
+            [formField]="spec().maxAttempts"
+            [attr.aria-describedby]="id + '-maxAttempts-errors'"
+          />
         </label>
-        <tf-field-errors [field]="spec().maxAttempts" />
+        <tf-field-errors [field]="spec().maxAttempts" [id]="id + '-maxAttempts-errors'" />
 
-        <fieldset class="tf-spec__reasons">
+        <fieldset class="tf-spec__reasons" [attr.aria-describedby]="id + '-retryOn-errors'">
           <legend i18n="@@jobSpec.retryOn">Ретраить при</legend>
           @for (reason of reasons; track reason) {
             <label>
@@ -101,13 +126,17 @@
             </label>
           }
         </fieldset>
-        <tf-field-errors [field]="spec().retryOn" />
+        <tf-field-errors [field]="spec().retryOn" [id]="id + '-retryOn-errors'" />
 
         <label class="tf-spec__field">
           <span i18n="@@jobSpec.backoff">Пауза перед ретраем, с</span>
-          <input type="number" [formField]="spec().backoffSeconds" />
+          <input
+            type="number"
+            [formField]="spec().backoffSeconds"
+            [attr.aria-describedby]="id + '-backoffSeconds-errors'"
+          />
         </label>
-        <tf-field-errors [field]="spec().backoffSeconds" />
+        <tf-field-errors [field]="spec().backoffSeconds" [id]="id + '-backoffSeconds-errors'" />
       }
     </section>
 

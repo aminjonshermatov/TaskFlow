@@ -248,6 +248,33 @@ describe('NewJobPage', () => {
     });
   });
 
+  it('hides a stale failure as soon as the form changes', async () => {
+    const { typeCommand, clickCreate, settle, text } = await open();
+    await typeCommand('echo hi');
+    await clickCreate();
+    submitRequest().flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settle();
+    expect(text()).toContain('Сервис временно недоступен');
+
+    await typeCommand('echo bye');
+
+    expect(text()).not.toContain('Сервис временно недоступен');
+  });
+
+  it('links each error to its field and announces one summary', async () => {
+    const { query, setNumber, clickCreate } = await open();
+    await setNumber(0, '0');
+
+    await clickCreate();
+
+    const timeout = query('input[type="number"]');
+    const describedBy = timeout.getAttribute('aria-describedby') ?? '';
+    expect(query(`#${describedBy}`).textContent).toContain('Не меньше 1');
+    expect(query('textarea').getAttribute('aria-describedby')).toMatch(/-command-errors$/);
+    expect(query('[aria-live="polite"]').textContent).toContain('В форме 2 ошибки');
+    expect(document.querySelectorAll('tf-field-errors[role="alert"]')).toHaveLength(0);
+  });
+
   it('sends a local start time from the date field as UTC', async () => {
     const { typeCommand, query, settle, clickCreate, text } = await open();
     await typeCommand('date');

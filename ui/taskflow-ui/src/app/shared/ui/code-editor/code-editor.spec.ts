@@ -68,6 +68,34 @@ describe('CodeEditor', () => {
     expect(view?.state.doc.toString()).toBe('pwd');
   });
 
+  it('keeps focus and caret when CodeMirror replaces the textarea', async () => {
+    const { fixture, element } = await render();
+    document.body.append(element);
+    const textarea = element.querySelector('textarea');
+    textarea?.focus();
+    textarea?.setSelectionRange(2, 4);
+    textarea?.dispatchEvent(new Event('select'));
+
+    const [block] = await fixture.getDeferBlocks();
+    await block?.render(DeferBlockState.Complete);
+
+    const content = element.querySelector<HTMLElement>('.cm-content');
+    const view = content === null ? null : EditorView.findFromDOM(content);
+    expect(view?.hasFocus).toBe(true);
+    expect(view?.state.selection.main.from).toBe(2);
+    expect(view?.state.selection.main.to).toBe(4);
+    element.remove();
+  });
+
+  it('does not steal focus when the textarea was not focused', async () => {
+    const { fixture, element } = await render();
+    const [block] = await fixture.getDeferBlocks();
+    await block?.render(DeferBlockState.Complete);
+
+    const content = element.querySelector<HTMLElement>('.cm-content');
+    expect(content === null ? null : EditorView.findFromDOM(content)?.hasFocus).toBe(false);
+  });
+
   it('turns read-only when disabled', async () => {
     const { fixture, host, element } = await render();
     const [block] = await fixture.getDeferBlocks();

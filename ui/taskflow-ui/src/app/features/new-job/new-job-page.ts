@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { type TreeValidationResult, form, submit } from '@angular/forms/signals';
 import { MatButton } from '@angular/material/button';
@@ -10,6 +10,7 @@ import { ApiError } from '@core/http/api-error';
 import { requestContext } from '@core/http/request-options';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import {
+  type JobSpecDraft,
   defaultJobSpecDraft,
   draftToSpec,
   jobSpecSchema,
@@ -48,7 +49,10 @@ export default class NewJobPage {
   protected readonly terms = computed(() => termsOf(draftToSpec(this.draft())), {
     equal: sameTerms,
   });
-  protected readonly failure = signal<string | null>(null);
+  protected readonly failure = linkedSignal<JobSpecDraft, string | null>({
+    source: this.draft,
+    computation: () => null,
+  });
 
   async create(): Promise<void> {
     await submit(this.spec, async () => this.send());
