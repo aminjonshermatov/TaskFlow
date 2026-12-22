@@ -27,13 +27,15 @@ public static class JobEndpointRouteBuilderExtensions
         .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
     group.MapPost("", SubmitAsync)
-        .WithName("SubmitJob");
+        .WithName("SubmitJob")
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
     group.MapGet("", ListAsync)
         .WithName("ListJobs");
 
     group.MapGet("/{jobId:guid}", GetByIdAsync)
-        .WithName(GetJobRouteName);
+        .WithName(GetJobRouteName)
+        .ProducesProblem(StatusCodes.Status404NotFound);
 
     group.MapGet("/{jobId:guid}/logs", GetLogsAsync)
         .WithName("GetJobLogs")

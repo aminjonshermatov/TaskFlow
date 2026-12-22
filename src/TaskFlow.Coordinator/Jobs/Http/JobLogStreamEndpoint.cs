@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
@@ -28,6 +29,10 @@ internal static partial class JobLogStreamEndpoint
   public const string OperationId = "StreamJobLogs";
   public const string LogEvent = "log";
   public const string EndEvent = "end";
+  public const string CompletedReason = "completed";
+  public const string TimeoutReason = "timeout";
+
+  public static IReadOnlyList<string> EndReasons { get; } = [CompletedReason, TimeoutReason];
 
   public static async Task<Results<ServerSentEventsResult<object>, NotFound>> HandleAsync(
     Guid jobId,
@@ -107,8 +112,10 @@ internal static partial class JobLogStreamEndpoint
         var end = closer.Decide();
         if (end != LogStreamEnd.None)
         {
-          var reason = end == LogStreamEnd.Completed ? "completed" : "timeout";
-          yield return new SseItem<object>(new JobLogEndHttpResponse(closer.Status ?? string.Empty, reason), EndEvent);
+          var reason = end == LogStreamEnd.Completed ? CompletedReason : TimeoutReason;
+          yield return new SseItem<object>(new JobLogEndHttpResponse(
+            closer.Status ?? throw new UnreachableException("A log stream ends only after a terminal status, so the status is known."),
+            reason), EndEvent);
           yield break;
         }
 
@@ -206,7 +213,7 @@ internal static partial class JobLogStreamEndpoint
     batch.Attempt,
     batch.FirstSeq,
     [.. batch.Lines.Select(l => new JobLogStreamLineHttpResponse(
-      l.Stream == LogStream.Stderr ? "stderr" : "stdout", l.Ts, l.Text))]);
+      LogStreamNames.ToName(l.Stream), l.Ts, l.Text))]);
 
   [LoggerMessage(1, LogLevel.Warning, "Reading the log stream for job {JobId} failed; the connection gets no more log lines and closes by the job status.")]
   private static partial void LogStreamFailed(ILogger logger, Exception exception, Guid jobId);
