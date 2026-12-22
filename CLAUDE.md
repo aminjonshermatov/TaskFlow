@@ -47,6 +47,7 @@ cd ui/taskflow-ui
 npm ci
 npm start              # ng serve, /api proxied to $TASKFLOW_API_URL (default http://localhost:8080; Rider: http://localhost:5282)
 npm run start:en       # same in English on :4201 (ng serve shows one locale at a time)
+npm run i18n:check     # lists UI strings missing from src/locale/messages.en.json (the build fails on them)
 npm run lint           # eslint: strict typed TS, layer boundaries, i18n markers
 npm run format:check   # prettier
 npm test               # Vitest (watch); npm run test:ci — single run

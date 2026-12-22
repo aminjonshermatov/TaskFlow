@@ -42,10 +42,11 @@ export const LOCALE_SITE = new InjectionToken<LocaleSite | null>('LOCALE_SITE', 
         [href]="target.href"
         [attr.hreflang]="target.locale"
         [attr.lang]="target.locale"
-        [attr.aria-label]="target.name"
+        [attr.aria-label]="target.label"
         [attr.data-locale]="target.locale"
         (click)="remember(target.locale)"
-        >{{ target.locale.toUpperCase() }}</a
+        (auxclick)="remember(target.locale)"
+        >{{ target.code }}</a
       >
     }
   `,
@@ -68,7 +69,13 @@ export class LocaleSwitch {
     if (site === null || locale === undefined) {
       return null;
     }
-    return { locale, name: LOCALE_NAMES[locale], href: `${site.root}${locale}${this.url()}` };
+    const code = locale.toUpperCase();
+    return {
+      locale,
+      code,
+      label: `${code} — ${LOCALE_NAMES[locale]}`,
+      href: `${site.root}${locale}${this.url()}`,
+    };
   });
 
   protected remember(locale: AppLocale): void {

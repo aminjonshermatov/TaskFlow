@@ -4,8 +4,10 @@
 }
 
 :8080 {
-	@entry path / /jobs /jobs/* /workers /workers/*
+	@entry not path /api /api/* /healthz /healthz/* /openapi/* /scalar /scalar/* /ru /ru/* /en /en/*
 	handle @entry {
+		header Vary "Cookie, Accept-Language"
+		header Cache-Control "no-store"
 		@en_cookie header_regexp Cookie (?:^|;\s*)tf-locale=en(?:;|$)
 		@ru_cookie header_regexp Cookie (?:^|;\s*)tf-locale=ru(?:;|$)
 		@en_browser {
@@ -33,7 +35,11 @@
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		header @not_hashed Cache-Control "no-cache"
 		encode zstd gzip
-		try_files {path} /ru/index.html
+		@ru_route {
+			not path_regexp /[^/]*\.[A-Za-z0-9]+$
+			not file
+		}
+		rewrite @ru_route /ru/index.html
 		file_server
 	}
 
@@ -42,7 +48,11 @@
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		header @not_hashed Cache-Control "no-cache"
 		encode zstd gzip
-		try_files {path} /en/index.html
+		@en_route {
+			not path_regexp /[^/]*\.[A-Za-z0-9]+$
+			not file
+		}
+		rewrite @en_route /en/index.html
 		file_server
 	}
 

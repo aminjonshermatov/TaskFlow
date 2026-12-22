@@ -54,6 +54,7 @@ describe('LocaleSwitch', () => {
     expect(anchor?.getAttribute('lang')).toBe('en');
     expect(anchor?.getAttribute('hreflang')).toBe('en');
     expect(anchor?.dataset['locale']).toBe('en');
+    expect(anchor?.getAttribute('aria-label')).toContain(anchor?.textContent.trim() ?? '?');
 
     await harness.navigateByUrl('/workers');
     expect(link(harness)?.getAttribute('href')).toBe('/en/workers');
@@ -71,6 +72,15 @@ describe('LocaleSwitch', () => {
 
     expect(anchor?.getAttribute('href')).toBe('/ru/jobs');
     expect(document.cookie).toContain(`${LOCALE_COOKIE}=ru`);
+  });
+
+  it('remembers the locale when the link is opened with the middle button', async () => {
+    setUp({ root: '/', current: 'ru' });
+    const harness = await RouterTestingHarness.create('/jobs');
+
+    link(harness)?.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
+
+    expect(document.cookie).toContain(`${LOCALE_COOKIE}=en`);
   });
 
   it('is hidden when the app is not served under a locale path', async () => {
