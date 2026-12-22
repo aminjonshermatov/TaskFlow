@@ -7,23 +7,41 @@ import {
 import { MatIconRegistry } from '@angular/material/icon';
 import { DomSanitizer } from '@angular/platform-browser';
 import add from '@material-symbols/svg-400/outlined/add.svg';
+import autorenew from '@material-symbols/svg-400/outlined/autorenew.svg';
 import brightnessAuto from '@material-symbols/svg-400/outlined/brightness_auto.svg';
+import cancel from '@material-symbols/svg-400/outlined/cancel.svg';
+import checkCircle from '@material-symbols/svg-400/outlined/check_circle.svg';
 import darkMode from '@material-symbols/svg-400/outlined/dark_mode.svg';
 import dns from '@material-symbols/svg-400/outlined/dns.svg';
+import error from '@material-symbols/svg-400/outlined/error.svg';
+import hourglassTop from '@material-symbols/svg-400/outlined/hourglass_top.svg';
 import lightMode from '@material-symbols/svg-400/outlined/light_mode.svg';
+import linkOff from '@material-symbols/svg-400/outlined/link_off.svg';
 import list from '@material-symbols/svg-400/outlined/list.svg';
 import menu from '@material-symbols/svg-400/outlined/menu.svg';
+import playCircle from '@material-symbols/svg-400/outlined/play_circle.svg';
+import schedule from '@material-symbols/svg-400/outlined/schedule.svg';
+import timerOff from '@material-symbols/svg-400/outlined/timer_off.svg';
 
 export const ICON_NAMESPACE = 'tf';
 
 const ICONS: Readonly<Record<string, string>> = {
   add,
+  autorenew,
   brightness_auto: brightnessAuto,
+  cancel,
+  check_circle: checkCircle,
   dark_mode: darkMode,
   dns,
+  error,
+  hourglass_top: hourglassTop,
   light_mode: lightMode,
+  link_off: linkOff,
   list,
   menu,
+  play_circle: playCircle,
+  schedule,
+  timer_off: timerOff,
 };
 
 export function provideIcons(): EnvironmentProviders {
