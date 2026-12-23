@@ -1,6 +1,6 @@
-# TaskFlow — спецификация (v1.21)
+# TaskFlow — спецификация (v1.22)
 
-> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; v1.7.1 — `GET /api/jobs`: курсор и ответ, ошибки, строгие числа в JSON; v1.8 — данные попытки только в `job_attempts`, с M1; v1.9 — опоздавшие события попытки, self-fencing, границы полей `POST /api/jobs`, graceful shutdown в DoD M2; v1.10 — дедлайн shutdown-а, права и флаги песочницы bwrap, сигнал и время self-fencing по итогам M2; v1.11 — решения M3: cancel отменяет ретрай, `canceled` в правилах опоздавших событий, конец потока логов (`LogBatch.IsLast`), логи job-ов — best-effort, серверная фильтрация stream-а по `JobId`, heartbeat-ы воркеров по часам координатора и с TTL, keep-alive и медленные подписчики SSE, `JobStatusChanged(scheduled)` от API, уточнённый DoD M3, подключение клиента stream в контейнерах и тестах; v1.12 — отмена на воркере: запомненные отмены с TTL, приоритет причин остановки попытки, `worker-control-*` — exclusive-очередь; v1.13 — путь логов воркера по итогам замеров: буфер под одной блокировкой, несколько пачек в полёте, `LogLine` — struct, лимит сообщения stream-а; v1.14 — архив логов job-ов в Postgres (7 дней), история страницами, SSE логов — только хвост и live; v1.15 — итоги M3 по SSE логов и архиву: keep-alive событием `ping`, заголовки отправляются сразу, «хвост» архива по индексу, недоступный stream не закрывает поток, отвергнутые Postgres пачки пропускаются; v1.16 — один поток событий на все job-ы (ADR-31), после разрыва с брокером SSE-подключения закрываются; v1.17 — heartbeat-ы воркеров: запись «последний побеждает», настройки, порядок списка; v1.18 — self-fencing: опрос состояния канала и соединения в дополнение к событию; v1.19 — решения M4 по UI: стек и слои, общий кеш job-ов на NgRx SignalStore, правила производительности, `openapi.json` в репозитории, i18n на `@angular/localize`, подготовка к DAG; v1.19.1 — адрес dev-прокси UI задаётся переменной `TASKFLOW_API_URL`; v1.19.2 — где лежит `openapi.json`, как он генерируется при сборке, что в нём описано; v1.19.3 — имена SSE-событий в OpenAPI (`x-sse-events`), `provideHttpClient` без `withFetch`; v1.19.4 — стабильный адрес API в compose через шлюз; v1.20 — итоги M4 по UI: строки вне фильтра и плашки списка, вкладки попыток в логах, настройки редактора, тема между вкладками, тесты без переводимого текста; v1.21 — английская версия UI, переключатель языка, обе локали в compose раздаёт шлюз; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
+> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; v1.7.1 — `GET /api/jobs`: курсор и ответ, ошибки, строгие числа в JSON; v1.8 — данные попытки только в `job_attempts`, с M1; v1.9 — опоздавшие события попытки, self-fencing, границы полей `POST /api/jobs`, graceful shutdown в DoD M2; v1.10 — дедлайн shutdown-а, права и флаги песочницы bwrap, сигнал и время self-fencing по итогам M2; v1.11 — решения M3: cancel отменяет ретрай, `canceled` в правилах опоздавших событий, конец потока логов (`LogBatch.IsLast`), логи job-ов — best-effort, серверная фильтрация stream-а по `JobId`, heartbeat-ы воркеров по часам координатора и с TTL, keep-alive и медленные подписчики SSE, `JobStatusChanged(scheduled)` от API, уточнённый DoD M3, подключение клиента stream в контейнерах и тестах; v1.12 — отмена на воркере: запомненные отмены с TTL, приоритет причин остановки попытки, `worker-control-*` — exclusive-очередь; v1.13 — путь логов воркера по итогам замеров: буфер под одной блокировкой, несколько пачек в полёте, `LogLine` — struct, лимит сообщения stream-а; v1.14 — архив логов job-ов в Postgres (7 дней), история страницами, SSE логов — только хвост и live; v1.15 — итоги M3 по SSE логов и архиву: keep-alive событием `ping`, заголовки отправляются сразу, «хвост» архива по индексу, недоступный stream не закрывает поток, отвергнутые Postgres пачки пропускаются; v1.16 — один поток событий на все job-ы (ADR-31), после разрыва с брокером SSE-подключения закрываются; v1.17 — heartbeat-ы воркеров: запись «последний побеждает», настройки, порядок списка; v1.18 — self-fencing: опрос состояния канала и соединения в дополнение к событию; v1.19 — решения M4 по UI: стек и слои, общий кеш job-ов на NgRx SignalStore, правила производительности, `openapi.json` в репозитории, i18n на `@angular/localize`, подготовка к DAG; v1.19.1 — адрес dev-прокси UI задаётся переменной `TASKFLOW_API_URL`; v1.19.2 — где лежит `openapi.json`, как он генерируется при сборке, что в нём описано; v1.19.3 — имена SSE-событий в OpenAPI (`x-sse-events`), `provideHttpClient` без `withFetch`; v1.19.4 — стабильный адрес API в compose через шлюз; v1.20 — итоги M4 по UI: строки вне фильтра и плашки списка, вкладки попыток в логах, настройки редактора, тема между вкладками, тесты без переводимого текста; v1.21 — английская версия UI, переключатель языка, обе локали в compose раздаёт шлюз; v1.22 — трейсы через Dispatcher: контекст `POST` хранится в `jobs.trace_parent`, у каждой попытки свой трейс с link на него; единый OTel Collector — единственная точка входа телеметрии; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
 > Цель проекта — изучить C#/.NET (переход с C++) на реалистичной распределённой системе, местами «как в проде». С v1.2 стек брокера и доступа к данным совпадает с рабочим: RabbitMQ + MassTransit + EF Core.
 
 ---
@@ -66,7 +66,11 @@ flowchart LR
     W1["Worker #1"] <--> RMQ
     W2["Worker #M"] <--> RMQ
 
-    C1 & C2 & W1 & W2 -. "OTLP" .-> OTEL["OTel Collector → Prometheus / Loki / Tempo → Grafana"]
+    C1 & C2 & W1 & W2 -. "OTLP" .-> OTEL["OTel Collector<br/>(единая точка входа)"]
+    UI -. "OTLP/HTTP (/otlp)" .-> ING
+    ING -.-> OTEL
+    OTEL -. "scrape :15692" .-> RMQ
+    OTEL -. "OTLP" .-> LGTM["otel-lgtm:<br/>Prometheus / Loki / Tempo / Grafana"]
 ```
 
 | Компонент | Ответственность | Масштабирование |
@@ -76,6 +80,7 @@ flowchart LR
 | **Migrator** | EF Core-миграции, RabbitMQ Stream для логов и очередь `run-job` (§4.1) | Одноразовый Job перед деплоем |
 | **PostgreSQL** | Источник истины: строки saga (= job-ы), попытки, воркеры, таблицы outbox/inbox MassTransit | 1 инстанс (в k8s — CloudNativePG, post-MVP) |
 | **RabbitMQ** | Очереди команд и событий (через MassTransit), stream логов job-ов (напрямую) | 1 узел в dev, кластер из 3 в k3d |
+| **OTel Collector** | Единственный адрес телеметрии для сервисов и UI: принимает OTLP, скрейпит метрики RabbitMQ, отправляет всё в бэкенд (§9, ADR-36). Сервисы о бэкенде не знают | 1 реплика (stateless) |
 | **Angular UI** | Формы, списки, live-логи; с DAG — граф и редактор run-а (§15.7) | Статика; способ раздачи в проде не выбран (§8.7) |
 
 ### 2.2. Ключевые решения (кратко; подробно в §11 ADR)
@@ -280,6 +285,7 @@ public sealed class JobState : SagaStateMachineInstance      // таблица j
 
     public string? IdempotencyKey { get; set; }
     public byte[]? RequestHash { get; set; }
+    public string? TraceParent { get; set; }                 // W3C traceparent запроса POST, с v1.22 (ADR-35)
 
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? FinishedAt { get; set; }          // переход в терминальный статус, часы saga
@@ -320,7 +326,7 @@ public enum RetryOn
 
 | Таблица | Что | Ключи и индексы |
 |---|---|---|
-| `jobs` | строка saga = job | PK `correlation_id`; частичный индекс `due_at where due_at is not null`; уникальный частичный `idempotency_key where idempotency_key is not null`; `(current_state, correlation_id desc)` для списков; CHECK `ck_jobs_start_at_not_before_created_at`: `start_at >= created_at` (§5.3, ADR-16) |
+| `jobs` | строка saga = job | PK `correlation_id`; частичный индекс `due_at where due_at is not null`; уникальный частичный `idempotency_key where idempotency_key is not null`; `(current_state, correlation_id desc)` для списков; CHECK `ck_jobs_start_at_not_before_created_at`: `start_at >= created_at` (§5.3, ADR-16); `trace_parent` — контекст трейса создания (§9, ADR-35), пишет только API |
 | `job_attempts` | попытки (с M1, ADR-17): `job_id`, `attempt`, `worker_id`, `started_at`, `finished_at`, `result`, `exit_code`, `error`; строка создаётся на `JobDue` (§5.2), поэтому всё, кроме ключа, nullable | PK `(job_id, attempt)`; FK `job_id` → `jobs` (cascade) |
 | `workers` | heartbeat-ы: `id`, `host`, `running_job_id`, `last_seen_at` | PK `id`; «живой» = `last_seen_at > now() - 15 s` (ниже) |
 | `job_log_batches` | архив логов job-ов (с v1.14, ADR-30): одна строка — одна пачка `LogBatch`: `job_id`, `attempt`, `first_seq`, `line_count`, `is_last`, `lines` (`jsonb` со сжатием `lz4`, массив `{stream, ts, text}`), `stream_offset` (offset сообщения в stream-е), `archived_at` | PK `(job_id, attempt, first_seq)`; индекс `archived_at` для уборки; **без** FK на `jobs` (ниже) |
@@ -389,8 +395,8 @@ API вставляет строку saga напрямую (`state = scheduled`, 
 
 ```sql
 -- шаг 1 (EF Core: Database.SqlQuery<Guid>($"…"))
-insert into jobs (correlation_id, current_state, idempotency_key, request_hash, command, start_at, due_at, …)
-values (@Id, 'scheduled', @Key, @Hash, @Command, @StartAt, @StartAt, …)
+insert into jobs (correlation_id, current_state, idempotency_key, request_hash, command, start_at, due_at, trace_parent, …)
+values (@Id, 'scheduled', @Key, @Hash, @Command, @StartAt, @StartAt, @TraceParent, …)
 on conflict do nothing                    -- без target-а: PK (повтор лямбды) и idempotency_key
 returning correlation_id as "Value";
 
@@ -425,6 +431,8 @@ select * from jobs where idempotency_key = @Key;        -- иначе — пов
 
 **Время.** `created_at`, `updated_at` и `start_at` усекаются до микросекунд **до** вставки (точность `timestamptz`): тело `201` совпадает с тем, что потом отдают `GET` и повтор `200`. В `timestamptz` пишется только UTC (Npgsql не принимает `DateTimeOffset` с ненулевым смещением).
 
+**Трейс-контекст (ADR-35).** `trace_parent` — W3C `traceparent` (`00-<trace-id>-<span-id>-<flags>`) текущего `Activity` запроса, собранный из `TraceId`/`SpanId`/`ActivityTraceFlags`; нет `Activity` (трейсинг выключен) → `null`. Колонка пишется только при вставке и больше не меняется: на неё ссылаются трейсы всех попыток. В отпечаток запроса не входит.
+
 **Конкурентные повторы.** Второй запрос с тем же ключом ждёт на уникальном индексе, затем идёт по ветке «повтор» → `200`. `409 Conflict` не нужен.
 
 **Хранение ключей.** В MVP — вместе с job-ом, бессрочно. С появлением auth индекс станет `(owner_id, idempotency_key)`.
@@ -452,6 +460,13 @@ COMMIT                                         ← после COMMIT outbox-се
 - **`JobDue` пришёл дважды** (Dispatcher снова поднял строку, пока saga ещё не обработала первый) — saga игнорирует `JobDue` вне состояний `scheduled`/`retrying`.
 - Чтобы задержка была меньше секунды, триггер на изменение `due_at` делает `pg_notify('jobs_due', '')`; Dispatcher слушает канал через `NpgsqlConnection.WaitAsync`. Поллинг раз в секунду остаётся страховкой.
 - Страховка от зависшей сессии: `idle_in_transaction_session_timeout = 30 s` для соединений Dispatcher-а.
+
+**Трейсы (ADR-35).** Строка в БД — граница без заголовков: у тика Dispatcher-а нет родительского `Activity`, поэтому контекст запроса `POST` берётся из `jobs.trace_parent` (`SELECT` возвращает её вместе с `correlation_id`).
+- **Пустой тик трейсов не даёт.** Команды Npgsql без родительского `Activity` не трейсятся (`ConfigureTracing` → `ConfigureCommandFilter`), так что `SELECT` тика не пишется. Это же правило убирает фоновые запросы без родителя: уборки (§5.1), `ObservableGauge` метрик (§9).
+- **Тик с job-ами** — спан `dispatch due jobs` (`ActivitySource("TaskFlow")`, атрибут `taskflow.dispatch.batch_size`), открывается после `SELECT`; в нём `UPDATE` и `COMMIT`.
+- **Каждый job пачки** — спан `dispatch job`, **корень нового трейса** (не дочерний к тику: у спана один родитель, а job-ов в пачке до 50), с links на контекст из `trace_parent` и на спан тика, атрибут `taskflow.job.id`. `Publish(JobDue)` вызывается внутри этого спана, поэтому outbox сохраняет его контекст, и дальше MassTransit сам тянет трейс: saga → `RunJob` → worker → saga.
+- `trace_parent` = `null` или не разбирается (`ActivityContext.TryParse` → `false`) → спан без link-а; тик из-за этого не падает.
+- Ретрай — новый `JobDue` от Dispatcher-а, то есть новый трейс с link-ом на тот же `POST`: связи «звездой», а не цепочкой, saga для этого ничего не хранит.
 
 ### 5.5. Cancel
 
@@ -787,7 +802,15 @@ UI не учебная цель: его код пишет Claude, автор п�
 
 Все сервисы подключают общий проект `TaskFlow.ServiceDefaults` (OTel + health checks, по образцу Aspire).
 
-**Трейсы:** ASP.NET Core, HttpClient, Npgsql / EF Core и **MassTransit** (`AddSource("MassTransit")`). MassTransit сам передаёт трейс-контекст в заголовках сообщений, поэтому один трейс тянется `POST /api/jobs → Dispatcher → saga → RunJob → worker → saga` без ручной работы. Логи job-ов идут мимо MassTransit: в `LogBatch` трейс-контекст не нужен.
+**Трейсы:** ASP.NET Core, HttpClient, Npgsql / EF Core и **MassTransit** (`AddSource("MassTransit")`). MassTransit сам передаёт трейс-контекст в заголовках сообщений, но между `POST` и Dispatcher-ом лежит строка `jobs`, а у неё заголовков нет (§5.4). Поэтому трейсов у job-а несколько (ADR-35):
+
+| Трейс | Корень | Что в нём |
+|---|---|---|
+| создание | `POST /api/jobs` | вставка в `jobs` (с `trace_parent`), outbox `JobStatusChanged(scheduled)` → SSE |
+| попытка N (на каждый `JobDue`) | `dispatch job` в Dispatcher-е, link → трейс создания | saga (`JobDue`) → `RunJob` → worker → `JobStarted`/`JobFinished` → saga → `JobStatusChanged` → SSE |
+| cancel | `POST /api/jobs/{id}/cancel` | `CancelJobRequested` → saga → `CancelJob` → воркеры |
+
+Все спаны, относящиеся к job-у, несут атрибут `taskflow.job.id` (у спанов попытки ещё `taskflow.job.attempt`), поэтому TraceQL `{ span.taskflow.job.id = "<id>" }` находит все трейсы job-а. Трейс попытки ограничен её временем (timeout + grace), а не временем жизни job-а: `startAt` через сутки и backoff до часа не растягивают трейс, и tail sampling в коллекторе остаётся возможным. Логи job-ов идут мимо MassTransit: в `LogBatch` трейс-контекст не нужен.
 
 **Метрики** (`Meter("TaskFlow")` + встроенный `Meter("MassTransit")`):
 
@@ -820,7 +843,12 @@ UI не учебная цель: его код пишет Claude, автор п�
 
 **Логи сервисов:** `ILogger` → OTel logs → Loki, структурированные, со scope `{JobId, Attempt, WorkerId}`. Логи *job-ов* (stdout команды) идут отдельно через RabbitMQ Stream и в Loki не попадают.
 
-**Стек:** локально — один контейнер `grafana/otel-lgtm` (Collector + Prometheus + Loki + Tempo + Grafana). В k3d — тот же образ в MVP; дашборд `TaskFlow Overview` хранится как JSON в `deploy/grafana/`.
+**Стек (ADR-36):**
+- **Коллектор** `otel-collector` (`otel/opentelemetry-collector-contrib`) — единственная точка входа. Сервисы шлют OTLP только на него (`OTEL_EXPORTER_OTLP_ENDPOINT`), адреса бэкенда у них нет. Конвейер: receivers `otlp` (gRPC 4317, HTTP 4318) и `prometheus` (метрики RabbitMQ с `:15692`, общие и `/metrics/detailed` по очередям — бывший `rabbitmq-scraper`) → processors `memory_limiter` → `resource` (`deployment.environment.name`) → `batch` → exporter `otlp` в бэкенд. Конфиг — `deploy/compose/otelcol/config.yaml`, в k8s — ConfigMap.
+- **Бэкенд** — `grafana/otel-lgtm` (Prometheus + Loki + Tempo + Grafana) за коллектором: в compose и в k3d в MVP. Его встроенный коллектор принимает OTLP только от `otel-collector`. Сменить бэкенд (Jaeger, раздельные компоненты) — значит поменять exporter-ы коллектора, а не сервисы (§16, вопрос 16).
+- **Браузер** шлёт OTLP/HTTP на тот же origin: шлюз проксирует `/otlp/*` в коллектор (`/otlp/v1/traces` → `:4318/v1/traces`), поэтому CORS не нужен. Это публичная ручка приёма: в проде у неё лимит размера тела и частоты (M6). SDK для UI выбирается отдельно (§16, вопрос 17).
+- Версии образов `otel-collector` и `otel-lgtm` зафиксированы (без `:latest`). Tail sampling в MVP не включается; ADR-35 его не блокирует. Если реплик коллектора станет больше одной, для tail sampling нужен `loadbalancing` exporter по trace id.
+- Дашборд `TaskFlow Overview` хранится как JSON в `deploy/grafana/`.
 
 ---
 
@@ -830,7 +858,7 @@ UI не учебная цель: его код пишет Claude, автор п�
 
 | Режим | Команда | Когда |
 |---|---|---|
-| **Инфра в compose, сервисы из Rider** | `docker compose up postgres rabbitmq lgtm migrator` | Каждый день: отладка, брейкпоинты, hot reload |
+| **Инфра в compose, сервисы из Rider** | `docker compose up postgres rabbitmq lgtm otel-collector migrator` (сервисы шлют OTLP на `localhost:4317` — порт коллектора) | Каждый день: отладка, брейкпоинты, hot reload |
 | **Всё в compose** | `docker compose --profile full up --build --scale worker=3 --scale coordinator=2` (UI и API — через шлюз `gateway`, ниже) | Быстрая проверка нескольких инстансов |
 | **k3d** | `make k3d-up && make deploy` | Rolling update, chaos-тесты, Ingress, кластер RabbitMQ |
 
@@ -845,6 +873,8 @@ UI не учебная цель: его код пишет Claude, автор п�
 Воркеру в compose нужна делегированная cgroup v2: `cgroup: private` + `writable-cgroups=true` (§6.3), права описаны в `compose.yaml`. Воркер вне контейнера запускается в делегированной cgroup: `systemd-run --user --scope -p Delegate=yes dotnet run --project src/TaskFlow.Worker` (иначе он падает на старте, §6.3).
 
 RabbitMQ в compose: образ `rabbitmq:4-management` с включёнными плагинами `rabbitmq_stream` и `rabbitmq_prometheus`; порты 5672 (AMQP), 5552 (stream), 15672 (management UI), 15692 (метрики).
+
+Телеметрия в compose (§9, ADR-36): на хост опубликованы порты коллектора 4317/4318 и Grafana 3000; OTLP-порты `lgtm` наружу не публикуются, к нему ходит только коллектор. Отдельного `rabbitmq-scraper` нет — его работу делает коллектор. В профиле `full` шлюз проксирует `/otlp/*` в коллектор.
 
 **Адрес stream-а (ADR-22).** Клиент RabbitMQ Stream после первого подключения переподключается к адресу, который объявляет брокер (`stream.advertised_host`/`advertised_port`). В `deploy/compose/rabbitmq/rabbitmq.conf` объявлен `localhost:5552` — это верно для сервисов, запущенных на хосте (Rider), и неверно для контейнеров. Поэтому у клиента stream есть опция `RabbitMq:StreamAddressResolver` (по умолчанию `false`): при `true` клиент всегда подключается к `RabbitMq:Host`:`RabbitMq:StreamPort` из конфигурации (`AddressResolver` в `StreamSystemConfig`) и объявленный адрес игнорирует. Где она включена:
 
@@ -865,6 +895,7 @@ deploy/k8s/
     migrator/           Job (Argo CD PreSync hook)
     ui/                 раздача статики UI — способ выбирается в M6 (§8.7)
     ingress.yaml        Traefik (встроен в k3s)
+    otel-collector/     Deployment (replicas 1), ConfigMap с конвейером (§9), Service
     lgtm/               otel-lgtm Deployment
     rabbitmq.yaml       RabbitmqCluster (3 узла, плагины stream и prometheus)
   overlays/
@@ -875,6 +906,7 @@ deploy/k8s/
 
 - Свои сервисы описываем через **kustomize**, сторонние операторы ставим **Helm**-чартами.
 - RabbitMQ — официальный **RabbitMQ Cluster Operator** (`RabbitmqCluster`), quorum-очереди и stream реплицируются на 3 узла. Клиенты stream подключаются к объявленным адресам узлов (имена подов в headless-сервисе), без `AddressResolver` (ADR-22); что это работает из подов координатора и воркера — проверить в M6.
+- Метрики RabbitMQ коллектор скрейпит **с каждого узла** (обнаружение подов или endpoints, нужен RBAC на чтение), а не через Service: Service отдаёт метрики случайного узла. Проверить в M6.
 - Postgres в MVP — простой StatefulSet; позже CloudNativePG-оператор.
 - Образы: в «как в проде»-режиме — из GitHub Container Registry, выкатку делает Argo CD (§10.5). Для быстрой локальной проверки без CI — `k3d image import`.
 - Post-MVP: **KEDA** со скейлером RabbitMQ масштабирует воркеров по длине очереди `run-job`.
@@ -1286,6 +1318,27 @@ flowchart LR
 - **Почему:** в runtime на перевод нет ни затрат, ни перерисовок — это совпадает с приоритетом §8.4. Инструмент — часть Angular: извлечение строк (`ng extract-i18n`), ICU.
 - **Цена:** сборка на каждый язык (время CI растёт с числом языков); язык меняется перезагрузкой страницы; раздача в проде должна маршрутизировать локали (§8.7, §16); `ng serve` показывает одну локаль за раз.
 - **Уточнено в v1.21:** английская версия сделана в M4; в compose локали маршрутизирует шлюз Caddy (§10.1), выбор языка — в cookie, чтобы раздача знала его до загрузки приложения (§8.5).
+
+### ADR-35. Трейсы через Dispatcher: контекст в `jobs.trace_parent`, попытка — свой трейс с link-ом (v1.22)
+- **Проблема:** §9 до v1.22 обещал один трейс `POST → Dispatcher → saga → worker → saga`. Но `POST` только вставляет строку `jobs`, а Dispatcher поднимает её позже из `BackgroundService`, где `Activity.Current == null`. Строка в БД заголовков не несёт, поэтому `JobDue` начинал новый трейс без связи с `POST`. К тому же каждый пустой тик (несколько запросов в секунду с каждого координатора) давал корневые Npgsql-спаны.
+- **Рассматривали:**
+  - только атрибут `taskflow.job.id` без хранения контекста — трейсы находятся поиском, но UI не связывает их между собой;
+  - контекст в `jobs.trace_parent`, спан Dispatcher-а **дочерний** к `POST` — один трейс на весь job, как в старом DoD; но его длина не ограничена (`startAt` через сутки, до 10 попыток с backoff до часа), трейс с часовыми дырами ломает tail sampling (решение принимается через секунды) и поиск по длительности;
+  - писать контекст заново на каждом ретрае (saga сохраняет контекст `JobFinished`), чтобы получилась цепочка попыток — лишнее поле, которое меняет saga, ради связи, которую и так даёт `taskflow.job.id`.
+- **Решение:** API пишет `traceparent` запроса в `jobs.trace_parent` и больше её не трогает. Dispatcher на каждый job открывает спан `dispatch job` — корень нового трейса с links на `trace_parent` и на спан тика, и публикует `JobDue` внутри него. Спаны job-а несут `taskflow.job.id`. Команды Npgsql без родительского `Activity` не трейсятся (§5.4, §9).
+- **Почему:** трейс соответствует единице работы — созданию или одной попытке (ADR-10: попытка = сообщение), его длина ограничена timeout + grace. Links для отложенных задач — обычная практика (например, в OTel-инструментации Sidekiq это режим по умолчанию). Saga не меняется: links «звездой» на `POST` не требуют хранить что-то на ретраях.
+- **Цена:** нет одного трейса на весь job: путь от `POST` до результата — это переход по link-у или поиск по `taskflow.job.id`. Новая колонка (миграция). Корень трейса внутри открытого спана тика нужно создавать явно: `StartActivity` с `parentContext: default` берёт родителем `Activity.Current`. Фоновые запросы без родителя в трейсах не видны; если такой запрос нужно разобрать, он должен открыть свой спан.
+
+### ADR-36. Единый OTel Collector перед бэкендом, бэкенд пока `otel-lgtm` (v1.22)
+- **Проблема:** до v1.22 сервисы слали OTLP прямо во встроенный коллектор `otel-lgtm`, а метрики RabbitMQ собирал отдельный `rabbitmq-scraper`. Адрес бэкенда был прописан в каждом сервисе, встроенный коллектор не настроить (CORS для браузера, фильтры, sampling, второй exporter), образы шли с `:latest`.
+- **Рассматривали:**
+  - оставить как есть — смена бэкенда или эксперимент с Jaeger трогают конфигурацию всех сервисов, трейсы из браузера требуют CORS на чужом коллекторе;
+  - коллектор Grafana Alloy — есть Faro-receiver и рецепты для k8s, но свой язык конфигурации и привязка к Grafana;
+  - свой дистрибутив через OpenTelemetry Collector Builder (`ocb`) — маленький образ, но ещё одна сборка в CI;
+  - сменить бэкенд сразу: Jaeger (лучше UI одного трейса, но нет exemplars и нужна отдельная БД в k3d), раздельные Prometheus / Loki / Tempo / Grafana («как в проде», но больше YAML уже в compose), один store на ClickHouse (SigNoz и т. п. — менее переносимые знания, тяжёлая БД).
+- **Решение:** один `otel-collector` (`otelcol-contrib`, версия зафиксирована) принимает OTLP от сервисов и браузера (через шлюз, `/otlp`), скрейпит RabbitMQ и отправляет всё в `otel-lgtm` (§9). `rabbitmq-scraper` удаляется. Бэкенд не меняется; выбор бэкенда в k3d и места алертов — §16, вопрос 16.
+- **Почему:** сервисы зависят только от OTLP и адреса коллектора, поэтому бэкенд меняется одним YAML, а Jaeger проверяется добавлением exporter-а. `otelcol-contrib` — стандартный дистрибутив, знания о нём не привязаны к бэкенду; он уже используется в проекте.
+- **Цена:** ещё один процесс на пути телеметрии: упавший коллектор — это пропавшая телеметрия (SDK сервисов держат её в ограниченном буфере, что не влезло — теряется). Двойной коллектор (наш + встроенный в `otel-lgtm`) — пока бэкенд `otel-lgtm`. Образ contrib большой. Публичная ручка `/otlp` требует лимитов в проде.
 ---
 
 ## 12. План работ и критерии готовности
@@ -1297,7 +1350,7 @@ flowchart LR
 | **M2. Надёжность** | Правило `Redelivered` → `AttemptLost`; ретраи per-job с backoff через `retrying` + `due_at` (новые строки `job_attempts`); self-fencing при потере соединения (ADR-19); graceful shutdown; песочница **bwrap** (§6.3); границы `timeoutSeconds`/`maxAttempts`/`backoffSeconds` в API (§7) | `kill -9` воркера посреди job-а с `max_attempts=2` → job доделывает другой воркер; с `max_attempts=1` → `lost`, команда **не** запускается повторно; отрезанный от RabbitMQ воркер убивает процесс; остановка воркера (`docker compose stop`) во время короткого job-а → job доделан (`succeeded`), во время длинного → `failed` с `error = worker_shutdown` за ≤ 40 с, контейнер завершается сам, без SIGKILL; в job-е `ps aux` показывает только его процессы, запись вне workdir и `/tmp` запрещена, `curl` наружу работает |
 | **M3. Cancel + логи + воркеры** | `CancelJobRequested` → `CancelJob` (fanout); логи через RabbitMQ Stream; SSE логов и событий; heartbeat-ы и `/api/workers` | Cancel запущенного `sleep 60` (команда не перехватывает SIGTERM): от `POST …/cancel` до пустой cgroup попытки ≤ 2 с, до статуса `canceled` ≤ 2 с при доступном stream (иначе + `LogFlushTimeout`, §13); с `trap '' TERM` отмена занимает kill grace (10 с) + `cgroup.kill` (§13), job тоже → `canceled`; cancel `scheduled` job-а → `canceled` без попытки (`attempts: []`); строки логов появляются в `curl -N` за < 1 с, поток закрывается сам после конца job-а (событие `end`); история логов всех попыток доступна страницами из архива (`GET /api/jobs/{id}/logs`), SSE отдаёт хвост, не попавший в архив, и live — без пропусков на стыке; архив переживает рестарт координатора (повтор пачек не даёт дублей); `/api/workers` показывает 3 воркера после `--scale worker=3` и 2 через ≤ 20 с после `kill` одного (heartbeat 5 с + окно «живой» 15 с) |
 | **M4. Angular UI** | 4 страницы (§8.6); клиент из `openapi.json` в репозитории (ADR-33); общий кеш job-ов и одно подключение к потоку событий (ADR-32); interceptors (§8.3); тема «системная / светлая / тёмная»; интерфейс на русском и английском, переключатель языка (§8.5); Vitest и джоб `ui` в CI; Playwright-сценарий — локально | Весь сценарий M1–M3 можно пройти мышкой: создать job (сразу и с `startAt`, at-most-once и at-least-once), увидеть смену статуса в списке и карточке без перезагрузки, live-логи с историей при прокрутке вверх без повторов и пропусков на стыке, отменить запущенный и отложенный job, увидеть живых воркеров; `npm run e2e` проходит это против `docker compose --profile full` 3 раза подряд; событие одного job-а перерисовывает одну строку (профайлер, §8.4); в CI зелёные lint, test, build UI и проверка `openapi.json` |
-| **M5. Observability** | Сквозной трейс (MassTransit + свой `ActivitySource`); метрики и алерты из §9; дашборд | В Tempo один трейс от POST до финального статуса; на дашборде schedule lag p95, throughput, длины очередей |
+| **M5. Observability** | Трейсы job-а: контекст `POST` в `jobs.trace_parent`, спаны Dispatcher-а с links (ADR-35), MassTransit + свой `ActivitySource`; единый коллектор вместо `rabbitmq-scraper` (ADR-36); метрики и алерты из §9; дашборд | В Tempo трейс попытки идёт от `dispatch job` до финального `JobStatusChanged` через saga, `RunJob` и worker, link из него ведёт на трейс `POST /api/jobs`; TraceQL по `taskflow.job.id` находит трейс создания и трейс каждой попытки (`exit 1` с `maxAttempts = 2` и `retryOn: ["failed"]` → 3 трейса); пустые тики Dispatcher-а трейсов не дают; на дашборде schedule lag p95, throughput, длины очередей |
 | **M6. k3d** | kustomize; RabbitMQ Cluster Operator (3 узла); 2 координатора, 3 воркера; Ingress; **Argo CD** (dev + prod, Image Updater, `release.yml`) | Rolling update координаторов без потери job-ов; `kubectl delete pod` воркера → поведение как в M2; merge в `master` сам доезжает до `taskflow-dev`; тег `v0.6.0` → PR → merge → `taskflow-prod` |
 
 **Backlog после MVP** (примерно по ценности): DAG задач (§15) → lease попытки в saga (зависший воркер) → concurrency-слоты на воркере → скачивание ресурсов → cgroups-лимиты → архив логов дольше 7 дней в MinIO → KEDA → cron → приоритеты → Keycloak → CloudNativePG.
@@ -1358,7 +1411,7 @@ flowchart LR
 | `Span<T>`/`Memory<T>` | Разбор потока stdout на строки без лишних аллокаций | `std::span` |
 | Source generators (STJ, `LibraryImport`) | Сериализация, interop | constexpr/шаблонная кодогенерация |
 | `TimeProvider` / `FakeTimeProvider` | Тестируемость таймаутов | инъекция часов |
-| `Activity` / `Meter` | Трейсы и метрики | — |
+| `Activity` / `Meter`, `ActivityContext` / `ActivityLink` | Трейсы и метрики; контекст через строку `jobs` в Dispatcher-е (ADR-35) | `Activity.Current` — `AsyncLocal<T>`: как `thread_local`, но идёт за продолжением `await`, а не за потоком |
 | EF Core: LINQ, change tracking, миграции | `TaskFlow.Persistence`, saga-репозиторий | ORM (ODB, sqlpp11), но с отслеживанием изменений и генерацией SQL из выражений |
 | State machine MassTransit | `JobStateMachine`, `RunStateMachine` | Boost.SML / Boost.Statechart, только состояние живёт в БД |
 
@@ -1409,6 +1462,7 @@ Idempotency-Key: …            (один ключ на весь run)
 - Новая saga `RunState` (таблица `runs`): `CorrelationId` = RunId, `CurrentState` (`running` / `succeeded` / `failed` / `canceled`), `Name`, `CreatedAt`, `FinishedAt`.
 - В `JobState` добавляются `RunId` (nullable), `TaskKey`, `TriggerRule`; новые состояния `blocked`, `upstream_failed`, `skipped`. Состояние saga хранится строкой, поэтому enum в БД менять не нужно.
 - Таблица `job_edges (run_id, parent_id, child_id)`, PK `(parent_id, child_id)`, индекс по `child_id`; уникальный индекс `(run_id, task_key)` на `jobs`.
+- `trace_parent` задач run-а — контекст `POST /api/runs` (ADR-35): все задачи run-а ссылаются на трейс его создания.
 
 Одиночный job — это job с `RunId = null`; для него ничего не меняется.
 
@@ -1497,6 +1551,8 @@ UI:
 13. Как раздавать UI в проде: gateway или Ingress (статика, `/api` → coordinator, HTTP/2, SSE без буферизации, локали `/ru/` и `/en/`, §8.7)? Решить не позже M6. В compose решено с v1.21: шлюз Caddy (§10.1), его правила — образец.
 14. Хранить ли позиции узлов DAG-а на сервере (вместе с run-ом или шаблоном) или раскладывать граф заново при каждом открытии (§15.7)?
 15. Нужно ли событию `job-updated` поле `runId`, чтобы страница run-а узнавала свои job-ы без дополнительного запроса (§15.7, ADR-31)?
+16. Бэкенд телеметрии в k3d: тот же `otel-lgtm` или раздельные Prometheus / Loki / Tempo / Grafana (Helm-чарты: правила Prometheus и Alertmanager, exemplars, service graph Tempo)? С этим связано, где живут алерты §9: Grafana-managed (provisioning из YAML, работает в `otel-lgtm` как есть) или правила Prometheus с `promtool test rules` в CI. Где живут алерты — решить в M5; бэкенд k3d — не позже M6. Jaeger вместо Tempo проверяется в одноразовой ветке в конце M5 (ещё один exporter в коллекторе, в `master` не попадает); если подойдёт — новой версией спеки.
+17. Трейсы из браузера: OTel JS Web SDK (OTLP/HTTP на `/otlp`) или Grafana Faro? `EventSource` не передаёт заголовки, поэтому SSE-подключения в трейс UI не попадут при любом выборе.
 
 ---
 
@@ -1504,7 +1560,8 @@ UI:
 
 | Версия | Дата | Изменения |
 |---|---|---|
-| **v1.21** | 2026-12-22 | Английская версия UI (#151, PR #152): обе локали в одной сборке по путям `/ru/` и `/en/`, перевод `messages.en.json`, сборка падает на непереведённой строке, `npm run i18n:check`, уникальные id сообщений, переключатель языка рядом с темой с выбором в cookie `tf-locale` (§8.5); `npm run start:en`, требования к раздаче локалей: `index.html` только для маршрутов, редирект без префикса по cookie / `Accept-Language` с `Vary`, кеш хешированных файлов (§8.7); в compose UI и API раздаёт шлюз `gateway`, образ собирает UI сам (§10.1); английская версия убрана из backlog (§1.2); M4 (§12); ADR-34 — уточнение; вопрос 13 — решён для compose (§16) |
+| **v1.22** | 2026-12-23 | Трейсы через Dispatcher (ADR-35): `jobs.trace_parent` — W3C-контекст запроса `POST`, пишет только API (§5.1, §5.3); спан `dispatch job` — корень трейса попытки с links на `POST` и тик, пустой тик не трейсится, Npgsql без родителя не трейсится (§5.4); у job-а трейсы создания, каждой попытки и cancel, атрибут `taskflow.job.id` (§9); M5 — новый DoD по трейсам (§12); `ActivityContext`/`ActivityLink` (§14); `trace_parent` задач run-а (§15.3). Единый OTel Collector (ADR-36): единственная точка входа OTLP, вместо `rabbitmq-scraper` скрейпит RabbitMQ, бэкенд — `otel-lgtm` за ним, фиксированные версии образов, `/otlp` на шлюзе для браузера (§2.1, §9, §10.1); `otel-collector` в k8s, метрики RabbitMQ с каждого узла (§10.2); M5 (§12); вопросы 16 (бэкенд k3d, алерты, Jaeger в одноразовой ветке) и 17 (SDK трейсов браузера) (§16) |
+| v1.21 | 2026-12-22 | Английская версия UI (#151, PR #152): обе локали в одной сборке по путям `/ru/` и `/en/`, перевод `messages.en.json`, сборка падает на непереведённой строке, `npm run i18n:check`, уникальные id сообщений, переключатель языка рядом с темой с выбором в cookie `tf-locale` (§8.5); `npm run start:en`, требования к раздаче локалей: `index.html` только для маршрутов, редирект без префикса по cookie / `Accept-Language` с `Vary`, кеш хешированных файлов (§8.7); в compose UI и API раздаёт шлюз `gateway`, образ собирает UI сам (§10.1); английская версия убрана из backlog (§1.2); M4 (§12); ADR-34 — уточнение; вопрос 13 — решён для compose (§16) |
 | v1.20 | 2026-12-22 | Итоги M4 по UI (#115, #119, #132, #134, #136, #138–#140; PR #137, #141–#147): тема между вкладками, настройки редактора в `localStorage`, отступы и автодополнение bash, ленивые раскладки Vim/Emacs (§8.1); unit-тесты UI без переводимого текста (§8.5); Jobs — строки вне фильтра приглушаются, завершённые уходят перезапросом, остальные — по плашке «Обновить», плашки внизу экрана, перезапрос первой страницы после долгого отсутствия; New job — две колонки по ширине формы, сводка «время не задано»; Job details — заголовок вкладки по команде, вкладки попыток вместо разделителей, бюджет 9 000 + 1 000 строк без дублей, позиция при вытеснении (§8.6); §13 |
 | v1.19.4 | 2026-12-22 | Итоги #128 (PR #129): в профиле `full` перед координаторами шлюз `gateway` (Caddy) на `TASKFLOW_API_PORT` (по умолчанию 8080) — один адрес для UI и людей, балансировка по репликам, ожидание реплики при рестарте, SSE без буферизации; прямые порты реплик — `8081–8085`, для отладки и e2e (§10.1); dev-прокси UI по умолчанию — на шлюз (§8.7) |
 | v1.19.3 | 2026-12-22 | Итоги #109 (PR #123): имена SSE-событий — машиночитаемая часть контракта, расширение `x-sse-events` у `text/event-stream`, UI сверяет с ним свои потоки тестом (§7, §8.1); клиент — функции на операцию с Observable, генерация и перед `lint` (§8.1); `provideHttpClient` без `withFetch` (fetch — по умолчанию в Angular 22), ошибки HTTP вызывающему — `ApiError` (§8.3) |
