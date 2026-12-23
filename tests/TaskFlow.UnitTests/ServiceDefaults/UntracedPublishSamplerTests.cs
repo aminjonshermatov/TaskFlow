@@ -58,6 +58,7 @@ public sealed class UntracedPublishSamplerTests
       .AddSingleton(new Probe(heartbeatConsumed, jobDueConsumed))
       .AddMassTransit(x =>
       {
+        x.DisableUsageTelemetry();
         x.AddConsumer<HeartbeatProbeConsumer>();
         x.AddConsumer<JobDueProbeConsumer>();
         x.UsingInMemory((ctx, cfg) => cfg.ConfigureEndpoints(ctx));

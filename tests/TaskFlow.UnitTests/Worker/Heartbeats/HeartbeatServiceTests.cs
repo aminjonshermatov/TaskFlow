@@ -137,14 +137,18 @@ public sealed class HeartbeatServiceTests
       .Build();
     return new ServiceCollection()
       .AddSingleton<IConfiguration>(configuration)
-      .AddMassTransitTestHarness(cfg => cfg.UsingInMemory((ctx, bus) =>
+      .AddMassTransitTestHarness(cfg =>
       {
-        if (failing is not null)
+        cfg.DisableUsageTelemetry();
+        cfg.UsingInMemory((ctx, bus) =>
         {
-          bus.ConfigurePublish(p => p.UseFilter(failing));
-        }
-        bus.ConfigureEndpoints(ctx);
-      }))
+          if (failing is not null)
+          {
+            bus.ConfigurePublish(p => p.UseFilter(failing));
+          }
+          bus.ConfigureEndpoints(ctx);
+        });
+      })
       .AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance)
       .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
       .AddSingleton(new WorkerIdentity(WorkerId))

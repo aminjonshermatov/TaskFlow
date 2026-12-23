@@ -124,6 +124,7 @@ public static class ServiceDefaultsExtensions
     builder.Services.AddMassTransit(configure =>
     {
       configureBus?.Invoke(configure);
+      configure.DisableUsageTelemetry();
       configure.ApplyHealthCheckOptions();
       configure.SetKebabCaseEndpointNameFormatter();
       configure.UsingRabbitMq((ctx, cfg) =>
