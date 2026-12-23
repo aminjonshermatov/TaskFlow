@@ -67,13 +67,16 @@ public sealed class StateGaugesTests(InfraFixture infra)
   }
 
   [Fact]
-  public async Task Running_service_reports_the_snapshot_through_the_gauges()
+  public async Task Running_service_reports_the_snapshot_with_the_configured_alive_window()
   {
-    using var host = await BuildMigratedHostAsync();
+    using var host = await BuildMigratedHostAsync(new Dictionary<string, string?>
+    {
+      ["Workers:AliveWindow"] = "00:10:00",
+    });
     await SeedAsync(host.Services, db =>
     {
       db.Workers.Add(Worker("w-1", Now()));
-      db.Workers.Add(Worker("w-2", Now()));
+      db.Workers.Add(Worker("w-2", Now().AddMinutes(-2)));
     });
     using var workersAlive = new MetricCollector<long>(
       host.Services.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, StateGauges.WorkersAliveName);
@@ -105,9 +108,9 @@ public sealed class StateGaugesTests(InfraFixture infra)
     return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
   }
 
-  private async Task<IHost> BuildMigratedHostAsync()
+  private async Task<IHost> BuildMigratedHostAsync(IReadOnlyDictionary<string, string?>? settings = null)
   {
-    var host = await infra.BuildHostAsync(services =>
+    var host = await infra.BuildHostAsync(settings ?? new Dictionary<string, string?>(), services =>
     {
       services.AddWorkerRegistry();
       services.AddStateGauges();
