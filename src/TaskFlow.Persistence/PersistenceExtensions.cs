@@ -19,7 +19,7 @@ public static class PersistenceExtensions
     builder.Services.AddDbContextPool<TaskFlowDbContext>((serviceProvider, optionsBuilder) =>
     {
       var pgOptions = serviceProvider.GetRequiredService<IOptions<PostgresOptions>>().Value;
-      TaskFlowDbContext.ConfigureOptions(optionsBuilder, pgOptions.ConnectionString);
+      TaskFlowDbContext.ConfigureOptions(optionsBuilder, pgOptions.ConnectionString, NpgsqlTracing.Configure);
     });
 
     return builder;

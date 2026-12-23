@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using MassTransit;
 
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -7,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Coordinator.Logs;
 using TaskFlow.Persistence;
+using TaskFlow.ServiceDefaults;
 
 namespace TaskFlow.Coordinator.Jobs.Http;
 
@@ -85,12 +88,14 @@ public static class JobEndpointRouteBuilderExtensions
     switch (result)
     {
       case SubmitJobResult.Created created:
+        TagJob(created.Job.CorrelationId);
         return TypedResults.CreatedAtRoute(
           JobHttpResponse.FromDomain(created.Job),
           GetJobRouteName,
           new { jobId = created.Job.CorrelationId });
 
       case SubmitJobResult.Replayed replayed:
+        TagJob(replayed.Job.CorrelationId);
         httpContext.Response.Headers[IdempotencyHeaders.Replayed] = "true";
         return TypedResults.Ok(JobHttpResponse.FromDomain(replayed.Job));
 
@@ -104,6 +109,9 @@ public static class JobEndpointRouteBuilderExtensions
         throw new InvalidOperationException($"Unexpected submit result: {result}");
     }
   }
+
+  private static void TagJob(Guid jobId) =>
+    Activity.Current?.SetTag(OtelConstants.JobIdTag, jobId.ToString());
 
   private static ValidationProblem IdempotencyKeyProblem(string error) =>
     TypedResults.ValidationProblem(new Dictionary<string, string[]>
@@ -182,6 +190,7 @@ public static class JobEndpointRouteBuilderExtensions
       IPublishEndpoint publishEndpoint,
       CancellationToken ct)
   {
+    TagJob(jobId);
     var status = await dbContext.Jobs
       .AsNoTracking()
       .Where(job => job.CorrelationId == jobId)

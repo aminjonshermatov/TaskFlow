@@ -5,6 +5,7 @@ using MassTransit.Monitoring;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
@@ -19,6 +20,7 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
 using TaskFlow.ServiceDefaults.Options;
+using TaskFlow.ServiceDefaults.Tracing;
 
 namespace TaskFlow.ServiceDefaults;
 
@@ -58,6 +60,9 @@ public static class ServiceDefaultsExtensions
       .WithTracing(tracing =>
       {
         tracing
+          .SetSampler(serviceProvider => new ParentBasedSampler(new UntracedPublishSampler(
+            serviceProvider.GetRequiredService<IOptions<UntracedPublishOptions>>().Value.MessageTypes,
+            RootSampler.FromConfiguration(serviceProvider.GetRequiredService<IConfiguration>()))))
           .AddSource(OtelConstants.TaskFlow)
           .AddSource(DiagnosticHeaders.DefaultListenerName)
           .AddAspNetCoreInstrumentation(instrumentationOptions =>
@@ -136,6 +141,7 @@ public static class ServiceDefaultsExtensions
             configurator.Password(rabbitMqOptions.Password);
             configurator.Heartbeat(TimeSpan.FromSeconds(rabbitMqOptions.HeartBeatSeconds));
           });
+        cfg.UseConsumeFilter(typeof(JobTagsConsumeFilter<>), ctx);
         cfg.ConfigureEndpoints(ctx);
       });
     });

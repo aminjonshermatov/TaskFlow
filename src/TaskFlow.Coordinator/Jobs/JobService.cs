@@ -6,6 +6,7 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Coordinator.Tracing;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
 
@@ -42,6 +43,7 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
       StartAt = startAt,
       IdempotencyKey = idempotencyKey?.Value,
       RequestHash = requestHash,
+      TraceParent = W3CTraceParent.Format(Activity.Current),
       CreatedAt = now,
       UpdatedAt = now,
     };
@@ -73,11 +75,11 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
         insert into jobs (
           correlation_id, current_state, command, start_at, due_at,
           timeout_seconds, max_attempts, retry_on, backoff_seconds, current_attempt,
-          idempotency_key, request_hash, created_at, updated_at)
+          idempotency_key, request_hash, trace_parent, created_at, updated_at)
         values (
           {job.CorrelationId}, {job.CurrentState}, {job.Command}, {job.StartAt}, {job.DueAt},
           {job.TimeoutSeconds}, {job.MaxAttempts}, {(int)job.RetryOn}, {job.BackoffSeconds}, {job.CurrentAttempt},
-          {job.IdempotencyKey}, {job.RequestHash}, {job.CreatedAt}, {job.UpdatedAt})
+          {job.IdempotencyKey}, {job.RequestHash}, {job.TraceParent}, {job.CreatedAt}, {job.UpdatedAt})
         on conflict do nothing
         returning correlation_id as "Value"
         """)

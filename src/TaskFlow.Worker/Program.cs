@@ -1,4 +1,6 @@
+using TaskFlow.Contracts.Workers;
 using TaskFlow.ServiceDefaults;
+using TaskFlow.ServiceDefaults.Tracing;
 using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
@@ -11,6 +13,7 @@ using TaskFlow.Worker.Protocol;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.AddServiceDefaults();
+builder.Services.AddUntracedPublish<WorkerHeartbeat>();
 builder.AddMessaging(c => c.AddWorkerConsumers());
 
 builder.Services.AddProcessExecution();

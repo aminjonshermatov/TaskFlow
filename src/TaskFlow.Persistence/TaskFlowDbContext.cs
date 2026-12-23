@@ -3,6 +3,8 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
+using Npgsql;
+
 using TaskFlow.Persistence.Entities;
 
 namespace TaskFlow.Persistence;
@@ -16,9 +18,18 @@ public sealed class TaskFlowDbContext(DbContextOptions<TaskFlowDbContext> option
 
   public DbSet<Worker> Workers { get; set; } = null!;
 
-  public static void ConfigureOptions(DbContextOptionsBuilder builder, string connectionString)
+  public static void ConfigureOptions(
+    DbContextOptionsBuilder builder, string connectionString, Action<NpgsqlDataSourceBuilder>? configureDataSource = null)
   {
-    builder.UseNpgsql(connectionString).UseSnakeCaseNamingConvention();
+    builder
+      .UseNpgsql(connectionString, npgsql =>
+      {
+        if (configureDataSource is not null)
+        {
+          npgsql.ConfigureDataSource(configureDataSource);
+        }
+      })
+      .UseSnakeCaseNamingConvention();
   }
   protected override void OnModelCreating(ModelBuilder modelBuilder)
   {

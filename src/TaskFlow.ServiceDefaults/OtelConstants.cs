@@ -4,4 +4,7 @@ public static class OtelConstants
 {
   public const string TaskFlow = "TaskFlow";
   public const string SystemRuntime = "System.Runtime";
+
+  public const string JobIdTag = "taskflow.job.id";
+  public const string JobAttemptTag = "taskflow.job.attempt";
 }

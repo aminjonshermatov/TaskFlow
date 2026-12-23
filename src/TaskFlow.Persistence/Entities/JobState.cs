@@ -41,6 +41,7 @@ public sealed class JobState : SagaStateMachineInstance
 
   public string? IdempotencyKey { get; set; }
   public byte[]? RequestHash { get; set; }
+  public string? TraceParent { get; set; }
 
   public DateTimeOffset CreatedAt { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }
