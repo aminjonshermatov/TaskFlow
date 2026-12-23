@@ -41,8 +41,6 @@ services:
     volumes:
       - lgtm_data:/data
 
-  # The only telemetry endpoint: OTLP from services (localhost:4317 for services run from the IDE)
-  # and from the browser via the gateway (/otlp), plus the RabbitMQ metrics scrape.
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.165.0
     command: [ "--config=/etc/otelcol/config.yaml" ]
