@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -6,10 +7,13 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 
+using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.IntegrationTests.Fixtures;
 using TaskFlow.Persistence;
+using TaskFlow.ServiceDefaults;
 
 namespace TaskFlow.IntegrationTests.Coordinator.Jobs;
 
@@ -67,6 +71,29 @@ public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : ICl
     var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct);
     Assert.NotNull(problem);
     return problem;
+  }
+
+  [Fact]
+  public async Task Metrics_count_created_jobs_and_key_replays_by_result()
+  {
+    var meters = Factory.Services.GetRequiredService<IMeterFactory>();
+    using var submitted = new MetricCollector<long>(meters, OtelConstants.TaskFlow, JobMetrics.SubmittedName);
+    using var replays = new MetricCollector<long>(meters, OtelConstants.TaskFlow, JobMetrics.IdempotentReplaysName);
+    var key = Guid.CreateVersion7().ToString();
+
+    using var created = await PostAsync(ValidBody, key);
+    using var replayed = await PostAsync(ValidBody, key);
+    using var mismatch = await PostAsync("""{"command":"echo other","timeoutSeconds":10}""", key);
+
+    Assert.Equal(
+      (HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.UnprocessableEntity),
+      (created.StatusCode, replayed.StatusCode, mismatch.StatusCode));
+    Assert.Equal(1, submitted.GetMeasurementSnapshot().Sum(m => m.Value));
+    var byResult = replays.GetMeasurementSnapshot()
+      .GroupBy(m => (string?)m.Tags[JobMetrics.ResultTag] ?? "")
+      .ToDictionary(g => g.Key, g => g.Sum(m => m.Value));
+    Assert.Equal(1, byResult[JobMetrics.Replayed]);
+    Assert.Equal(1, byResult[JobMetrics.Mismatch]);
   }
 
   private async Task<int> CountJobsAsync(string? idempotencyKey = null)

@@ -1,5 +1,8 @@
+using System.Diagnostics.Metrics;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
@@ -12,6 +15,7 @@ using TaskFlow.IntegrationTests.Fixtures;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
 using TaskFlow.Persistence.Options;
+using TaskFlow.ServiceDefaults;
 
 namespace TaskFlow.IntegrationTests.Coordinator.Dispatching;
 
@@ -107,6 +111,20 @@ public sealed class JobDispatcherTests(InfraFixture infra)
     time.Advance(TimeSpan.FromSeconds(1));
     Assert.Equal(1, await DispatchOnceAsync(host.Services, 50, Ct));
     Assert.Null(await GetDueAtAsync(host.Services, jobIds[0], Ct));
+  }
+
+  [Fact]
+  public async Task Dispatched_counts_committed_jobs_only()
+  {
+    using var host = await infra.BuildHostAsync(services => services.AddJobDispatcher(), Ct);
+    using var dispatched = new MetricCollector<long>(
+      host.Services.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, JobMetrics.DispatchedName);
+    await SeedJobsAsync(host.Services, 3, Ct);
+
+    Assert.Equal(3, await DispatchOnceAsync(host.Services, 50, Ct));
+    Assert.Equal(0, await DispatchOnceAsync(host.Services, 50, Ct));
+
+    Assert.Equal(3, Assert.Single(dispatched.GetMeasurementSnapshot()).Value);
   }
 
   private static async Task<int> DispatchOnceAsync(IServiceProvider serviceProvider, int batchSize, CancellationToken ct)
