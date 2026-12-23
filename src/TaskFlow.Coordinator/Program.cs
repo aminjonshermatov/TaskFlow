@@ -8,6 +8,7 @@ using TaskFlow.Coordinator.Events.Http;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Coordinator.Logs;
+using TaskFlow.Coordinator.Monitoring;
 using TaskFlow.Coordinator.Workers;
 using TaskFlow.Persistence;
 using TaskFlow.ServiceDefaults;
@@ -37,6 +38,7 @@ builder.Services.AddLogArchive();
 builder.Services.AddJobLogStreaming();
 builder.Services.AddJobStatusHub();
 builder.Services.AddWorkerRegistry();
+builder.Services.AddStateGauges();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DatabaseUnavailableExceptionHandler>();
