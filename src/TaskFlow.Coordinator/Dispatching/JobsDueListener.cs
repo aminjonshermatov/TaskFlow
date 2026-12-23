@@ -24,15 +24,18 @@ internal sealed partial class JobsDueListener(
       TcpKeepAliveTime = 10,
       TcpKeepAliveInterval = 10,
       TcpKeepAlive = true,
+      Pooling = false,
     };
+    var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionStringBuilder.ConnectionString);
+    NpgsqlTracing.Configure(dataSourceBuilder);
+    await using var dataSource = dataSourceBuilder.Build();
 
     var delay = _dispatcherOptions.JobsDueListenerInitialDelay;
     while (!ct.IsCancellationRequested)
     {
       try
       {
-        await using var connection = new NpgsqlConnection(connectionStringBuilder.ConnectionString);
-        await connection.OpenAsync(ct);
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
 
         connection.Notification += (_, _) => wakeSignal.Set();
         await using (var cmd = new NpgsqlCommand($"""listen {PostgresConstants.JobsDueNotificationName}""", connection))
