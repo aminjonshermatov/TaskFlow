@@ -422,6 +422,7 @@ public sealed class RunJobConsumerTests
     return new ServiceCollection()
       .AddMassTransitTestHarness(cfg =>
       {
+        cfg.DisableUsageTelemetry();
         cfg.AddConsumer<RunJobConsumer, RunJobConsumerDefinition>(c =>
         {
           if (redelivered)
