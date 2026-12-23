@@ -69,6 +69,7 @@ internal sealed partial class RunJobConsumer(
     }
 
     using var _ = running;
+    using var busy = metrics.Busy();
     using var fence = connectionWatcher.Watch(ctx.ReceiveContext);
 
     await ctx.Publish(
@@ -84,7 +85,9 @@ internal sealed partial class RunJobConsumer(
     using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.JobDeadline, running.Canceled);
     using var killCts = CancellationTokenSource.CreateLinkedTokenSource(ct, fence.Lost);
     await using var logs = logPumps.Start(job.JobId, job.Attempt);
+    var runStartedAt = timeProvider.GetTimestamp();
     var result = await runner.RunAsync(request, logs, stopCts.Token, killCts.Token);
+    var runDuration = timeProvider.GetElapsedTime(runStartedAt);
 
     if (fence.IsLost)
     {
@@ -106,6 +109,7 @@ internal sealed partial class RunJobConsumer(
       }
     }
 
+    metrics.Duration(runDuration, result.Result);
     await logs.FinishAsync();
     await ctx.Publish(
       new JobFinished(

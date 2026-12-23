@@ -1,10 +1,13 @@
+using System.Diagnostics.Metrics;
 using System.Globalization;
 
 using BenchmarkDotNet.Attributes;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using TaskFlow.Contracts.Logs;
+using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Logs;
 
@@ -16,6 +19,7 @@ public class LogPumpBenchmarks
   private const int Lines = 100_000;
 
   private readonly string[] _lines = [.. Enumerable.Range(0, Lines).Select(i => i.ToString(CultureInfo.InvariantCulture))];
+  private readonly ServiceProvider _provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
 
   [Benchmark]
   public async Task WriteAndFinish()
@@ -24,7 +28,7 @@ public class LogPumpBenchmarks
     await using var pump = new LogPump(
       Guid.CreateVersion7(), 1, publisher,
       new LogPumpOptions { BufferCapacity = Lines, MaxBytesPerAttempt = 1L << 30, FlushTimeout = TimeSpan.FromSeconds(30) },
-      TimeProvider.System, NullLogger.Instance);
+      TimeProvider.System, new WorkerMetrics(_provider.GetRequiredService<IMeterFactory>()), NullLogger.Instance);
 
     foreach (var line in _lines)
     {

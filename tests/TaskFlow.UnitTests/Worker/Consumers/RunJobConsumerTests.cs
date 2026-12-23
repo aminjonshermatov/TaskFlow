@@ -100,6 +100,8 @@ public sealed class RunJobConsumerTests
     var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
     await using var provider = BuildProvider(runner, out _, redelivered: true);
     using var attemptsLost = AttemptsLostCollector(provider);
+    using var busy = BusyCollector(provider);
+    using var duration = DurationCollector(provider);
     var harness = await provider.StartTestHarness();
     runner.Harness = harness;
     var jobId = Guid.CreateVersion7();
@@ -112,6 +114,47 @@ public sealed class RunJobConsumerTests
     Assert.Empty(Published<JobStarted>(harness));
     Assert.Empty(Published<JobFinished>(harness));
     Assert.Equal(1, Assert.Single(attemptsLost.GetMeasurementSnapshot()).Value);
+    Assert.Empty(busy.GetMeasurementSnapshot());
+    Assert.Empty(duration.GetMeasurementSnapshot());
+  }
+
+  [Theory]
+  [InlineData(JobResult.Succeeded, "succeeded")]
+  [InlineData(JobResult.Failed, "failed")]
+  [InlineData(JobResult.TimedOut, "timed_out")]
+  public async Task Executed_attempt_records_its_duration_by_result_and_is_busy_only_while_running(JobResult result, string resultName)
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(result, ExitCode: null, Error: null));
+    await using var provider = BuildProvider(runner, out _);
+    using var busy = BusyCollector(provider);
+    using var duration = DurationCollector(provider);
+    var harness = await provider.StartTestHarness();
+    runner.Harness = harness;
+    long busyDuringRun = 0;
+    runner.OnRun = () => busyDuringRun = busy.GetMeasurementSnapshot().Sum(m => m.Value);
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    Assert.Equal(1, busyDuringRun);
+    Assert.Equal(0, busy.GetMeasurementSnapshot().Sum(m => m.Value));
+    var measurement = Assert.Single(duration.GetMeasurementSnapshot());
+    Assert.Equal(RunDuration.TotalSeconds, measurement.Value);
+    Assert.Equal(resultName, measurement.Tags[WorkerMetrics.ResultTag]);
+  }
+
+  [Fact]
+  public async Task Runner_that_throws_leaves_the_worker_idle()
+  {
+    var runner = new ScriptedProcessRunner((_, _, _) => throw new InvalidOperationException("runner broke"));
+    await using var provider = BuildProvider(runner, out _);
+    using var busy = BusyCollector(provider);
+    var harness = await provider.StartTestHarness();
+
+    var exception = await ConsumeWithResultAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    Assert.NotNull(exception);
+    Assert.Equal(2, busy.GetMeasurementSnapshot().Count);
+    Assert.Equal(0, busy.GetMeasurementSnapshot().Sum(m => m.Value));
   }
 
   [Fact]
@@ -411,6 +454,12 @@ public sealed class RunJobConsumerTests
 
   private static MetricCollector<long> AttemptsLostCollector(IServiceProvider provider) =>
     new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.AttemptsLostName);
+
+  private static MetricCollector<long> BusyCollector(IServiceProvider provider) =>
+    new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.BusyName);
+
+  private static MetricCollector<double> DurationCollector(IServiceProvider provider) =>
+    new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.DurationName);
 
   private static ServiceProvider BuildProvider(IProcessRunner runner, out FakeTimeProvider time, bool redelivered = false, IHostApplicationLifetime? lifetime = null, IConnectionWatcher? watcher = null)
   {

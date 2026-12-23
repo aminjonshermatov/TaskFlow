@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 using TaskFlow.Coordinator.Dispatching;
+using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Options;
 using TaskFlow.Coordinator.Sagas;
 using TaskFlow.Persistence;
@@ -31,6 +32,7 @@ internal static class ServiceCollectionExtensions
       services.AddHostedService<JobsDueListener>();
       services.AddSingleton<WakeSignal>();
       services.AddScoped<IDueJobDispatcher, DueJobDispatcher>();
+      services.AddJobMetrics();
 
       services
         .AddOptions<DispatcherOptions>()
@@ -49,6 +51,7 @@ internal static class ServiceCollectionExtensions
   {
     public IBusRegistrationConfigurator AddJobSaga()
     {
+      configurator.AddJobMetrics();
       configurator
         .AddSagaStateMachine<JobStateMachine, JobState, JobStateSagaDefinition>()
         .EntityFrameworkRepository(r =>
