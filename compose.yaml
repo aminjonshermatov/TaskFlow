@@ -32,21 +32,26 @@ services:
       retries: 5
       start_period: 20s
 
+  # Backend behind the collector (spec §9, ADR-36): only otel-collector sends OTLP to it,
+  # so its OTLP ports are not published. Grafana: http://localhost:3000
   lgtm:
-    image: grafana/otel-lgtm:latest
+    image: grafana/otel-lgtm:0.41.1
     ports:
       - "3000:3000"
-      - "4317:4317"
-      - "4318:4318"
     volumes:
       - lgtm_data:/data
 
-  rabbitmq-scraper:
-    image: otel/opentelemetry-collector-contrib:latest
+  # The only telemetry endpoint: OTLP from services (localhost:4317 for services run from the IDE)
+  # and from the browser via the gateway (/otlp), plus the RabbitMQ metrics scrape.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.165.0
     command: [ "--config=/etc/otelcol/config.yaml" ]
+    ports:
+      - "4317:4317"
+      - "4318:4318"
     volumes:
       - type: bind
-        source: ./deploy/compose/otelcol/rabbitmq-scrape.yaml
+        source: ./deploy/compose/otelcol/config.yaml
         target: /etc/otelcol/config.yaml
         read_only: true
     depends_on:
@@ -79,7 +84,7 @@ services:
       dockerfile: src/TaskFlow.Coordinator/Dockerfile
     environment:
       <<: [*rabbitmq-env, *postgres-env]
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       RabbitMq__StreamPort: "5552"
       RabbitMq__StreamAddressResolver: "true"
     ports:
@@ -114,7 +119,7 @@ services:
       dockerfile: src/TaskFlow.Worker/Dockerfile
     environment:
       <<: *rabbitmq-env
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       RabbitMq__StreamPort: "5552"
       RabbitMq__StreamAddressResolver: "true"
     ports:
@@ -172,7 +177,7 @@ services:
       dockerfile: src/TaskFlow.Migrator/Dockerfile
     environment:
       <<: [*rabbitmq-env, *postgres-env]
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
     depends_on:
       postgres:
         condition: service_healthy

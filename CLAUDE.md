@@ -39,7 +39,7 @@ Projects live in `src/` and the solution is `TaskFlow.slnx`. Until M0 is done, `
 dotnet build TaskFlow.slnx
 dotnet test TaskFlow.slnx
 dotnet format TaskFlow.slnx --verify-no-changes
-docker compose up postgres rabbitmq lgtm migrator      # infra for local dev
+docker compose up postgres rabbitmq lgtm otel-collector migrator      # infra for local dev
 docker compose --profile full up --build --scale worker=3   # everything in containers; UI (ru/en) and API at http://localhost:8080
 dotnet ef migrations add <Name> --project src/TaskFlow.Persistence   # new migration (dotnet tool restore first)
 
