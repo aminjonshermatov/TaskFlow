@@ -1,14 +1,20 @@
+using System.Diagnostics.Metrics;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 using TaskFlow.Contracts.Logs;
+using TaskFlow.ServiceDefaults;
 using TaskFlow.UnitTests.Fixtures;
+using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Logs;
 
 namespace TaskFlow.UnitTests.Worker.Logs;
 
-public sealed class LogPumpTests
+public sealed class LogPumpTests : IDisposable
 {
   private const int Attempt = 2;
 
@@ -17,6 +23,20 @@ public sealed class LogPumpTests
 
   private readonly FakeTimeProvider _time = new();
   private readonly RecordingLogBatchPublisher _publisher = new();
+  private readonly ServiceProvider _metricsProvider = new ServiceCollection().AddMetrics().BuildServiceProvider();
+  private readonly MetricCollector<long> _dropped;
+
+  public LogPumpTests()
+  {
+    _dropped = new MetricCollector<long>(
+      _metricsProvider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.LogLinesDroppedName);
+  }
+
+  public void Dispose()
+  {
+    _dropped.Dispose();
+    _metricsProvider.Dispose();
+  }
 
   private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -24,8 +44,14 @@ public sealed class LogPumpTests
   {
     var options = new LogPumpOptions();
     configure?.Invoke(options);
-    return new LogPump(JobId, Attempt, _publisher, options, _time, NullLogger.Instance);
+    var metrics = new WorkerMetrics(_metricsProvider.GetRequiredService<IMeterFactory>());
+    return new LogPump(JobId, Attempt, _publisher, options, _time, metrics, NullLogger.Instance);
   }
+
+  private long Dropped(LogDropReason reason) =>
+    _dropped.GetMeasurementSnapshot()
+      .Where(m => Equals(m.Tags[WorkerMetrics.ReasonTag], WorkerMetrics.ReasonName(reason)))
+      .Sum(m => m.Value);
 
   private static async Task WriteAsync(LogPump pump, OutputStream stream, IEnumerable<string> lines)
   {
@@ -148,6 +174,9 @@ public sealed class LogPumpTests
     Assert.Contains(lines, l => l is { Stream: LogStream.Stderr, Text: "[dropped 2 lines]" });
     Assert.DoesNotContain(lines, l => l.Text is "100" or "200");
     Assert.True(_publisher.Batches[^1].IsLast);
+    Assert.Equal(7, Dropped(LogDropReason.Buffer));
+    Assert.Equal(0, Dropped(LogDropReason.Send));
+    Assert.Equal(0, Dropped(LogDropReason.Flush));
   }
 
   [Fact]
@@ -183,6 +212,32 @@ public sealed class LogPumpTests
     await pump.FinishAsync();
 
     Assert.True(_publisher.Batches[^1].IsLast);
+    Assert.Equal(100, Dropped(LogDropReason.Send));
+    Assert.Equal(0, Dropped(LogDropReason.Flush));
+  }
+
+  [Fact]
+  public async Task Lines_never_handed_to_the_stream_before_the_flush_timeout_count_as_flush()
+  {
+    _publisher.SendGate = new TaskCompletionSource().Task;
+    await using var pump = CreatePump(o =>
+    {
+      o.BatchSize = 10;
+      o.FlushTimeout = TimeSpan.FromSeconds(2);
+    });
+    await WriteAsync(pump, OutputStream.Stdout, Numbers(1, 25));
+    await _publisher.WaitUntilAsync(b => b.Count == 1, Ct);
+
+    var finish = pump.FinishAsync();
+    while (!finish.IsCompleted)
+    {
+      _time.Advance(TimeSpan.FromMilliseconds(500));
+      await Task.Delay(TimeSpan.FromMilliseconds(10), Ct);
+    }
+    await finish;
+
+    Assert.Equal(25, Dropped(LogDropReason.Flush));
+    Assert.Equal(0, Dropped(LogDropReason.Send));
   }
 
   [Fact]
@@ -203,6 +258,7 @@ public sealed class LogPumpTests
     await finish;
 
     Assert.InRange(_time.GetUtcNow() - started, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(3));
+    Assert.Equal(64, Dropped(LogDropReason.Send) + Dropped(LogDropReason.Flush));
   }
 
   [Fact]

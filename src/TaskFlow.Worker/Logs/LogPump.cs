@@ -1,6 +1,7 @@
 using System.Text;
 
 using TaskFlow.Contracts.Logs;
+using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 
 namespace TaskFlow.Worker.Logs;
@@ -36,6 +37,11 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
 
   private int _finishing;
   private int _failedBatches;
+  private long _failedLines;
+  private long _bufferedLines;
+  private long _sentLines;
+
+  private readonly WorkerMetrics _metrics;
 
   public LogPump(
     Guid jobId,
@@ -43,6 +49,7 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
     ILogBatchPublisher publisher,
     LogPumpOptions options,
     TimeProvider timeProvider,
+    WorkerMetrics metrics,
     ILogger logger)
   {
     _jobId = jobId;
@@ -50,6 +57,7 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
     _publisher = publisher;
     _options = options;
     _timeProvider = timeProvider;
+    _metrics = metrics;
     _logger = logger;
     _startedAt = timeProvider.GetUtcNow();
     _startedTimestamp = timeProvider.GetTimestamp();
@@ -79,6 +87,7 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
           if (!TryAppendDroppedMarker(logStream) || !TryAppend(Line(logStream, line)))
           {
             _dropped[logStream]++;
+            _metrics.LogLinesDropped(1, LogDropReason.Buffer);
           }
           return ValueTask.CompletedTask;
         }
@@ -105,6 +114,7 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
     }
 
     using var deadline = new CancellationTokenSource(_options.FlushTimeout, _timeProvider);
+    var flushTimedOut = false;
     try
     {
       Complete(writeEndMarker: true);
@@ -112,6 +122,7 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
     }
     catch (OperationCanceledException) when (deadline.IsCancellationRequested)
     {
+      flushTimedOut = true;
       LogFlushTimedOut(_jobId, _attempt, _options.FlushTimeout);
     }
     finally
@@ -119,9 +130,14 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
       await StopSenderAsync();
     }
 
+    if (flushTimedOut)
+    {
+      _metrics.LogLinesDropped(_bufferedLines - _sentLines, LogDropReason.Flush);
+    }
     if (_failedBatches > 0)
     {
       LogBatchesLost(_jobId, _attempt, _failedBatches);
+      _metrics.LogLinesDropped(_failedLines, LogDropReason.Send);
     }
   }
 
@@ -151,11 +167,13 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
           if (dropped > 0)
           {
             _buffer.Add(Line(stream, DroppedMarker(dropped)));
+            _bufferedLines++;
           }
         }
         if (_truncatedMarkerPending is { } truncatedStream)
         {
           _buffer.Add(Line(truncatedStream, TruncatedMarker));
+          _bufferedLines++;
         }
       }
       Wake();
@@ -180,6 +198,7 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
     }
 
     _buffer.Add(line);
+    _bufferedLines++;
     if (_buffer.Count >= _wakeAt)
     {
       Wake();
@@ -212,7 +231,7 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
 
   private async Task SendLoopAsync(CancellationToken abort)
   {
-    var inFlight = new Queue<Task<bool>>();
+    var inFlight = new Queue<(Task<bool> Confirmation, int Lines)>();
     var batch = new List<LogLine>(_options.BatchSize);
     long batchStartedAt = 0;
     long nextSeq = 0;
@@ -344,26 +363,29 @@ internal sealed partial class LogPump : IOutputSink, IAsyncDisposable
     }
   }
 
-  private async Task<long> SendBatchAsync(List<LogLine> lines, long firstSeq, Queue<Task<bool>> inFlight, CancellationToken abort)
+  private async Task<long> SendBatchAsync(
+    List<LogLine> lines, long firstSeq, Queue<(Task<bool> Confirmation, int Lines)> inFlight, CancellationToken abort)
   {
     await SendAsync(new LogBatch(_jobId, _attempt, firstSeq, lines), inFlight, abort);
+    _sentLines += lines.Count;
     return firstSeq + lines.Count;
   }
 
-  private async Task SendAsync(LogBatch batch, Queue<Task<bool>> inFlight, CancellationToken abort)
+  private async Task SendAsync(LogBatch batch, Queue<(Task<bool> Confirmation, int Lines)> inFlight, CancellationToken abort)
   {
-    inFlight.Enqueue(await _publisher.SendAsync(batch, abort));
-    while (inFlight.Count > _options.MaxBatchesInFlight || inFlight.TryPeek(out var oldest) && oldest.IsCompleted)
+    inFlight.Enqueue((await _publisher.SendAsync(batch, abort), batch.Lines.Count));
+    while (inFlight.Count > _options.MaxBatchesInFlight || inFlight.TryPeek(out var oldest) && oldest.Confirmation.IsCompleted)
     {
       await CountConfirmationAsync(inFlight.Dequeue());
     }
   }
 
-  private async Task CountConfirmationAsync(Task<bool> confirmation)
+  private async Task CountConfirmationAsync((Task<bool> Confirmation, int Lines) sent)
   {
-    if (!await confirmation)
+    if (!await sent.Confirmation)
     {
       Interlocked.Increment(ref _failedBatches);
+      Interlocked.Add(ref _failedLines, sent.Lines);
     }
   }
 

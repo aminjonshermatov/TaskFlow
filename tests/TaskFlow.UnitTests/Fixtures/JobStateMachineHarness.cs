@@ -1,9 +1,12 @@
+using System.Diagnostics.Metrics;
+
 using MassTransit;
 using MassTransit.Testing;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
+using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Persistence.Entities;
 
 using JobStateMachine = TaskFlow.Coordinator.Sagas.JobStateMachine;
@@ -40,6 +43,8 @@ public sealed class JobStateMachineHarness : IAsyncDisposable
           .InMemoryRepository();
       })
       .AddSingleton<TimeProvider>(time)
+      .AddMetrics()
+      .AddJobMetrics()
       .BuildServiceProvider(validateScopes: true);
 
     try
@@ -53,6 +58,8 @@ public sealed class JobStateMachineHarness : IAsyncDisposable
       throw;
     }
   }
+
+  public IMeterFactory Meters => _provider.GetRequiredService<IMeterFactory>();
 
   public void Seed(Guid jobId, Action<JobState>? configure = null)
   {
