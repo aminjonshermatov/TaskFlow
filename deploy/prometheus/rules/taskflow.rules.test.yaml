@@ -1,0 +1,127 @@
+rule_files:
+  - taskflow.rules.yaml
+
+evaluation_interval: 15s
+
+tests:
+  - name: queued job older than 2 minutes, the max over coordinators counts
+    interval: 15s
+    input_series:
+      - series: 'taskflow_jobs_oldest_queued_age_seconds{instance="coordinator-1"}'
+        values: '0+15x20'
+      - series: 'taskflow_jobs_oldest_queued_age_seconds{instance="coordinator-2"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: JobsWaitingTooLong
+        exp_alerts: []
+      - eval_time: 2m15s
+        alertname: JobsWaitingTooLong
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: A queued job has been waiting for a worker for more than 2 minutes.
+              description: Workers are missing or do not keep up. Check /api/workers and the run-job queue.
+
+  - name: stuck running job fires only after it stays for 1 minute
+    interval: 15s
+    input_series:
+      - series: 'taskflow_jobs_stuck_running{instance="coordinator-1"}'
+        values: '0 0 0 0 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m45s
+        alertname: JobsStuckRunning
+        exp_alerts: []
+      - eval_time: 2m15s
+        alertname: JobsStuckRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: A running job is past its timeout plus grace.
+              description: Its worker hangs with a live connection or a message got lost. Find the job by status running and an old started_at of the current attempt.
+
+  - name: a stuck job that flaps does not fire
+    interval: 15s
+    input_series:
+      - series: 'taskflow_jobs_stuck_running{instance="coordinator-1"}'
+        values: '1 0 1 0 1 0 1 0 1 0 1 0'
+    alert_rule_test:
+      - eval_time: 2m45s
+        alertname: JobsStuckRunning
+        exp_alerts: []
+
+  - name: no live workers while run-job has messages
+    interval: 15s
+    input_series:
+      - series: 'taskflow_workers_alive{instance="coordinator-1"}'
+        values: '2 2 0 0 0 0 0 0 0 0 0 0'
+      - series: 'rabbitmq_detailed_queue_messages{queue="run-job"}'
+        values: '0 0 0 0 3 3 3 3 3 3 3 3'
+    alert_rule_test:
+      - eval_time: 1m45s
+        alertname: NoLiveWorkers
+        exp_alerts: []
+      - eval_time: 2m15s
+        alertname: NoLiveWorkers
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: No live workers while run-job has messages.
+              description: All workers are dead or cannot send heartbeats; queued jobs will not start.
+
+  - name: no live workers with an empty run-job is quiet
+    interval: 15s
+    input_series:
+      - series: 'taskflow_workers_alive{instance="coordinator-1"}'
+        values: '0x20'
+      - series: 'rabbitmq_detailed_queue_messages{queue="run-job"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: NoLiveWorkers
+        exp_alerts: []
+
+  - name: messages in an error queue, labelled by queue
+    interval: 15s
+    input_series:
+      - series: 'rabbitmq_detailed_queue_messages{queue="job-state_error"}'
+        values: '0 0 1 1 1 1 1 1 1 1'
+      - series: 'rabbitmq_detailed_queue_messages{queue="run-job"}'
+        values: '5x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: MessagesInErrorQueues
+        exp_alerts: []
+      - eval_time: 1m45s
+        alertname: MessagesInErrorQueues
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              queue: job-state_error
+            exp_annotations:
+              summary: Messages in job-state_error.
+              description: A consumer failed on these messages. Inspect them in the RabbitMQ management UI.
+
+  - name: gauges from Postgres disappear for about 3 minutes
+    interval: 15s
+    input_series:
+      - series: 'taskflow_workers_alive{instance="coordinator-1"}'
+        values: '2x4'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: StateGaugesMissing
+        exp_alerts: []
+      - eval_time: 3m30s
+        alertname: StateGaugesMissing
+        exp_alerts: []
+      - eval_time: 4m15s
+        alertname: StateGaugesMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The gauges computed from Postgres are missing.
+              description: Postgres is unreachable or no coordinator is running, so job and worker state is not reported.
