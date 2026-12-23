@@ -22,7 +22,7 @@
 
 ```bash
 cp .env.example .env                                   # задать POSTGRES_PASSWORD
-docker compose up postgres rabbitmq lgtm migrator      # инфраструктура; сервисы — из IDE
+docker compose up postgres rabbitmq lgtm otel-collector migrator      # инфраструктура; сервисы — из IDE
 docker compose --profile full up --scale worker=3      # всё в контейнерах
 ```
 

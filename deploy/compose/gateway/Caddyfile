@@ -4,7 +4,7 @@
 }
 
 :8080 {
-	@entry not path /api /api/* /healthz /healthz/* /openapi/* /scalar /scalar/* /ru /ru/* /en /en/*
+	@entry not path /api /api/* /healthz /healthz/* /openapi/* /scalar /scalar/* /otlp/* /ru /ru/* /en /en/*
 	handle @entry {
 		header Vary "Cookie, Accept-Language"
 		header Cache-Control "no-store"
@@ -54,6 +54,11 @@
 		}
 		rewrite @en_route /en/index.html
 		file_server
+	}
+
+	# Browser telemetry, same origin as the UI (spec §9): /otlp/v1/traces → collector /v1/traces.
+	handle_path /otlp/* {
+		reverse_proxy otel-collector:4318
 	}
 
 	handle {
