@@ -30,6 +30,7 @@ builder.AddMessaging(c =>
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<JobService>();
+builder.Services.AddJobMetrics();
 
 builder.Services.AddJobDispatcher();
 builder.Services.AddLogArchive();

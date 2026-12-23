@@ -26,7 +26,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   public Event<AttemptLost> AttemptLost { get; private set; } = null!;
   public Event<CancelJobRequested> CancelJobRequested { get; private set; } = null!;
 
-  public JobStateMachine(TimeProvider timeProvider)
+  public JobStateMachine(TimeProvider timeProvider, JobMetrics metrics)
   {
     _scheduled = State(JobStatus.Scheduled);
     _queued = State(JobStatus.Queued);
@@ -70,6 +70,11 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 
     WhenEnterAny(x => x.Publish(ctx =>
       new JobStatusChanged(ctx.Saga.CorrelationId, ctx.Saga.CurrentState, ctx.Saga.CurrentAttempt)));
+
+    foreach (var state in terminal)
+    {
+      WhenEnter(state, x => x.Then(ctx => metrics.Finished(ctx.Saga.CurrentState)));
+    }
 
     During(Scheduled, Retrying,
       When(JobDue)
@@ -130,7 +135,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 
     EventActivityBinder<JobState, JobStarted> StartedCurrent() =>
       When(JobStarted, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
-        .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow()));
+        .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow(), metrics));
 
     static EventActivityBinder<JobState, T> RepeatCancelIfRequested<T>(EventActivityBinder<JobState, T> binder)
       where T : class =>
@@ -168,11 +173,18 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     job.UpdatedAt = now;
   }
 
-  private static void RecordStart(JobState job, JobStarted started, DateTimeOffset now)
+  private static void RecordStart(JobState job, JobStarted started, DateTimeOffset now, JobMetrics metrics)
   {
     var attempt = CurrentAttempt(job);
     attempt.WorkerId ??= started.WorkerId;
-    attempt.StartedAt ??= started.StartedAt;
+    if (attempt.StartedAt is null)
+    {
+      attempt.StartedAt = started.StartedAt;
+      if (attempt.Attempt == 1)
+      {
+        metrics.ScheduleLag(started.StartedAt - job.StartAt);
+      }
+    }
     job.UpdatedAt = now;
   }
 

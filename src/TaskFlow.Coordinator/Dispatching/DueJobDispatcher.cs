@@ -6,6 +6,7 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Tracing;
 using TaskFlow.Persistence;
 using TaskFlow.ServiceDefaults;
@@ -15,6 +16,7 @@ namespace TaskFlow.Coordinator.Dispatching;
 internal sealed class DueJobDispatcher(
   TaskFlowDbContext dbContext,
   IPublishEndpoint publishEndpoint,
+  JobMetrics metrics,
   TimeProvider timeProvider) : IDueJobDispatcher
 {
   internal const string TickActivityName = "dispatch due jobs";
@@ -59,6 +61,7 @@ internal sealed class DueJobDispatcher(
       .ExecuteUpdateAsync(s => s.SetProperty(j => j.DueAt, (DateTimeOffset?)null), ct);
     await dbContext.SaveChangesAsync(ct);
     await tx.CommitAsync(ct);
+    metrics.Dispatched(dueJobs.Count);
     return dueJobs.Count;
   }
 

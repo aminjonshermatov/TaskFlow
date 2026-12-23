@@ -60,6 +60,7 @@ public static class JobEndpointRouteBuilderExtensions
     [FromHeader(Name = IdempotencyHeaders.Key)] string? rawIdempotencyKey,
     SubmitJobHttpRequest request,
     JobService jobService,
+    JobMetrics metrics,
     HttpContext httpContext,
     CancellationToken ct)
   {
@@ -89,6 +90,7 @@ public static class JobEndpointRouteBuilderExtensions
     {
       case SubmitJobResult.Created created:
         TagJob(created.Job.CorrelationId);
+        metrics.Submitted();
         return TypedResults.CreatedAtRoute(
           JobHttpResponse.FromDomain(created.Job),
           GetJobRouteName,
@@ -96,10 +98,12 @@ public static class JobEndpointRouteBuilderExtensions
 
       case SubmitJobResult.Replayed replayed:
         TagJob(replayed.Job.CorrelationId);
+        metrics.IdempotentReplay(JobMetrics.Replayed);
         httpContext.Response.Headers[IdempotencyHeaders.Replayed] = "true";
         return TypedResults.Ok(JobHttpResponse.FromDomain(replayed.Job));
 
       case SubmitJobResult.FingerprintMismatch:
+        metrics.IdempotentReplay(JobMetrics.Mismatch);
         return TypedResults.Problem(
           statusCode: StatusCodes.Status422UnprocessableEntity,
           title: "Idempotency-Key was already used for a different request.",
