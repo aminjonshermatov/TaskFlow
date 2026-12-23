@@ -1,0 +1,51 @@
+using Microsoft.Extensions.Options;
+
+using TaskFlow.Coordinator.Workers;
+
+namespace TaskFlow.Coordinator.Monitoring;
+
+internal sealed partial class StateGaugesRefresher(
+  IServiceScopeFactory scopeFactory,
+  StateGauges gauges,
+  IOptions<StateGaugesOptions> options,
+  IOptions<WorkersOptions> workersOptions,
+  TimeProvider timeProvider,
+  ILogger<StateGaugesRefresher> logger) : BackgroundService
+{
+  private readonly StateGaugesOptions _options = options.Value;
+  private readonly WorkersOptions _workersOptions = workersOptions.Value;
+
+  internal async Task RefreshOnceAsync(CancellationToken ct)
+  {
+    await using var scope = scopeFactory.CreateAsyncScope();
+    var snapshot = await scope.ServiceProvider.GetRequiredService<StateSnapshotStore>()
+      .ReadAsync(timeProvider.GetUtcNow(), _workersOptions.AliveWindow, _options.StuckRunningGrace, ct);
+    gauges.Update(snapshot);
+  }
+
+  protected override async Task ExecuteAsync(CancellationToken ct)
+  {
+    using var timer = new PeriodicTimer(_options.RefreshInterval, timeProvider);
+    try
+    {
+      do
+      {
+        try
+        {
+          await RefreshOnceAsync(ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+          LogRefreshFailed(e);
+        }
+      }
+      while (await timer.WaitForNextTickAsync(ct));
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+    }
+  }
+
+  [LoggerMessage(1, LogLevel.Warning, "Reading job and worker state for the gauges failed; the gauges disappear once the last snapshot is stale.")]
+  private partial void LogRefreshFailed(Exception exception);
+}

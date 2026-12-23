@@ -32,7 +32,7 @@ internal sealed partial class WorkerCleanup(
             LogCleaned(deleted);
           }
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
           LogCleanupFailed(e);
         }
