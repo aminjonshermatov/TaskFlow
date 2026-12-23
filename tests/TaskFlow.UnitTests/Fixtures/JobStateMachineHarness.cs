@@ -35,6 +35,7 @@ public sealed class JobStateMachineHarness : IAsyncDisposable
     var provider = new ServiceCollection()
       .AddMassTransitTestHarness(cfg =>
       {
+        cfg.DisableUsageTelemetry();
         cfg.AddSagaStateMachine<JobStateMachine, JobState>()
           .InMemoryRepository();
       })
