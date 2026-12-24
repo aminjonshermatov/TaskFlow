@@ -125,7 +125,7 @@ panel("timeseries", "Idempotent replays and lost attempts", 8, 7, [
 ], unit="ops", options=TS)
 panel("timeseries", "Workers", 8, 7, [
     t(f"max(taskflow_workers_alive{{{ENV}}})", "alive"),
-    t(f"sum(taskflow_worker_busy{{{ENV}}} unless on(instance) (time() - timestamp(taskflow_worker_busy{{{ENV}}}) > 90))", "busy"),
+    t(f"sum(taskflow_worker_busy{{{ENV}}} unless on(job, instance) (time() - timestamp(taskflow_worker_busy{{{ENV}}}) > 90))", "busy"),
 ], options=TS, field={"decimals": 0}, desc="busy counts only workers that exported within the last 90 s.")
 panel("timeseries", "Log pipeline", 8, 7, [
     t(f"sum by (reason) (rate(taskflow_job_log_lines_dropped_total{{{ENV}}}[{RI}])) or vector(0)", "dropped {{reason}}"),
@@ -345,10 +345,15 @@ panel("timeseries", "Exceptions by type", 12, 8, [
 panel("timeseries", "Lock contention", 12, 8, [
     t(f"sum by (service_name) (rate(dotnet_monitor_lock_contentions_total{{{RT}}}[{RI}]))", "{{service_name}}"),
 ], unit="ops", options=TS)
+LIVE = f"on(service_name, instance) (time() - timestamp(dotnet_process_cpu_count{{{RT}}}) < 90)"
 panel("table", "Instances", 24, 6, [
-    t(with_instance(f"max by (service_name, instance) ((time() - min_over_time(timestamp(dotnet_process_cpu_count{{{RT}}})[6h:1m])) and on(instance) (time() - timestamp(dotnet_process_cpu_count{{{RT}}}) < 90))"), instant=True, fmt="table"),
-], options=TABLE, transformations=table_tx({"service_name": "service", "inst": "instance", "Value": "uptime"}),
-    overrides=[unit_override("uptime", "s")] + hide("instance"), desc="Live instances (exported within 90 s); the instance is the host name. Uptime is the time since the first sample in the last 6 h (1 min resolution): .NET does not export the process start time. Short uptime = a restart.")
+    t(f"max by (service_name, instance) (resets(dotnet_process_cpu_time_seconds_total{{{RT}}}[$__range])) and {LIVE}", instant=True, fmt="table"),
+    t(f"sum by (service_name, instance) (rate(dotnet_process_cpu_time_seconds_total{{{RT}}}[5m])) and {LIVE}", instant=True, fmt="table"),
+    t(f"max by (service_name, instance) (dotnet_process_memory_working_set_bytes{{{RT}}}) and {LIVE}", instant=True, fmt="table"),
+], options=dict(TABLE, sortBy=[{"displayName": "restarts", "desc": True}]),
+    transformations=table_tx({"service_name": "service", "Value #A": "restarts", "Value #B": "CPU cores", "Value #C": "working set"}),
+    overrides=[unit_override("working set", "bytes"), unit_override("restarts", "short")],
+    desc="Live instances (exported within 90 s); the instance is the host name. Restarts over the selected range are counter resets of the process CPU time: a restarted container keeps its host name, so the instance stays the same.")
 
 # --- Logs ---------------------------------------------------------------------------------------
 row("Service logs (Loki)", collapsed=True)

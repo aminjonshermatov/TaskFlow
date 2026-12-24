@@ -825,7 +825,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(taskflow_worker_busy{deployment_environment_name=~\"$env\"} unless on(instance) (time() - timestamp(taskflow_worker_busy{deployment_environment_name=~\"$env\"}) > 90))",
+          "expr": "sum(taskflow_worker_busy{deployment_environment_name=~\"$env\"} unless on(job, instance) (time() - timestamp(taskflow_worker_busy{deployment_environment_name=~\"$env\"}) > 90))",
           "legendFormat": "busy",
           "range": true,
           "instant": false,
@@ -4008,12 +4008,36 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "label_replace(max by (service_name, instance) ((time() - min_over_time(timestamp(dotnet_process_cpu_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"})[6h:1m])) and on(instance) (time() - timestamp(dotnet_process_cpu_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}) < 90)), \"inst\", \"$1\", \"instance\", \"(.*)\")",
+              "expr": "max by (service_name, instance) (resets(dotnet_process_cpu_time_seconds_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range])) and on(service_name, instance) (time() - timestamp(dotnet_process_cpu_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}) < 90)",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,
               "format": "table",
               "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (service_name, instance) (rate(dotnet_process_cpu_time_seconds_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[5m])) and on(service_name, instance) (time() - timestamp(dotnet_process_cpu_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}) < 90)",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max by (service_name, instance) (dotnet_process_memory_working_set_bytes{deployment_environment_name=~\"$env\", service_name=~\"$service\"}) and on(service_name, instance) (time() - timestamp(dotnet_process_cpu_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}) < 90)",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "C"
             }
           ],
           "fieldConfig": {
@@ -4022,24 +4046,24 @@
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "uptime"
+                  "options": "working set"
                 },
                 "properties": [
                   {
                     "id": "unit",
-                    "value": "s"
+                    "value": "bytes"
                   }
                 ]
               },
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "instance"
+                  "options": "restarts"
                 },
                 "properties": [
                   {
-                    "id": "custom.hidden",
-                    "value": true
+                    "id": "unit",
+                    "value": "short"
                   }
                 ]
               }
@@ -4050,9 +4074,15 @@
             "cellHeight": "sm",
             "footer": {
               "show": false
-            }
+            },
+            "sortBy": [
+              {
+                "displayName": "restarts",
+                "desc": true
+              }
+            ]
           },
-          "description": "Live instances (exported within 90 s); the instance is the host name. Uptime is the time since the first sample in the last 6 h (1 min resolution): .NET does not export the process start time. Short uptime = a restart.",
+          "description": "Live instances (exported within 90 s); the instance is the host name. Restarts over the selected range are counter resets of the process CPU time: a restarted container keeps its host name, so the instance stays the same.",
           "transformations": [
             {
               "id": "merge",
@@ -4066,8 +4096,9 @@
                 },
                 "renameByName": {
                   "service_name": "service",
-                  "inst": "instance",
-                  "Value": "uptime"
+                  "Value #A": "restarts",
+                  "Value #B": "CPU cores",
+                  "Value #C": "working set"
                 }
               }
             }

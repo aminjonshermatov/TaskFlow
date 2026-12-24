@@ -9,6 +9,7 @@ using TaskFlow.ServiceDefaults;
 
 namespace TaskFlow.UnitTests.ServiceDefaults;
 
+[Collection(nameof(CreatesTracerProvider))]
 public sealed class ServiceResourceTests
 {
   [Fact]
