@@ -14,6 +14,7 @@ using TaskFlow.UnitTests.Fixtures;
 
 namespace TaskFlow.UnitTests.ServiceDefaults;
 
+[Collection(nameof(CreatesTracerProvider))]
 public sealed class UntracedPublishSamplerTests
 {
   private static CancellationToken Ct => TestContext.Current.CancellationToken;

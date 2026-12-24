@@ -825,7 +825,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(taskflow_worker_busy{deployment_environment_name=~\"$env\"} unless on(instance) (time() - timestamp(taskflow_worker_busy{deployment_environment_name=~\"$env\"}) > 90))",
+          "expr": "sum(taskflow_worker_busy{deployment_environment_name=~\"$env\"} unless on(job, instance) (time() - timestamp(taskflow_worker_busy{deployment_environment_name=~\"$env\"}) > 90))",
           "legendFormat": "busy",
           "range": true,
           "instant": false,
@@ -3616,7 +3616,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "label_replace(sum by (service_name, instance) (rate(dotnet_process_cpu_time_seconds_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "expr": "label_replace(sum by (service_name, instance) (rate(dotnet_process_cpu_time_seconds_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])), \"inst\", \"$1\", \"instance\", \"(.*)\")",
               "legendFormat": "{{service_name}} {{inst}}",
               "range": true,
               "instant": false,
@@ -3667,7 +3667,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "label_replace(sum by (service_name, instance) (dotnet_process_memory_working_set_bytes{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "expr": "label_replace(sum by (service_name, instance) (dotnet_process_memory_working_set_bytes{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.*)\")",
               "legendFormat": "{{service_name}} {{inst}}",
               "range": true,
               "instant": false,
@@ -3717,7 +3717,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "label_replace(sum by (service_name, instance) (dotnet_gc_last_collection_heap_size_bytes{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "expr": "label_replace(sum by (service_name, instance) (dotnet_gc_last_collection_heap_size_bytes{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.*)\")",
               "legendFormat": "{{service_name}} {{inst}}",
               "range": true,
               "instant": false,
@@ -3812,7 +3812,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "label_replace(sum by (service_name, instance) (rate(dotnet_gc_pause_time_seconds_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "expr": "label_replace(sum by (service_name, instance) (rate(dotnet_gc_pause_time_seconds_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])), \"inst\", \"$1\", \"instance\", \"(.*)\")",
               "legendFormat": "{{service_name}} {{inst}}",
               "range": true,
               "instant": false,
@@ -3857,7 +3857,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "label_replace(sum by (service_name, instance) (dotnet_thread_pool_thread_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "expr": "label_replace(sum by (service_name, instance) (dotnet_thread_pool_thread_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.*)\")",
               "legendFormat": "threads {{service_name}} {{inst}}",
               "range": true,
               "instant": false,
@@ -3868,7 +3868,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "label_replace(sum by (service_name, instance) (dotnet_thread_pool_queue_length{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "expr": "label_replace(sum by (service_name, instance) (dotnet_thread_pool_queue_length{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.*)\")",
               "legendFormat": "queued {{service_name}} {{inst}}",
               "range": true,
               "instant": false,
@@ -4008,12 +4008,36 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "label_replace(max by (service_name, instance) (time() - process_start_time_seconds{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "expr": "max by (service_name, instance) (resets(dotnet_process_cpu_time_seconds_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range])) and on(service_name, instance) (time() - timestamp(dotnet_process_cpu_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}) < 90)",
               "legendFormat": "__auto",
               "range": false,
               "instant": true,
               "format": "table",
               "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (service_name, instance) (rate(dotnet_process_cpu_time_seconds_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[5m])) and on(service_name, instance) (time() - timestamp(dotnet_process_cpu_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}) < 90)",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max by (service_name, instance) (dotnet_process_memory_working_set_bytes{deployment_environment_name=~\"$env\", service_name=~\"$service\"}) and on(service_name, instance) (time() - timestamp(dotnet_process_cpu_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}) < 90)",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "C"
             }
           ],
           "fieldConfig": {
@@ -4022,24 +4046,24 @@
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "uptime"
+                  "options": "working set"
                 },
                 "properties": [
                   {
                     "id": "unit",
-                    "value": "s"
+                    "value": "bytes"
                   }
                 ]
               },
               {
                 "matcher": {
                   "id": "byName",
-                  "options": "instance"
+                  "options": "restarts"
                 },
                 "properties": [
                   {
-                    "id": "custom.hidden",
-                    "value": true
+                    "id": "unit",
+                    "value": "short"
                   }
                 ]
               }
@@ -4050,9 +4074,15 @@
             "cellHeight": "sm",
             "footer": {
               "show": false
-            }
+            },
+            "sortBy": [
+              {
+                "displayName": "restarts",
+                "desc": true
+              }
+            ]
           },
-          "description": "Short uptime = a restart.",
+          "description": "Live instances (exported within 90 s); the instance is the host name. Restarts over the selected range are counter resets of the process CPU time: a restarted container keeps its host name, so the instance stays the same.",
           "transformations": [
             {
               "id": "merge",
@@ -4066,8 +4096,9 @@
                 },
                 "renameByName": {
                   "service_name": "service",
-                  "inst": "instance",
-                  "Value": "uptime"
+                  "Value #A": "restarts",
+                  "Value #B": "CPU cores",
+                  "Value #C": "working set"
                 }
               }
             }

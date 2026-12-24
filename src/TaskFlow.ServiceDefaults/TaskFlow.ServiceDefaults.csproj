@@ -15,6 +15,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\TaskFlow.Contracts\TaskFlow.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="TaskFlow.UnitTests" />
     <InternalsVisibleTo Include="TaskFlow.IntegrationTests" />
   </ItemGroup>
