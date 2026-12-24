@@ -11,7 +11,7 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
 COPY src/TaskFlow.Contracts/ src/TaskFlow.Contracts/
 COPY src/TaskFlow.ServiceDefaults/ src/TaskFlow.ServiceDefaults/
 COPY src/TaskFlow.Worker/ src/TaskFlow.Worker/
-RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
+RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
     dotnet publish src/TaskFlow.Worker/TaskFlow.Worker.csproj \
     -c Release \
     -o /app/publish \

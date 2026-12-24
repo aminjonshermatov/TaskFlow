@@ -13,7 +13,7 @@ COPY src/TaskFlow.Contracts/ src/TaskFlow.Contracts/
 COPY src/TaskFlow.ServiceDefaults/ src/TaskFlow.ServiceDefaults/
 COPY src/TaskFlow.Persistence/ src/TaskFlow.Persistence/
 COPY src/TaskFlow.Coordinator/ src/TaskFlow.Coordinator/
-RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages,sharing=locked \
+RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
     dotnet publish src/TaskFlow.Coordinator/TaskFlow.Coordinator.csproj \
     -c Release \
     -o /app/publish \
