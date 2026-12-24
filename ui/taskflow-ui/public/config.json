@@ -1,5 +1,7 @@
 {
   "apiBaseUrl": "",
   "httpRetryDelaysMs": [500, 1000, 2000],
-  "workersPollIntervalMs": 5000
+  "workersPollIntervalMs": 5000,
+  "tracesEndpoint": "/otlp/v1/traces",
+  "traceSampleRatio": 1
 }

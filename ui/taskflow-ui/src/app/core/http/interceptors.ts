@@ -9,6 +9,7 @@ import { pathPattern } from '@core/api/api-paths';
 import { cancelJob } from '@core/api/generated/fn/jobs/cancel-job';
 import { APP_CONFIG } from '@core/config/app-config';
 import { Notifier } from '@core/notifications/notifier';
+import { tracingInterceptor } from '@core/tracing/tracing-interceptor';
 import { catchError, defer, finalize, retry, throwError, timer } from 'rxjs';
 import { ApiError } from './api-error';
 import { LoadingIndicator } from './loading-indicator';
@@ -110,6 +111,7 @@ export const retryInterceptor: HttpInterceptorFn = (request, next) => {
 };
 
 export const TASKFLOW_INTERCEPTORS: readonly HttpInterceptorFn[] = [
+  tracingInterceptor,
   loadingInterceptor,
   errorInterceptor,
   retryInterceptor,
