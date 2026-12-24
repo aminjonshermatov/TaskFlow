@@ -99,7 +99,6 @@ services:
     environment:
       <<: [*rabbitmq-env, *postgres-env]
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
-      OTEL_METRICS_EXEMPLAR_FILTER: trace_based
       RabbitMq__StreamPort: "5552"
       RabbitMq__StreamAddressResolver: "true"
     ports:
@@ -135,7 +134,6 @@ services:
     environment:
       <<: *rabbitmq-env
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
-      OTEL_METRICS_EXEMPLAR_FILTER: trace_based
       RabbitMq__StreamPort: "5552"
       RabbitMq__StreamAddressResolver: "true"
     ports:
