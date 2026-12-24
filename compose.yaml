@@ -36,6 +36,10 @@ services:
   # so its OTLP ports are not published. Grafana: http://localhost:3000
   lgtm:
     image: grafana/otel-lgtm:0.41.1
+    environment:
+      # OTLP counters start at their first value; without a synthetic zero at the start time
+      # rate()/increase() miss the first increments of every new series (spec §9).
+      PROMETHEUS_EXTRA_ARGS: --enable-feature=created-timestamp-zero-ingestion
     ports:
       - "3000:3000"
     volumes:
