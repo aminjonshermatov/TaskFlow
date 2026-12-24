@@ -32,8 +32,8 @@ def t(expr, legend="", exemplar=False, instant=False, fmt=None, ds=PROM):
     return target
 
 
-def short(expr, label="instance", into="inst"):
-    return f'label_replace({expr}, "{into}", "$1", "{label}", "(.{{8}}).*")'
+def with_instance(expr, label="instance", into="inst"):
+    return f'label_replace({expr}, "{into}", "$1", "{label}", "(.*)")'
 
 
 def temp_queues(expr, label):
@@ -321,23 +321,23 @@ row("Runtime (.NET, per instance)", collapsed=True)
 RT = f"{SVC}"
 INST = "{{service_name}} {{inst}}"
 panel("timeseries", "CPU", 8, 8, [
-    t(short(f"sum by (service_name, instance) (rate(dotnet_process_cpu_time_seconds_total{{{RT}}}[{RI}]))"), INST),
+    t(with_instance(f"sum by (service_name, instance) (rate(dotnet_process_cpu_time_seconds_total{{{RT}}}[{RI}]))"), INST),
 ], unit="short", options=TS_TABLE, desc="CPU cores used by the process (user + system).")
 panel("timeseries", "Working set", 8, 8, [
-    t(short(f"sum by (service_name, instance) (dotnet_process_memory_working_set_bytes{{{RT}}})"), INST),
+    t(with_instance(f"sum by (service_name, instance) (dotnet_process_memory_working_set_bytes{{{RT}}})"), INST),
 ], unit="bytes", options=TS_TABLE)
 panel("timeseries", "GC heap after last collection", 8, 8, [
-    t(short(f"sum by (service_name, instance) (dotnet_gc_last_collection_heap_size_bytes{{{RT}}})"), INST),
+    t(with_instance(f"sum by (service_name, instance) (dotnet_gc_last_collection_heap_size_bytes{{{RT}}})"), INST),
 ], unit="bytes", options=TS_TABLE)
 panel("timeseries", "GC collections", 8, 8, [
     t(f"sum by (service_name, gc_heap_generation) (rate(dotnet_gc_collections_total{{{RT}}}[{RI}]))", "{{service_name}} {{gc_heap_generation}}"),
 ], unit="ops", options=TS)
 panel("timeseries", "GC pause (share of time)", 8, 8, [
-    t(short(f"sum by (service_name, instance) (rate(dotnet_gc_pause_time_seconds_total{{{RT}}}[{RI}]))"), INST),
+    t(with_instance(f"sum by (service_name, instance) (rate(dotnet_gc_pause_time_seconds_total{{{RT}}}[{RI}]))"), INST),
 ], unit="percentunit", options=TS)
 panel("timeseries", "Thread pool", 8, 8, [
-    t(short(f"sum by (service_name, instance) (dotnet_thread_pool_thread_count{{{RT}}})"), "threads " + INST),
-    t(short(f"sum by (service_name, instance) (dotnet_thread_pool_queue_length{{{RT}}})"), "queued " + INST),
+    t(with_instance(f"sum by (service_name, instance) (dotnet_thread_pool_thread_count{{{RT}}})"), "threads " + INST),
+    t(with_instance(f"sum by (service_name, instance) (dotnet_thread_pool_queue_length{{{RT}}})"), "queued " + INST),
 ], options=TS, desc="A growing queue with few threads = thread pool starvation (sync-over-async).")
 panel("timeseries", "Exceptions by type", 12, 8, [
     t(f"sum by (service_name, error_type) (rate(dotnet_exceptions_total{{{RT}}}[{RI}]))", "{{service_name}} {{error_type}}"),
@@ -346,9 +346,9 @@ panel("timeseries", "Lock contention", 12, 8, [
     t(f"sum by (service_name) (rate(dotnet_monitor_lock_contentions_total{{{RT}}}[{RI}]))", "{{service_name}}"),
 ], unit="ops", options=TS)
 panel("table", "Instances", 24, 6, [
-    t(short(f"max by (service_name, instance) (time() - process_start_time_seconds{{{RT}}})"), instant=True, fmt="table"),
+    t(with_instance(f"max by (service_name, instance) ((time() - min_over_time(timestamp(dotnet_process_cpu_count{{{RT}}})[6h:1m])) and on(instance) (time() - timestamp(dotnet_process_cpu_count{{{RT}}}) < 90))"), instant=True, fmt="table"),
 ], options=TABLE, transformations=table_tx({"service_name": "service", "inst": "instance", "Value": "uptime"}),
-    overrides=[unit_override("uptime", "s")] + hide("instance"), desc="Short uptime = a restart.")
+    overrides=[unit_override("uptime", "s")] + hide("instance"), desc="Live instances (exported within 90 s); the instance is the host name. Uptime is the time since the first sample in the last 6 h (1 min resolution): .NET does not export the process start time. Short uptime = a restart.")
 
 # --- Logs ---------------------------------------------------------------------------------------
 row("Service logs (Loki)", collapsed=True)
