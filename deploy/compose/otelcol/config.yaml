@@ -18,9 +18,42 @@ receivers:
           scrape_interval: 15s
           metrics_path: /metrics/detailed
           params:
-            family: [queue_coarse_metrics, queue_consumer_count]
+            family: [queue_coarse_metrics, queue_consumer_count, queue_metrics, queue_delivery_metrics, exchange_metrics]
           static_configs:
             - targets: ["rabbitmq:15692"]
+
+  postgresql:
+    endpoint: postgres:5432
+    transport: tcp
+    username: ${env:POSTGRES_MONITOR_USER}
+    password: ${env:POSTGRES_MONITOR_PASSWORD}
+    databases: [taskflow]
+    collection_interval: 15s
+    tls:
+      insecure: true
+    metrics:
+      postgresql.deadlocks:
+        enabled: true
+      postgresql.sequential_scans:
+        enabled: true
+      postgresql.temp_files:
+        enabled: true
+      postgresql.tup_fetched:
+        enabled: true
+      postgresql.tup_returned:
+        enabled: true
+      postgresql.tup_inserted:
+        enabled: true
+      postgresql.tup_updated:
+        enabled: true
+      postgresql.tup_deleted:
+        enabled: true
+      postgresql.blks_hit:
+        enabled: true
+      postgresql.blks_read:
+        enabled: true
+      postgresql.database.locks:
+        enabled: true
 
 processors:
   memory_limiter:
@@ -35,6 +68,15 @@ processors:
         action: insert
 
   batch: {}
+
+  # Postgres and RabbitMQ counters run since the server started, not since the scrape started:
+  # without a start time Prometheus does not insert a synthetic zero (created-timestamp-zero-ingestion)
+  # and a collector restart does not look like the whole history happening at once.
+  transform/no-start-time:
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(start_time_unix_nano, 0)
 
 exporters:
   otlp_grpc/lgtm:
@@ -54,8 +96,12 @@ service:
       processors: [memory_limiter, resource, batch]
       exporters: [otlp_grpc/lgtm]
     metrics:
-      receivers: [otlp, prometheus]
+      receivers: [otlp]
       processors: [memory_limiter, resource, batch]
+      exporters: [otlp_grpc/lgtm]
+    metrics/scraped:
+      receivers: [prometheus, postgresql]
+      processors: [memory_limiter, resource, transform/no-start-time, batch]
       exporters: [otlp_grpc/lgtm]
     logs:
       receivers: [otlp]
