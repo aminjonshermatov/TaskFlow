@@ -29,7 +29,7 @@ Projects live in `src/` and the solution is `TaskFlow.slnx`. Until M0 is done, `
 - `src/TaskFlow.Contracts` — message records (no MassTransit dependency), stream name, `JsonSerializerContext` for `LogBatch`
 - `src/TaskFlow.Persistence` — `TaskFlowDbContext`, entities, EF Core configurations and migrations (incl. MassTransit inbox/outbox tables)
 - `src/TaskFlow.Migrator` — applies EF Core migrations, creates the `taskflow.job-logs` stream and the `run-job` queue (quorum; the saga sends with `bind=false`, spec ADR-15)
-- `src/TaskFlow.ServiceDefaults` — OpenTelemetry + health checks shared by services
+- `src/TaskFlow.ServiceDefaults` — OpenTelemetry, health checks and the shared MassTransit setup (`AddMessaging`, `CorrelationId` = `JobId`); references `TaskFlow.Contracts`
 - `tests/` — xUnit unit tests (MassTransit test harness); integration tests with Testcontainers (Postgres, RabbitMQ)
 - `ui/taskflow-ui` — Angular (spec §8): zoneless, Material 3, NgRx SignalStore; layers `core/` → `shared/` → `entities/` → `features/`; TS client generated from the committed `openapi.json` (spec ADR-33)
 
