@@ -1,6 +1,11 @@
 const target = process.env['TASKFLOW_API_URL'] || 'http://localhost:8080';
 
 export default {
+  '/otlp': {
+    target,
+    secure: false,
+    changeOrigin: false,
+  },
   '/api': {
     target,
     secure: false,
