@@ -1,0 +1,21 @@
+using MassTransit;
+
+using TaskFlow.Contracts.Jobs;
+
+namespace TaskFlow.ServiceDefaults.Messaging;
+
+internal static class JobCorrelation
+{
+  public static void UseJobIdAsCorrelationId(this IBusFactoryConfigurator configurator)
+  {
+    var topology = configurator.SendTopology;
+    topology.UseCorrelationId<JobDue>(m => m.JobId);
+    topology.UseCorrelationId<RunJob>(m => m.JobId);
+    topology.UseCorrelationId<JobStarted>(m => m.JobId);
+    topology.UseCorrelationId<JobFinished>(m => m.JobId);
+    topology.UseCorrelationId<AttemptLost>(m => m.JobId);
+    topology.UseCorrelationId<CancelJobRequested>(m => m.JobId);
+    topology.UseCorrelationId<CancelJob>(m => m.JobId);
+    topology.UseCorrelationId<JobStatusChanged>(m => m.JobId);
+  }
+}

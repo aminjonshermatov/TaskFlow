@@ -62,7 +62,8 @@
           "OpenTelemetry.Exporter.OpenTelemetryProtocol": "[1.21.0, )",
           "OpenTelemetry.Extensions.Hosting": "[1.21.0, )",
           "OpenTelemetry.Instrumentation.AspNetCore": "[1.21.0, )",
-          "OpenTelemetry.Instrumentation.Http": "[1.21.0, )"
+          "OpenTelemetry.Instrumentation.Http": "[1.21.0, )",
+          "TaskFlow.Contracts": "[1.0.0, )"
         }
       },
       "MassTransit": {

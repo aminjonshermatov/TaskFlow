@@ -19,6 +19,7 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
+using TaskFlow.ServiceDefaults.Messaging;
 using TaskFlow.ServiceDefaults.Options;
 using TaskFlow.ServiceDefaults.Tracing;
 
@@ -146,6 +147,7 @@ public static class ServiceDefaultsExtensions
             configurator.Password(rabbitMqOptions.Password);
             configurator.Heartbeat(TimeSpan.FromSeconds(rabbitMqOptions.HeartBeatSeconds));
           });
+        cfg.UseJobIdAsCorrelationId();
         cfg.UseConsumeFilter(typeof(JobTagsConsumeFilter<>), ctx);
         cfg.ConfigureEndpoints(ctx);
       });
