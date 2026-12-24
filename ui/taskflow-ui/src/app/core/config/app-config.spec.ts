@@ -1,6 +1,8 @@
 import {
   AppConfigError,
   DEFAULT_HTTP_RETRY_DELAYS_MS,
+  DEFAULT_TRACES_ENDPOINT,
+  DEFAULT_TRACE_SAMPLE_RATIO,
   DEFAULT_WORKERS_POLL_INTERVAL_MS,
   loadAppConfig,
   parseAppConfig,
@@ -76,6 +78,45 @@ describe('parseAppConfig', () => {
   });
 });
 
+describe('parseAppConfig tracing', () => {
+  it('traces to the gateway endpoint with every root sampled by default', () => {
+    expect(parseAppConfig({ apiBaseUrl: '' }).tracing).toEqual({
+      endpoint: DEFAULT_TRACES_ENDPOINT,
+      sampleRatio: DEFAULT_TRACE_SAMPLE_RATIO,
+    });
+  });
+
+  it.each(['', '  '])('turns tracing off for the empty endpoint %j', (tracesEndpoint) => {
+    expect(parseAppConfig({ apiBaseUrl: '', tracesEndpoint }).tracing).toBeUndefined();
+  });
+
+  it.each(['/otlp/v1/traces', 'https://collector.example/v1/traces'])(
+    'accepts the endpoint %j',
+    (tracesEndpoint) => {
+      expect(parseAppConfig({ apiBaseUrl: '', tracesEndpoint }).tracing?.endpoint).toBe(
+        tracesEndpoint,
+      );
+    },
+  );
+
+  it.each(['otlp', '//collector.example', 'ftp://collector', 42])(
+    'rejects the endpoint %j',
+    (tracesEndpoint) => {
+      expect(() => parseAppConfig({ apiBaseUrl: '', tracesEndpoint })).toThrow(/tracesEndpoint/);
+    },
+  );
+
+  it.each([0, 0.25, 1])('accepts the sample ratio %j', (traceSampleRatio) => {
+    expect(parseAppConfig({ apiBaseUrl: '', traceSampleRatio }).tracing?.sampleRatio).toBe(
+      traceSampleRatio,
+    );
+  });
+
+  it.each([-0.1, 1.5, Number.NaN, '1'])('rejects the sample ratio %j', (traceSampleRatio) => {
+    expect(() => parseAppConfig({ apiBaseUrl: '', traceSampleRatio })).toThrow(/traceSampleRatio/);
+  });
+});
+
 describe('loadAppConfig', () => {
   it('fetches the file without the HTTP cache and parses it', async () => {
     const fetchFn = vi.fn<typeof fetch>(() =>
@@ -86,6 +127,7 @@ describe('loadAppConfig', () => {
       apiBaseUrl: 'http://gateway',
       httpRetryDelaysMs: DEFAULT_HTTP_RETRY_DELAYS_MS,
       workersPollIntervalMs: DEFAULT_WORKERS_POLL_INTERVAL_MS,
+      tracing: { endpoint: DEFAULT_TRACES_ENDPOINT, sampleRatio: DEFAULT_TRACE_SAMPLE_RATIO },
     });
     expect(fetchFn).toHaveBeenCalledWith('config.json', { cache: 'no-cache' });
   });
