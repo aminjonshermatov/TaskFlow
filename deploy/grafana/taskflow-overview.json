@@ -671,7 +671,7 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "sum(taskflow_worker_busy{deployment_environment_name=~\"$env\"})",
+          "expr": "sum(taskflow_worker_busy{deployment_environment_name=~\"$env\"} unless on(instance) (time() - timestamp(taskflow_worker_busy{deployment_environment_name=~\"$env\"}) > 90))",
           "legendFormat": "busy",
           "range": true,
           "instant": false
@@ -693,7 +693,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "busy counts only workers that exported within the last 90 s: a killed worker's last value would otherwise stay for 5 minutes."
     },
     {
       "id": 14,
