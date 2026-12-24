@@ -48,6 +48,14 @@ services:
         source: ./deploy/prometheus/rules
         target: /etc/prometheus/rules
         read_only: true
+      - type: bind
+        source: ./deploy/compose/lgtm/grafana-dashboards-taskflow.yaml
+        target: /otel-lgtm/grafana/conf/provisioning/dashboards/taskflow.yaml
+        read_only: true
+      - type: bind
+        source: ./deploy/grafana
+        target: /otel-lgtm/taskflow-dashboards
+        read_only: true
 
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.165.0
@@ -91,6 +99,7 @@ services:
     environment:
       <<: [*rabbitmq-env, *postgres-env]
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_METRICS_EXEMPLAR_FILTER: trace_based
       RabbitMq__StreamPort: "5552"
       RabbitMq__StreamAddressResolver: "true"
     ports:
@@ -126,6 +135,7 @@ services:
     environment:
       <<: *rabbitmq-env
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_METRICS_EXEMPLAR_FILTER: trace_based
       RabbitMq__StreamPort: "5552"
       RabbitMq__StreamAddressResolver: "true"
     ports:
