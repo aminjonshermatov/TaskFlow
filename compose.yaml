@@ -40,6 +40,14 @@ services:
       - "3000:3000"
     volumes:
       - lgtm_data:/data
+      - type: bind
+        source: ./deploy/compose/lgtm/prometheus.yaml
+        target: /otel-lgtm/prometheus.yaml
+        read_only: true
+      - type: bind
+        source: ./deploy/prometheus/rules
+        target: /etc/prometheus/rules
+        read_only: true
 
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.165.0

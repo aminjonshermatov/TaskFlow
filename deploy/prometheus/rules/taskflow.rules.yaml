@@ -1,0 +1,48 @@
+groups:
+  - name: taskflow
+    rules:
+      - alert: JobsWaitingTooLong
+        expr: max(taskflow_jobs_oldest_queued_age_seconds) > 120
+        labels:
+          severity: warning
+        annotations:
+          summary: A queued job has been waiting for a worker for more than 2 minutes.
+          description: Workers are missing or do not keep up. Check /api/workers and the run-job queue.
+
+      - alert: JobsStuckRunning
+        expr: max(taskflow_jobs_stuck_running) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: A running job is past its timeout plus grace.
+          description: Its worker hangs with a live connection or a message got lost. Find the job by status running and an old started_at of the current attempt.
+
+      - alert: NoLiveWorkers
+        expr: |
+          max(taskflow_workers_alive) == 0
+            and on() max(rabbitmq_detailed_queue_messages{queue="run-job"}) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: No live workers while run-job has messages.
+          description: All workers are dead or cannot send heartbeats; queued jobs will not start.
+
+      - alert: MessagesInErrorQueues
+        expr: max by (queue) (rabbitmq_detailed_queue_messages{queue=~".+_error"}) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Messages in {{ $labels.queue }}."
+          description: A consumer failed on these messages. Inspect them in the RabbitMQ management UI.
+
+      - alert: StateGaugesMissing
+        expr: absent_over_time(taskflow_workers_alive[2m])
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The gauges computed from Postgres are missing.
+          description: Postgres is unreachable or no coordinator is running, so job and worker state is not reported.
