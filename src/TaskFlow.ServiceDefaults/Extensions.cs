@@ -50,6 +50,7 @@ public static class ServiceDefaultsExtensions
       .WithMetrics(metrics =>
       {
         metrics
+          .SetExemplarFilter(ExemplarFilterType.TraceBased)
           .AddMeter(OtelConstants.TaskFlow)
           .AddMeter(OtelConstants.SystemRuntime)
           .AddMeter(InstrumentationOptions.MeterName)
