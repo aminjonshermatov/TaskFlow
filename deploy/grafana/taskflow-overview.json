@@ -1,7 +1,7 @@
 {
   "uid": "taskflow-overview",
   "title": "TaskFlow Overview",
-  "description": "Jobs, workers, queues and logs of TaskFlow (spec §9).",
+  "description": "On-call view of TaskFlow: jobs, API, messaging, RabbitMQ, Postgres, runtime, logs (spec §9).",
   "tags": [
     "taskflow"
   ],
@@ -32,10 +32,41 @@
         "definition": "label_values(taskflow_jobs_submitted_total, deployment_environment_name)",
         "includeAll": true,
         "allValue": ".*",
-        "multi": false,
+        "multi": true,
         "current": {
-          "text": "All",
-          "value": "$__all"
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "refresh": 2,
+        "sort": 1
+      },
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(dotnet_process_cpu_count{deployment_environment_name=~\"$env\"}, service_name)",
+          "refId": "service"
+        },
+        "definition": "label_values(dotnet_process_cpu_count{deployment_environment_name=~\"$env\"}, service_name)",
+        "includeAll": true,
+        "allValue": ".+",
+        "multi": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
         },
         "refresh": 2,
         "sort": 1
@@ -52,13 +83,13 @@
       "type": "row",
       "title": "Health",
       "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
         "y": 0,
         "w": 24,
         "h": 1
-      },
-      "panels": []
+      }
     },
     {
       "id": 2,
@@ -71,7 +102,7 @@
       "gridPos": {
         "x": 0,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -80,11 +111,11 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
           "expr": "max(taskflow_workers_alive{deployment_environment_name=~\"$env\"})",
           "legendFormat": "__auto",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "A"
         }
       ],
       "fieldConfig": {
@@ -120,7 +151,7 @@
         "graphMode": "area",
         "textMode": "value"
       },
-      "description": "Workers with a heartbeat inside the alive window (max over coordinators). Missing value: the gauges from Postgres are stale."
+      "description": "Heartbeat inside the alive window. Missing: the gauges from Postgres are stale."
     },
     {
       "id": 3,
@@ -131,9 +162,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 4,
+        "x": 3,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -142,11 +173,11 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
           "expr": "max(taskflow_jobs_oldest_queued_age_seconds{deployment_environment_name=~\"$env\"})",
           "legendFormat": "__auto",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "A"
         }
       ],
       "fieldConfig": {
@@ -157,6 +188,10 @@
               {
                 "color": "green",
                 "value": null
+              },
+              {
+                "color": "orange",
+                "value": 60
               },
               {
                 "color": "red",
@@ -182,21 +217,20 @@
         "colorMode": "background",
         "graphMode": "area",
         "textMode": "value"
-      },
-      "description": "Age of the oldest queued job; alert above 2 minutes."
+      }
     },
     {
       "id": 4,
       "type": "stat",
-      "title": "Stuck running jobs",
+      "title": "Stuck running",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 8,
+        "x": 6,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -205,11 +239,11 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
           "expr": "max(taskflow_jobs_stuck_running{deployment_environment_name=~\"$env\"})",
           "legendFormat": "__auto",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "A"
         }
       ],
       "fieldConfig": {
@@ -244,13 +278,79 @@
         "colorMode": "background",
         "graphMode": "area",
         "textMode": "value"
-      },
-      "description": "Running jobs past timeout + grace."
+      }
     },
     {
       "id": 5,
       "type": "stat",
-      "title": "Messages in error queues",
+      "title": "Job failure ratio",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(taskflow_jobs_finished_total{deployment_environment_name=~\"$env\", result=~\"failed|timed_out|lost\"}[$__range])) / sum(rate(taskflow_jobs_finished_total{deployment_environment_name=~\"$env\"}[$__range]))",
+          "legendFormat": "__auto",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.1
+              },
+              {
+                "color": "red",
+                "value": 0.25
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "value"
+      },
+      "description": "failed + timed_out + lost among finished jobs over the selected range."
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "API 5xx ratio",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -258,7 +358,7 @@
       "gridPos": {
         "x": 12,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -267,11 +367,77 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
+          "expr": "(sum(rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\", http_response_status_code=~\"5..\"}[$__range])) or vector(0)) / sum(rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\"}[$__range]))",
+          "legendFormat": "__auto",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.01
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Error queues",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
           "expr": "sum(max by (queue) (rabbitmq_detailed_queue_messages{queue=~\".+_error\"})) or vector(0)",
           "legendFormat": "__auto",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "A"
         }
       ],
       "fieldConfig": {
@@ -306,11 +472,10 @@
         "colorMode": "background",
         "graphMode": "area",
         "textMode": "value"
-      },
-      "description": "All *_error queues together; per queue in the Queues row."
+      }
     },
     {
-      "id": 6,
+      "id": 8,
       "type": "table",
       "title": "Firing alerts",
       "datasource": {
@@ -318,9 +483,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
+        "x": 18,
         "y": 1,
-        "w": 8,
+        "w": 6,
         "h": 4
       },
       "targets": [
@@ -329,12 +494,12 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
           "expr": "count by (alertname, severity) (ALERTS{alertstate=\"firing\"})",
           "legendFormat": "__auto",
           "range": false,
           "instant": true,
-          "format": "table"
+          "format": "table",
+          "refId": "A"
         }
       ],
       "fieldConfig": {
@@ -370,25 +535,28 @@
       },
       "options": {
         "showHeader": true,
-        "cellHeight": "sm"
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
       },
-      "description": "Alerts from deploy/prometheus/rules (spec ADR-38)."
+      "description": "Rules in deploy/prometheus/rules (ADR-38)."
     },
     {
-      "id": 7,
+      "id": 9,
       "type": "row",
       "title": "Jobs",
       "collapsed": false,
+      "panels": [],
       "gridPos": {
         "x": 0,
         "y": 5,
         "w": 24,
         "h": 1
-      },
-      "panels": []
+      }
     },
     {
-      "id": 8,
+      "id": 10,
       "type": "timeseries",
       "title": "Throughput",
       "datasource": {
@@ -398,7 +566,7 @@
       "gridPos": {
         "x": 0,
         "y": 6,
-        "w": 12,
+        "w": 8,
         "h": 8
       },
       "targets": [
@@ -407,33 +575,33 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
           "expr": "sum(rate(taskflow_jobs_submitted_total{deployment_environment_name=~\"$env\"}[$__rate_interval]))",
           "legendFormat": "submitted",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "A"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "B",
           "expr": "sum(rate(taskflow_jobs_dispatched_total{deployment_environment_name=~\"$env\"}[$__rate_interval]))",
           "legendFormat": "dispatched",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "B"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "C",
           "expr": "sum by (result) (rate(taskflow_jobs_finished_total{deployment_environment_name=~\"$env\"}[$__rate_interval]))",
           "legendFormat": "finished {{result}}",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "C"
         }
       ],
       "fieldConfig": {
@@ -456,7 +624,7 @@
       "description": "dispatched includes every retry; finished is counted once per job (ADR-37)."
     },
     {
-      "id": 9,
+      "id": 11,
       "type": "timeseries",
       "title": "Schedule lag",
       "datasource": {
@@ -464,9 +632,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 12,
+        "x": 8,
         "y": 6,
-        "w": 12,
+        "w": 8,
         "h": 8
       },
       "targets": [
@@ -475,34 +643,34 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
           "expr": "histogram_quantile(0.5, sum by (le) (rate(taskflow_job_schedule_lag_seconds_bucket{deployment_environment_name=~\"$env\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "A"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "B",
           "expr": "histogram_quantile(0.95, sum by (le) (rate(taskflow_job_schedule_lag_seconds_bucket{deployment_environment_name=~\"$env\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
           "instant": false,
-          "exemplar": true
+          "exemplar": true,
+          "refId": "B"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "C",
           "expr": "histogram_quantile(0.99, sum by (le) (rate(taskflow_job_schedule_lag_seconds_bucket{deployment_environment_name=~\"$env\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "C"
         }
       ],
       "fieldConfig": {
@@ -522,10 +690,10 @@
           "sort": "desc"
         }
       },
-      "description": "start_at to the start of the first attempt. Exemplar points on p95 open the trace of the attempt."
+      "description": "start_at to the start of the first attempt. Exemplars on p95 open the trace of the attempt."
     },
     {
-      "id": 10,
+      "id": 12,
       "type": "timeseries",
       "title": "Attempt duration p95 by result",
       "datasource": {
@@ -533,9 +701,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 0,
-        "y": 14,
-        "w": 12,
+        "x": 16,
+        "y": 6,
+        "w": 8,
         "h": 8
       },
       "targets": [
@@ -544,12 +712,12 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
           "expr": "histogram_quantile(0.95, sum by (le, result) (rate(taskflow_job_duration_seconds_bucket{deployment_environment_name=~\"$env\"}[$__rate_interval])))",
           "legendFormat": "{{result}}",
           "range": true,
           "instant": false,
-          "exemplar": true
+          "exemplar": true,
+          "refId": "A"
         }
       ],
       "fieldConfig": {
@@ -571,7 +739,7 @@
       }
     },
     {
-      "id": 11,
+      "id": 13,
       "type": "timeseries",
       "title": "Idempotent replays and lost attempts",
       "datasource": {
@@ -579,10 +747,10 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 12,
+        "x": 0,
         "y": 14,
-        "w": 12,
-        "h": 8
+        "w": 8,
+        "h": 7
       },
       "targets": [
         {
@@ -590,22 +758,22 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
           "expr": "sum by (result) (rate(taskflow_jobs_idempotent_replays_total{deployment_environment_name=~\"$env\"}[$__rate_interval]))",
           "legendFormat": "replay {{result}}",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "A"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "B",
           "expr": "sum(rate(taskflow_job_attempts_lost_total{deployment_environment_name=~\"$env\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "attempts lost",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "B"
         }
       ],
       "fieldConfig": {
@@ -627,20 +795,7 @@
       }
     },
     {
-      "id": 12,
-      "type": "row",
-      "title": "Workers and queues",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 22,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
-      "id": 13,
+      "id": 14,
       "type": "timeseries",
       "title": "Workers",
       "datasource": {
@@ -648,10 +803,10 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 0,
-        "y": 23,
+        "x": 8,
+        "y": 14,
         "w": 8,
-        "h": 8
+        "h": 7
       },
       "targets": [
         {
@@ -659,22 +814,22 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
           "expr": "max(taskflow_workers_alive{deployment_environment_name=~\"$env\"})",
           "legendFormat": "alive",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "A"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "B",
           "expr": "sum(taskflow_worker_busy{deployment_environment_name=~\"$env\"} unless on(instance) (time() - timestamp(taskflow_worker_busy{deployment_environment_name=~\"$env\"}) > 90))",
           "legendFormat": "busy",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "B"
         }
       ],
       "fieldConfig": {
@@ -694,77 +849,21 @@
           "sort": "desc"
         }
       },
-      "description": "busy counts only workers that exported within the last 90 s: a killed worker's last value would otherwise stay for 5 minutes."
-    },
-    {
-      "id": 14,
-      "type": "timeseries",
-      "title": "Queue length (ready / unacked)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 23,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "max by (queue) (rabbitmq_detailed_queue_messages_ready{queue=~\"run-job|job-state\"})",
-          "legendFormat": "{{queue}} ready",
-          "range": true,
-          "instant": false
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "max by (queue) (rabbitmq_detailed_queue_messages_unacked{queue=~\"run-job|job-state\"})",
-          "legendFormat": "{{queue}} unacked",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
+      "description": "busy counts only workers that exported within the last 90 s."
     },
     {
       "id": 15,
       "type": "timeseries",
-      "title": "Error queues and consumers",
+      "title": "Log pipeline",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 16,
-        "y": 23,
+        "y": 14,
         "w": 8,
-        "h": 8
+        "h": 7
       },
       "targets": [
         {
@@ -772,138 +871,44 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
-          "expr": "max by (queue) (rabbitmq_detailed_queue_messages{queue=~\".+_error\"})",
-          "legendFormat": "{{queue}}",
-          "range": true,
-          "instant": false
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "max by (queue) (rabbitmq_detailed_queue_consumers{queue=~\"run-job|job-state\"})",
-          "legendFormat": "consumers {{queue}}",
-          "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "description": "Error queues appear after the first failed message."
-    },
-    {
-      "id": 16,
-      "type": "row",
-      "title": "Logs and SSE",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 31,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
-      "id": 17,
-      "type": "timeseries",
-      "title": "Log lines dropped by reason",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 32,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
           "expr": "sum by (reason) (rate(taskflow_job_log_lines_dropped_total{deployment_environment_name=~\"$env\"}[$__rate_interval])) or vector(0)",
-          "legendFormat": "{{reason}}",
+          "legendFormat": "dropped {{reason}}",
           "range": true,
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops"
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "description": "buffer, send, flush (spec §9). The series exists only after the first dropped line."
-    },
-    {
-      "id": 18,
-      "type": "timeseries",
-      "title": "Log archive",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 32,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "A",
-          "expr": "max(taskflow_logs_archive_lag_seconds{deployment_environment_name=~\"$env\"})",
-          "legendFormat": "lag",
-          "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "A"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "B",
           "expr": "sum(rate(taskflow_logs_archived_batches_total{deployment_environment_name=~\"$env\"}[$__rate_interval]))",
-          "legendFormat": "batches/s",
+          "legendFormat": "archived batches",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(taskflow_logs_archive_lag_seconds{deployment_environment_name=~\"$env\"})",
+          "legendFormat": "archive lag",
+          "range": true,
+          "instant": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(taskflow_sse_slow_disconnects_total{deployment_environment_name=~\"$env\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "SSE slow disconnects",
+          "range": true,
+          "instant": false,
+          "refId": "D"
         }
       ],
       "fieldConfig": {
@@ -912,7 +917,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "lag"
+              "options": "archive lag"
             },
             "properties": [
               {
@@ -936,17 +941,234 @@
       }
     },
     {
-      "id": 19,
-      "type": "timeseries",
-      "title": "SSE slow disconnects",
+      "id": 16,
+      "type": "row",
+      "title": "HTTP API (per handler)",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "Handlers over the selected range",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 16,
-        "y": 32,
-        "w": 8,
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range]))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range])))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range])))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range])))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\", service_name=~\"$service\", http_response_status_code=~\"5..\"}[$__range])) or (0 * sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range])))) / sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range]))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\", service_name=~\"$service\", http_response_status_code=~\"4..\"}[$__range])) or (0 * sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range])))) / sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range]))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "F"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "req/s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "reqps"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p50"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p95"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p99"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5xx"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "4xx"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "req/s",
+            "desc": true
+          }
+        ]
+      },
+      "description": "Streams (/stream) live as long as the client: their latency is the connection lifetime, not a response time.",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "http_request_method": "method",
+              "http_route": "route",
+              "Value #A": "req/s",
+              "Value #B": "p50",
+              "Value #C": "p95",
+              "Value #D": "p99",
+              "Value #E": "5xx",
+              "Value #F": "4xx"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Requests by handler",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 12,
         "h": 8
       },
       "targets": [
@@ -955,11 +1177,179 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "refId": "A",
-          "expr": "sum(increase(taskflow_sse_slow_disconnects_total{deployment_environment_name=~\"$env\"}[$__rate_interval])) or vector(0)",
-          "legendFormat": "disconnects",
+          "expr": "sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "{{http_request_method}} {{http_route}}",
           "range": true,
-          "instant": false
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Latency p95 by handler (without streams)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 29,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\", http_route!~\".*/stream\"}[$__rate_interval])))",
+          "legendFormat": "{{http_request_method}} {{http_route}}",
+          "range": true,
+          "instant": false,
+          "exemplar": true,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Responses by status",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (http_response_status_code) (rate(http_server_request_duration_seconds_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "{{http_response_status_code}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "In flight",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 37,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name) (http_server_active_requests{deployment_environment_name=~\"$env\", service_name=~\"$service\"})",
+          "legendFormat": "active requests {{service_name}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name) (kestrel_active_connections{deployment_environment_name=~\"$env\", service_name=~\"$service\"})",
+          "legendFormat": "connections {{service_name}}",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name) (kestrel_queued_connections{deployment_environment_name=~\"$env\", service_name=~\"$service\"})",
+          "legendFormat": "queued connections {{service_name}}",
+          "range": true,
+          "instant": false,
+          "refId": "C"
         }
       ],
       "fieldConfig": {
@@ -979,7 +1369,2817 @@
           "sort": "desc"
         }
       },
-      "description": "Event stream connections closed because their buffer overflowed (spec §7)."
+      "description": "Open SSE streams count as active requests and connections."
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Unhandled exceptions",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 37,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (error_type, aspnetcore_diagnostics_exception_result) (rate(aspnetcore_diagnostics_exceptions_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "{{error_type}} ({{aspnetcore_diagnostics_exception_result}})",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Exceptions that reached the ASP.NET Core exception handler; aborted = the client went away."
+    },
+    {
+      "id": 23,
+      "type": "row",
+      "title": "Messaging (MassTransit, per message type)",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 24,
+      "type": "table",
+      "title": "Consumers over the selected range",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (messaging_masstransit_message_type, messaging_masstransit_consumer_type) (rate(messaging_masstransit_consume_ea_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range]))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, messaging_masstransit_message_type, messaging_masstransit_consumer_type) (rate(messaging_masstransit_consume_duration_milliseconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range])))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, messaging_masstransit_message_type, messaging_masstransit_consumer_type) (rate(messaging_masstransit_consume_duration_milliseconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range])))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le, messaging_masstransit_message_type, messaging_masstransit_consumer_type) (rate(messaging_masstransit_consume_duration_milliseconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range])))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (messaging_masstransit_message_type, messaging_masstransit_consumer_type) (increase(messaging_masstransit_consume_errors_ea_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__range]))",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "format": "table",
+          "refId": "E"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p50"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p95"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p99"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "msg/s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ops"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "msg/s",
+            "desc": true
+          }
+        ]
+      },
+      "description": "Consumers only; the saga is in the Saga panel. Empty errors: no consumer has failed in the range.",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "messaging_masstransit_message_type": "message",
+              "messaging_masstransit_consumer_type": "consumer",
+              "Value #A": "msg/s",
+              "Value #B": "p50",
+              "Value #C": "p95",
+              "Value #D": "p99",
+              "Value #E": "errors"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Consumed by message type",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (messaging_masstransit_message_type) (rate(messaging_masstransit_consume_ea_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "{{messaging_masstransit_message_type}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Consume p95 by message type",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 52,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, messaging_masstransit_message_type) (rate(messaging_masstransit_consume_duration_milliseconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])))",
+          "legendFormat": "{{messaging_masstransit_message_type}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "RunJob is the whole job run on the worker."
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "Saga (job-state)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 52,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(messaging_masstransit_saga_ea_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "saga msg/s",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(messaging_masstransit_saga_duration_milliseconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])))",
+          "legendFormat": "saga p95",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(messaging_masstransit_saga_duration_milliseconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])))",
+          "legendFormat": "saga p99",
+          "range": true,
+          "instant": false,
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "saga p95"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "saga p99"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "saga msg/s"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ops"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "Received by queue",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (q) (label_replace(label_replace(rate(messaging_masstransit_receive_ea_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]), \"q\", \"$1\", \"messaging_masstransit_destination\", \"(.*)\"), \"q\", \"$1*\", \"messaging_masstransit_destination\", \"(coordinator-ui-|worker-control-).*\"))",
+          "legendFormat": "{{q}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Per-instance queues (coordinator-ui-*, worker-control-*) are summed."
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Sent by exchange",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 60,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (messaging_masstransit_destination) (rate(messaging_masstransit_send_ea_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "{{messaging_masstransit_destination}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(messaging_masstransit_outbox_delivery_ea_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "outbox delivered",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "Errors",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 60,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (messaging_masstransit_message_type) (rate(messaging_masstransit_consume_errors_ea_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "consume {{messaging_masstransit_message_type}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (q) (label_replace(label_replace(rate(messaging_masstransit_receive_errors_ea_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]), \"q\", \"$1\", \"messaging_masstransit_destination\", \"(.*)\"), \"q\", \"$1*\", \"messaging_masstransit_destination\", \"(coordinator-ui-|worker-control-).*\"))",
+          "legendFormat": "receive {{q}}",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (messaging_masstransit_destination) (rate(messaging_masstransit_send_errors_ea_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "send {{messaging_masstransit_destination}}",
+          "range": true,
+          "instant": false,
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 31,
+      "type": "row",
+      "title": "RabbitMQ (per queue / exchange)",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 32,
+      "type": "timeseries",
+      "title": "Queue depth",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 69,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (q) (label_replace(label_replace(rabbitmq_detailed_queue_messages_ready, \"q\", \"$1\", \"queue\", \"(.*)\"), \"q\", \"$1*\", \"queue\", \"(coordinator-ui-|worker-control-).*\"))",
+          "legendFormat": "{{q}} ready",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (q) (label_replace(label_replace(rabbitmq_detailed_queue_messages_unacked, \"q\", \"$1\", \"queue\", \"(.*)\"), \"q\", \"$1*\", \"queue\", \"(coordinator-ui-|worker-control-).*\"))",
+          "legendFormat": "{{q}} unacked",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 33,
+      "type": "timeseries",
+      "title": "Delivered / acked / redelivered",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 69,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (q) (label_replace(label_replace(rate(rabbitmq_detailed_queue_messages_delivered_ack_total[$__rate_interval]), \"q\", \"$1\", \"queue\", \"(.*)\"), \"q\", \"$1*\", \"queue\", \"(coordinator-ui-|worker-control-).*\"))",
+          "legendFormat": "{{q}} delivered",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (q) (label_replace(label_replace(rate(rabbitmq_detailed_queue_messages_acked_total[$__rate_interval]), \"q\", \"$1\", \"queue\", \"(.*)\"), \"q\", \"$1*\", \"queue\", \"(coordinator-ui-|worker-control-).*\"))",
+          "legendFormat": "{{q}} acked",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (q) (label_replace(label_replace(rate(rabbitmq_detailed_queue_messages_redelivered_total[$__rate_interval]), \"q\", \"$1\", \"queue\", \"(.*)\"), \"q\", \"$1*\", \"queue\", \"(coordinator-ui-|worker-control-).*\")) > 0",
+          "legendFormat": "{{q}} redelivered",
+          "range": true,
+          "instant": false,
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Redelivered RunJob means a lost attempt (spec ADR-10)."
+    },
+    {
+      "id": 34,
+      "type": "timeseries",
+      "title": "Published by exchange",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 69,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (exchange) (rate(rabbitmq_detailed_exchange_messages_published_total[$__rate_interval]))",
+          "legendFormat": "{{exchange}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(rabbitmq_detailed_exchange_messages_unroutable_dropped_total[$__rate_interval])) or vector(0)",
+          "legendFormat": "unroutable dropped",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 35,
+      "type": "timeseries",
+      "title": "Consumer utilisation",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 77,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (q) (label_replace(label_replace(rabbitmq_detailed_queue_consumer_utilisation, \"q\", \"$1\", \"queue\", \"(.*)\"), \"q\", \"$1*\", \"queue\", \"(coordinator-ui-|worker-control-).*\"))",
+          "legendFormat": "{{q}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Share of time the queue could deliver to consumers immediately; low with a backlog = consumers are the bottleneck."
+    },
+    {
+      "id": 36,
+      "type": "timeseries",
+      "title": "Connections and channels",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 77,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rabbitmq_connections)",
+          "legendFormat": "connections",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rabbitmq_channels)",
+          "legendFormat": "channels",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 37,
+      "type": "timeseries",
+      "title": "Node memory and disk",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 77,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rabbitmq_process_resident_memory_bytes)",
+          "legendFormat": "memory used",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rabbitmq_resident_memory_limit_bytes)",
+          "legendFormat": "memory watermark",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rabbitmq_disk_space_available_bytes)",
+          "legendFormat": "disk free",
+          "range": true,
+          "instant": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rabbitmq_disk_space_available_limit_bytes)",
+          "legendFormat": "disk free limit",
+          "range": true,
+          "instant": false,
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Crossing a watermark raises a RabbitMQ alarm and blocks all publishers."
+    },
+    {
+      "id": 38,
+      "type": "row",
+      "title": "Database (Npgsql client, per service)",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 84,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 39,
+      "type": "timeseries",
+      "title": "Commands per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 85,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name) (rate(db_client_operation_duration_seconds_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "{{service_name}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name) (rate(db_client_operation_failed_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "failed {{service_name}}",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 40,
+      "type": "timeseries",
+      "title": "Command duration",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 85,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(db_client_operation_duration_seconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])))",
+          "legendFormat": "p50",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(db_client_operation_duration_seconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])))",
+          "legendFormat": "p95",
+          "range": true,
+          "instant": false,
+          "exemplar": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(db_client_operation_duration_seconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])))",
+          "legendFormat": "p99",
+          "range": true,
+          "instant": false,
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Npgsql reports duration per pool, not per query; per-query statistics come from Postgres (pg_stat_statements)."
+    },
+    {
+      "id": 41,
+      "type": "timeseries",
+      "title": "Connection pool",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 85,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name, db_client_connection_state) (db_client_connection_count{deployment_environment_name=~\"$env\", service_name=~\"$service\", db_client_connection_pool_name!~\".*Pooling=False.*\"})",
+          "legendFormat": "{{service_name}} {{db_client_connection_state}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (service_name) (db_client_connection_max{deployment_environment_name=~\"$env\", service_name=~\"$service\", db_client_connection_pool_name!~\".*Pooling=False.*\"})",
+          "legendFormat": "{{service_name}} max",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name) (db_client_operation_npgsql_executing{deployment_environment_name=~\"$env\", service_name=~\"$service\"})",
+          "legendFormat": "{{service_name}} executing",
+          "range": true,
+          "instant": false,
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "Used close to max means requests wait for a connection."
+    },
+    {
+      "id": 42,
+      "type": "timeseries",
+      "title": "New physical connections p95",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 93,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, service_name) (rate(db_client_connection_npgsql_create_time_seconds_bucket{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])))",
+          "legendFormat": "{{service_name}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 43,
+      "type": "timeseries",
+      "title": "Bytes to / from Postgres",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 93,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name) (rate(db_client_operation_npgsql_bytes_written_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "written {{service_name}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name) (rate(db_client_operation_npgsql_bytes_read_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "read {{service_name}}",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 44,
+      "type": "row",
+      "title": "Database (Postgres server, per table)",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 45,
+          "type": "stat",
+          "title": "Cache hit ratio",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 101,
+            "w": 4,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(postgresql_blks_hit_total{postgresql_database_name=\"taskflow\"}[$__range])) / (sum(rate(postgresql_blks_hit_total{postgresql_database_name=\"taskflow\"}[$__range])) + sum(rate(postgresql_blks_read_total{postgresql_database_name=\"taskflow\"}[$__range])))",
+              "legendFormat": "__auto",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.9
+                  },
+                  {
+                    "color": "green",
+                    "value": 0.99
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              },
+              "unit": "percentunit"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "area",
+            "textMode": "value"
+          }
+        },
+        {
+          "id": 46,
+          "type": "stat",
+          "title": "Backends / max",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 4,
+            "y": 101,
+            "w": 4,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(postgresql_backends{postgresql_database_name=\"taskflow\"}) / max(postgresql_connection_max)",
+              "legendFormat": "__auto",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.7
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.9
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              },
+              "unit": "percentunit"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "area",
+            "textMode": "value"
+          }
+        },
+        {
+          "id": 47,
+          "type": "stat",
+          "title": "Deadlocks",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 101,
+            "w": 4,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(increase(postgresql_deadlocks_total{postgresql_database_name=\"taskflow\"}[$__range])) or vector(0)",
+              "legendFormat": "__auto",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "area",
+            "textMode": "value"
+          }
+        },
+        {
+          "id": 48,
+          "type": "stat",
+          "title": "Rollback ratio",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 101,
+            "w": 4,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(postgresql_rollbacks_total{postgresql_database_name=\"taskflow\"}[$__range])) / (sum(rate(postgresql_commits_total{postgresql_database_name=\"taskflow\"}[$__range])) + sum(rate(postgresql_rollbacks_total{postgresql_database_name=\"taskflow\"}[$__range])))",
+              "legendFormat": "__auto",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.05
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.2
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              },
+              "unit": "percentunit"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "area",
+            "textMode": "value"
+          }
+        },
+        {
+          "id": 49,
+          "type": "stat",
+          "title": "Database size",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 101,
+            "w": 4,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(postgresql_db_size_bytes{postgresql_database_name=\"taskflow\"})",
+              "legendFormat": "__auto",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "blue",
+                    "value": null
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              },
+              "unit": "bytes"
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "area",
+            "textMode": "value"
+          }
+        },
+        {
+          "id": 50,
+          "type": "stat",
+          "title": "Temp files",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 20,
+            "y": 101,
+            "w": 4,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(increase(postgresql_temp_files_total{postgresql_database_name=\"taskflow\"}[$__range])) or vector(0)",
+              "legendFormat": "__auto",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 1
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "background",
+            "graphMode": "area",
+            "textMode": "value"
+          },
+          "description": "Queries that spilled to disk (work_mem too small)."
+        },
+        {
+          "id": 51,
+          "type": "timeseries",
+          "title": "Transactions",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 105,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(postgresql_commits_total{postgresql_database_name=\"taskflow\"}[$__rate_interval]))",
+              "legendFormat": "commits",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(postgresql_rollbacks_total{postgresql_database_name=\"taskflow\"}[$__rate_interval]))",
+              "legendFormat": "rollbacks",
+              "range": true,
+              "instant": false,
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 52,
+          "type": "timeseries",
+          "title": "Rows",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 105,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(postgresql_tup_returned_total{postgresql_database_name=\"taskflow\"}[$__rate_interval]))",
+              "legendFormat": "returned",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(postgresql_tup_fetched_total{postgresql_database_name=\"taskflow\"}[$__rate_interval]))",
+              "legendFormat": "fetched",
+              "range": true,
+              "instant": false,
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(postgresql_tup_inserted_total{postgresql_database_name=\"taskflow\"}[$__rate_interval]))",
+              "legendFormat": "inserted",
+              "range": true,
+              "instant": false,
+              "refId": "C"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(postgresql_tup_updated_total{postgresql_database_name=\"taskflow\"}[$__rate_interval]))",
+              "legendFormat": "updated",
+              "range": true,
+              "instant": false,
+              "refId": "D"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(rate(postgresql_tup_deleted_total{postgresql_database_name=\"taskflow\"}[$__rate_interval]))",
+              "legendFormat": "deleted",
+              "range": true,
+              "instant": false,
+              "refId": "E"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "returned much larger than fetched = sequential scans read rows they throw away."
+        },
+        {
+          "id": 53,
+          "type": "timeseries",
+          "title": "Backends and locks",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 105,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(postgresql_backends{postgresql_database_name=\"taskflow\"})",
+              "legendFormat": "backends",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max(postgresql_connection_max)",
+              "legendFormat": "max_connections",
+              "range": true,
+              "instant": false,
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (mode) (postgresql_database_locks{postgresql_database_name=\"taskflow\"})",
+              "legendFormat": "locks {{mode}}",
+              "range": true,
+              "instant": false,
+              "refId": "C"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 54,
+          "type": "table",
+          "title": "Tables over the selected range",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 113,
+            "w": 24,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (postgresql_table_name) (rate(postgresql_operations_total{postgresql_database_name=\"taskflow\", operation=\"ins\"}[$__range]))",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (postgresql_table_name) (rate(postgresql_operations_total{postgresql_database_name=\"taskflow\", operation=~\"upd|hot_upd\"}[$__range]))",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "B"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (postgresql_table_name) (rate(postgresql_operations_total{postgresql_database_name=\"taskflow\", operation=\"del\"}[$__range]))",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "C"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (postgresql_table_name) (postgresql_rows{postgresql_database_name=\"taskflow\", state=\"live\"})",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "D"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (postgresql_table_name) (postgresql_rows{postgresql_database_name=\"taskflow\", state=\"dead\"})",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "E"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (postgresql_table_name) (increase(postgresql_sequential_scans_total{postgresql_database_name=\"taskflow\"}[$__range]))",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "F"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (postgresql_table_name) (increase(postgresql_index_scans_total{postgresql_database_name=\"taskflow\"}[$__range]))",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "G"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (postgresql_table_name) (postgresql_table_size_bytes{postgresql_database_name=\"taskflow\"})",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "H"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "ins/s"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "upd/s"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "del/s"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "size"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "bytes"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "live rows"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "dead rows"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false
+            },
+            "sortBy": [
+              {
+                "displayName": "size",
+                "desc": true
+              }
+            ]
+          },
+          "description": "Many dead rows = vacuum lags behind; seq scans on a big table = a missing index.",
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "postgresql_table_name": "table",
+                  "Value #A": "ins/s",
+                  "Value #B": "upd/s",
+                  "Value #C": "del/s",
+                  "Value #D": "live rows",
+                  "Value #E": "dead rows",
+                  "Value #F": "seq scans",
+                  "Value #G": "index scans",
+                  "Value #H": "size"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 55,
+          "type": "timeseries",
+          "title": "Writes by table",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 120,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (postgresql_table_name, operation) (rate(postgresql_operations_total{postgresql_database_name=\"taskflow\"}[$__rate_interval])) > 0",
+              "legendFormat": "{{postgresql_table_name}} {{operation}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max",
+                "lastNotNull"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 56,
+          "type": "timeseries",
+          "title": "Table size",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 120,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (postgresql_table_name) (postgresql_table_size_bytes{postgresql_database_name=\"taskflow\"})",
+              "legendFormat": "{{postgresql_table_name}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max",
+                "lastNotNull"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 100,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 57,
+      "type": "row",
+      "title": "Runtime (.NET, per instance)",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 58,
+          "type": "timeseries",
+          "title": "CPU",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 129,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "label_replace(sum by (service_name, instance) (rate(dotnet_process_cpu_time_seconds_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "legendFormat": "{{service_name}} {{inst}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max",
+                "lastNotNull"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "CPU cores used by the process (user + system)."
+        },
+        {
+          "id": 59,
+          "type": "timeseries",
+          "title": "Working set",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 129,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "label_replace(sum by (service_name, instance) (dotnet_process_memory_working_set_bytes{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "legendFormat": "{{service_name}} {{inst}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max",
+                "lastNotNull"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 60,
+          "type": "timeseries",
+          "title": "GC heap after last collection",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 129,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "label_replace(sum by (service_name, instance) (dotnet_gc_last_collection_heap_size_bytes{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "legendFormat": "{{service_name}} {{inst}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max",
+                "lastNotNull"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 61,
+          "type": "timeseries",
+          "title": "GC collections",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 137,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (service_name, gc_heap_generation) (rate(dotnet_gc_collections_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+              "legendFormat": "{{service_name}} {{gc_heap_generation}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 62,
+          "type": "timeseries",
+          "title": "GC pause (share of time)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 137,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "label_replace(sum by (service_name, instance) (rate(dotnet_gc_pause_time_seconds_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval])), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "legendFormat": "{{service_name}} {{inst}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 63,
+          "type": "timeseries",
+          "title": "Thread pool",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 137,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "label_replace(sum by (service_name, instance) (dotnet_thread_pool_thread_count{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "legendFormat": "threads {{service_name}} {{inst}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "label_replace(sum by (service_name, instance) (dotnet_thread_pool_queue_length{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "legendFormat": "queued {{service_name}} {{inst}}",
+              "range": true,
+              "instant": false,
+              "refId": "B"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "A growing queue with few threads = thread pool starvation (sync-over-async)."
+        },
+        {
+          "id": 64,
+          "type": "timeseries",
+          "title": "Exceptions by type",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 145,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (service_name, error_type) (rate(dotnet_exceptions_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+              "legendFormat": "{{service_name}} {{error_type}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "max",
+                "lastNotNull"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "First-chance exceptions, handled ones included."
+        },
+        {
+          "id": 65,
+          "type": "timeseries",
+          "title": "Lock contention",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 145,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (service_name) (rate(dotnet_monitor_lock_contentions_total{deployment_environment_name=~\"$env\", service_name=~\"$service\"}[$__rate_interval]))",
+              "legendFormat": "{{service_name}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 66,
+          "type": "table",
+          "title": "Instances",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 153,
+            "w": 24,
+            "h": 6
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "label_replace(max by (service_name, instance) (time() - process_start_time_seconds{deployment_environment_name=~\"$env\", service_name=~\"$service\"}), \"inst\", \"$1\", \"instance\", \"(.{8}).*\")",
+              "legendFormat": "__auto",
+              "range": false,
+              "instant": true,
+              "format": "table",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "uptime"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "instance"
+                },
+                "properties": [
+                  {
+                    "id": "custom.hidden",
+                    "value": true
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false
+            }
+          },
+          "description": "Short uptime = a restart.",
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "renameByName": {
+                  "service_name": "service",
+                  "inst": "instance",
+                  "Value": "uptime"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 128,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 67,
+      "type": "row",
+      "title": "Service logs (Loki)",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 68,
+          "type": "timeseries",
+          "title": "Warnings and errors by service",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 160,
+            "w": 24,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "expr": "sum by (service_name, severity_text) (count_over_time({service_name=~\"$service\"} | severity_text=~\"Warning|Error|Critical\" [$__interval]))",
+              "legendFormat": "{{service_name}} {{severity_text}}",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 60
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 69,
+          "type": "logs",
+          "title": "Errors",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 167,
+            "w": 24,
+            "h": 10
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "expr": "{service_name=~\"$service\"} | severity_text=~\"Error|Critical\"",
+              "legendFormat": "__auto",
+              "range": true,
+              "instant": false,
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {
+            "showTime": true,
+            "wrapLogMessage": true,
+            "sortOrder": "Descending",
+            "enableLogDetails": true
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 159,
+        "w": 24,
+        "h": 1
+      }
     }
   ]
 }
