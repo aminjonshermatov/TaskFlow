@@ -1,5 +1,6 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { DeferBlockBehavior, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { APP_CONFIG } from '@core/config/app-config';
 import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
@@ -7,6 +8,7 @@ import { API_ERROR_MESSAGES } from '@core/http/api-error';
 import { Notifier } from '@core/notifications/notifier';
 import { Subject } from 'rxjs';
 import { JobEvents } from '../../data/job-events';
+import { JobsStore } from '../../data/jobs.store';
 import { jobFixture } from '../../testing/job-fixtures';
 import { formatDuration } from '@shared/format/duration';
 import { JOB_STATUS_VIEWS } from '../job-status-chip';
@@ -23,6 +25,7 @@ describe('JobCard', () => {
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
       providers: [
+        provideRouter([]),
         provideTaskFlowHttp(),
         provideHttpClientTesting(),
         provideIcons(),
@@ -55,6 +58,36 @@ describe('JobCard', () => {
     const element = fixture.nativeElement as HTMLElement;
     return { fixture, element };
   }
+
+  it('shows tags as links to the filtered list and keeps the description when the list updates the job', async () => {
+    const job = jobFixture({ id: ID, name: 'Nightly', tags: ['backup', 'db'], status: 'running' });
+    const { fixture, element } = await render({
+      ...job,
+      description: 'line 1\nline 2',
+      attempts: [],
+    });
+
+    const links = [...element.querySelectorAll<HTMLAnchorElement>('.tf-job-card__tag')];
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/jobs?tag=backup',
+      '/jobs?tag=db',
+    ]);
+    const description = (): string | undefined =>
+      element.querySelector('.tf-job-card__description')?.textContent ?? undefined;
+    expect(description()).toBe('line 1\nline 2');
+
+    TestBed.inject(JobsStore).upsert([{ ...job, status: 'succeeded' }]);
+    await fixture.whenStable();
+
+    expect(description()).toBe('line 1\nline 2');
+    expect(TestBed.inject(JobsStore).byId(ID)).not.toHaveProperty('description');
+  });
+
+  it('shows no tags or description block for a job without them', async () => {
+    const { element } = await render({ ...jobFixture({ id: ID }), attempts: [] });
+
+    expect(element.querySelector('.tf-job-card__about')).toBeNull();
+  });
 
   it('shows fields, retry policy and one row per attempt', async () => {
     const { element } = await render({

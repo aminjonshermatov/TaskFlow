@@ -220,9 +220,12 @@ describe('job spec', () => {
     expect(serverFieldMessage('timeoutSeconds', format)).not.toContain('86400 ');
   });
 
-  it('clones a job: same terms, start time only while it is still ahead', () => {
+  it('clones a job: same terms and metadata, start time only while it is still ahead', () => {
     const job = {
       command: 'echo hi',
+      name: 'Nightly',
+      description: 'Copies data.',
+      tags: ['backup'],
       startAt: '2027-01-15T10:00:00Z',
       timeoutSeconds: 90,
       retry: { maxAttempts: 3, retryOn: ['lost' as const], backoffSeconds: 5 },
@@ -233,5 +236,30 @@ describe('job spec', () => {
     expect(cloneSpec(job, before)).toEqual({ ...job, startAt: '2027-01-15T10:00:00Z' });
     expect(cloneSpec(job, after).startAt).toBeNull();
     expect(cloneSpec(job, before).retry.retryOn).not.toBe(job.retry.retryOn);
+    expect(cloneSpec({ ...job, name: null, description: undefined }, after)).toMatchObject({
+      name: null,
+      description: null,
+    });
+  });
+
+  it('sends name, description and tags only when set, trimmed', () => {
+    expect(
+      toSubmitRequest(
+        draftToSpec(
+          draft({ name: '  Nightly ', description: '\n line 1\n line 2 \n', tags: ['a', 'b'] }),
+        ),
+      ),
+    ).toMatchObject({ name: 'Nightly', description: 'line 1\n line 2', tags: ['a', 'b'] });
+
+    const plain = toSubmitRequest(draftToSpec(draft({ name: '  ', description: '', tags: [] })));
+    expect('name' in plain).toBe(false);
+    expect('description' in plain).toBe(false);
+    expect('tags' in plain).toBe(false);
+  });
+
+  it('round-trips metadata through the draft', () => {
+    const spec = draftToSpec(draft({ name: 'n', description: 'd', tags: ['t'] }));
+
+    expect(draftToSpec(specToDraft(spec))).toEqual(spec);
   });
 });

@@ -17,7 +17,12 @@ import { JobsStore } from '@entities/job/data/jobs.store';
 import type { JobUpdate } from '@entities/job/model/job';
 import { jobFixture, updateFixture } from '@entities/job/testing/job-fixtures';
 import { BehaviorSubject, Subject } from 'rxjs';
-import { JobListStore, RELOAD_AFTER_HIDDEN_MS, RELOAD_DEBOUNCE_MS } from './job-list.store';
+import {
+  JobListStore,
+  RELOAD_AFTER_HIDDEN_MS,
+  RELOAD_DEBOUNCE_MS,
+  SEARCH_DEBOUNCE_MS,
+} from './job-list.store';
 import JobsPage from './jobs-page';
 
 function page(ids: readonly string[], nextAfter: string | null = null): JobPageHttpResponse {
@@ -198,7 +203,7 @@ describe('JobsPage', () => {
     backend.expectOne(listRequest('j9')).flush(page([], null));
     await settle();
 
-    store.setStatus('failed');
+    store.toggleStatus('failed');
     await settle();
     expect(backend.expectOne(listRequest(null)).request.params.get('status')).toBe('failed');
 
@@ -207,6 +212,56 @@ describe('JobsPage', () => {
     const resized = backend.expectOne(listRequest(null));
     expect(resized.request.params.get('limit')).toBe('100');
     expect(resized.request.params.get('status')).toBe('failed');
+  });
+
+  it('sends every filter to the server and keeps them in the address', async () => {
+    const { store, settle } = await open('/jobs');
+    backend.expectOne(listRequest(null)).flush(page([], null));
+    await settle();
+
+    store.toggleStatus('running');
+    await settle();
+    backend.expectOne(listRequest(null)).flush(page([], null));
+    store.toggleStatus('failed');
+    await settle();
+    backend.expectOne(listRequest(null)).flush(page([], null));
+    store.addTag('Nightly');
+    await settle();
+    backend.expectOne(listRequest(null)).flush(page([], null));
+    store.setCreated('2026-12-01T00:00:00.000Z', null);
+    await settle();
+
+    const request = backend.expectOne(listRequest(null));
+    expect(request.request.params.getAll('status')).toEqual(['running', 'failed']);
+    expect(request.request.params.getAll('tag')).toEqual(['nightly']);
+    expect(request.request.params.get('createdFrom')).toBe('2026-12-01T00:00:00.000Z');
+    request.flush(page([], null));
+    expect(TestBed.inject(Router).url).toBe(
+      '/jobs?status=running&status=failed&tag=nightly&createdFrom=2026-12-01T00:00:00.000Z',
+    );
+
+    store.resetFilter();
+    await settle();
+    const reset = backend.expectOne(listRequest(null));
+    expect(reset.request.params.keys()).toEqual(['limit']);
+    reset.flush(page([], null));
+  });
+
+  it('searches once the typing pauses, not on every key', async () => {
+    const { store, settle } = await open('/jobs');
+    backend.expectOne(listRequest(null)).flush(page([], null));
+    await settle();
+
+    store.search('b');
+    store.search('ba');
+    store.search(' backup ');
+    backend.expectNone(listRequest(null));
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_DEBOUNCE_MS + 50));
+    await settle();
+
+    const request = backend.expectOne(listRequest(null));
+    expect(request.request.params.get('q')).toBe('backup');
+    request.flush(page([], null));
   });
 
   it('reloads the first page for a new job, but only counts it on later pages', async () => {

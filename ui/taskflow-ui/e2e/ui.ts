@@ -4,6 +4,9 @@ export type RetryReason = 'lost' | 'failed' | 'timed_out';
 
 export interface JobInput {
   readonly command: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly tags?: readonly string[];
   readonly startInSeconds?: number;
   readonly atLeastOnce?: {
     readonly maxAttempts: number;
@@ -26,6 +29,17 @@ const field = (page: Page, name: string): Locator =>
 export async function createJob(page: Page, input: JobInput): Promise<string> {
   await page.goto('/jobs/new');
   await page.locator('.tf-code-editor .cm-content').fill(input.command);
+  if (input.name !== undefined) {
+    await field(page, 'name').fill(input.name);
+  }
+  if (input.description !== undefined) {
+    await page.locator('textarea[aria-describedby$="-description-errors"]').fill(input.description);
+  }
+  for (const tag of input.tags ?? []) {
+    const tags = page.locator('.tf-spec tf-job-tag-input input');
+    await tags.fill(tag);
+    await tags.press('Enter');
+  }
   if (input.startInSeconds !== undefined) {
     await page.locator('input[type="radio"][value="at"]').check();
     const startAt = new Date(Date.now() + input.startInSeconds * 1_000);

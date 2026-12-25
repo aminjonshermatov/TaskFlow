@@ -25,6 +25,40 @@
       Выполняется как <code>bash -c</code>. Ctrl+Enter — создать, Tab — принять подсказку, Esc и
       затем Tab — выйти из редактора.
     </p>
+
+    <label class="tf-spec__field tf-spec__field--wide">
+      <span i18n="@@jobSpec.name">Имя (необязательно)</span>
+      <input
+        type="text"
+        spellcheck="false"
+        [formField]="spec().name"
+        [attr.aria-describedby]="id + '-name-errors'"
+      />
+    </label>
+    <tf-field-errors [field]="spec().name" [id]="id + '-name-errors'" />
+
+    <label class="tf-spec__field tf-spec__field--wide">
+      <span i18n="@@jobSpec.description">Описание (необязательно)</span>
+      <textarea
+        rows="3"
+        [formField]="spec().description"
+        [attr.aria-describedby]="id + '-description-errors'"
+      ></textarea>
+    </label>
+    <tf-field-errors [field]="spec().description" [id]="id + '-description-errors'" />
+
+    <div class="tf-spec__field tf-spec__field--wide">
+      <span [id]="id + '-tags-label'" i18n="@@jobSpec.tags">Теги (до 7)</span>
+      <tf-job-tag-input
+        [formField]="spec().tags"
+        i18n-label="@@jobSpec.tags.label"
+        label="Теги job-а"
+        i18n-placeholder="@@jobSpec.tags.placeholder"
+        placeholder="backup, nightly…"
+        [describedBy]="id + '-tags-errors'"
+      />
+    </div>
+    <tf-field-errors [field]="spec().tags" [id]="id + '-tags-errors'" />
   </section>
 
   <div class="tf-spec__side">
