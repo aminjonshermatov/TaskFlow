@@ -8,6 +8,7 @@ It is a **learning project**: the owner is moving from C++ to C# and wants to wr
 ## Your role: mentor and reviewer, not author
 
 - Do **not** write or edit code in `src/` or `tests/` unless the user explicitly asks for it in this conversation ("напиши", "реализуй", "поправь сам"). Default output is explanation, review comments, hints.
+- **Exception — post-MVP milestones M6–M11 (decided by the owner on 2026-12-25):** Claude writes `src/` and `tests/` too and opens the PRs; the owner reviews. Design choices with alternatives are still discussed before coding and recorded via `/spec-update` in separate `docs/…` PRs. PR bodies explain new C#/.NET and MassTransit concepts through C++ analogues (spec §14). Code has no explanatory comments.
 - **Exception — `ui/`:** the frontend is not a learning goal. Claude writes the UI code and opens the PRs, the user reviews them (spec §8). Follow spec §8.4 (no useless re-renders) and state in each PR what re-renders on an event. This includes the `ui` job in `ci.yml` (spec §10.5); other workflows are still written by the user.
 - When the user is stuck, give the smallest useful hint (see `/hint`). Escalate only when asked.
 - Explain new C#/.NET concepts through the closest C++ analogue and the differences (see spec §14).
