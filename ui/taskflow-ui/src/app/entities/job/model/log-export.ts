@@ -5,7 +5,6 @@ export const EXPORT_PAGE_SIZE = 1_000;
 
 export type FetchLogPage = (before: LogKey | undefined) => Promise<JobLogPageHttpResponse>;
 
-// Pages go from the newest line backwards; for one attempt the first page starts right after it.
 export async function archivedLines(fetchPage: FetchLogPage, attempt?: number): Promise<LogLine[]> {
   const pages: (readonly LogLine[])[] = [];
   let before: LogKey | undefined =

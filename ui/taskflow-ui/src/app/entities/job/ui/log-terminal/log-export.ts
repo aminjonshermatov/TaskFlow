@@ -42,8 +42,6 @@ const DOWNLOADS: readonly DownloadOption[] = [
   },
 ];
 
-// Copy and download read the whole archive of the job, not the terminal window (spec §8.6). Their state
-// lives here, so a click or a status change re-renders this toolbar part and not the log rows.
 @Component({
   selector: 'tf-log-export',
   imports: [ErrorText, MatIcon, MatIconButton, MatTooltip, NumberPipe],

@@ -16,7 +16,6 @@ function line(
   };
 }
 
-// The archive API: lines strictly before the cursor, the newest `limit` of them, oldest first.
 function archive(
   lines: readonly LogLine[],
   limit: number,

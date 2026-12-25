@@ -1,6 +1,5 @@
 @use 'font';
 
-// The terminal is dark in both themes, like a real one. Colors 0–15 are the ANSI palette.
 :host {
   --tf-log-background: #1b1d23;
   --tf-log-stdout: #d4d7dd;

@@ -16,8 +16,7 @@ interface Pen {
   inverse: boolean;
 }
 
-// CSI (ESC [ params intermediates final), OSC (ESC ] ... BEL or ESC \) and two-byte escapes.
-// eslint-disable-next-line no-control-regex -- matching ESC and BEL is the point of this pattern
+// eslint-disable-next-line no-control-regex
 const ESCAPES = /\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])/g;
 
 export function hasEscapes(text: string): boolean {
