@@ -114,6 +114,20 @@ internal sealed partial class CgroupSubtree(
     return removed;
   }
 
+  public async Task<bool> KillAttemptAsync(Guid jobId, int attempt, CancellationToken ct)
+  {
+    var cgroup = new JobCgroup(Path.Combine(JobsPath, $"{jobId}-{attempt}"), timeProvider);
+    try
+    {
+      await cgroup.KillAsync(ct);
+      return true;
+    }
+    catch (Exception e) when (e is DirectoryNotFoundException or FileNotFoundException)
+    {
+      return false;
+    }
+  }
+
   public JobCgroup CreateAttempt(Guid jobId, int attempt)
   {
     string path = Path.Combine(JobsPath, $"{jobId}-{attempt}");

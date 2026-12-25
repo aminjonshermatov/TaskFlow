@@ -39,6 +39,7 @@ builder.Services.AddJobLogStreaming();
 builder.Services.AddJobStatusHub();
 builder.Services.AddWorkerRegistry();
 builder.Services.AddStateGauges();
+builder.Services.AddAttemptWatchdog();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DatabaseUnavailableExceptionHandler>();

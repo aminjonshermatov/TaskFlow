@@ -267,6 +267,62 @@ public sealed class RunJobConsumerTests
   }
 
   [Fact]
+  public async Task StopAttempt_kills_the_attempt_and_publishes_no_JobFinished()
+  {
+    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var runner = new ScriptedProcessRunner(async (_, _, kill) =>
+    {
+      started.SetResult();
+      await Task.Delay(Timeout.InfiniteTimeSpan, kill).ContinueWith(_ => { }, TaskScheduler.Default);
+      return new ProcessRunResult(JobResult.Canceled, ExitCode: null, "Killed.");
+    });
+    await using var provider = BuildProvider(runner, out _);
+    var harness = await provider.StartTestHarness();
+    var jobId = Guid.CreateVersion7();
+    var runJobId = NewId.NextGuid();
+
+    await harness.Bus.Publish(new RunJob(jobId, Attempt, Command, TimeoutSeconds), ctx => ctx.MessageId = runJobId, Ct);
+    await started.Task.WaitAsync(Ct);
+    await harness.Bus.Publish(new StopAttempt(jobId, Attempt), Ct);
+    Assert.True(await harness.GetConsumerHarness<RunJobConsumer>().Consumed.Any<RunJob>(x => x.Context.MessageId == runJobId, Ct));
+
+    Assert.True(Assert.Single(runner.Kills).IsCancellationRequested);
+    Assert.Equal([(jobId, Attempt)], provider.GetRequiredService<FakeAttemptKiller>().Killed);
+    Assert.Single(Published<JobStarted>(harness));
+    Assert.Empty(Published<JobFinished>(harness));
+    Assert.Null(provider.GetRequiredService<JobCancellationRegistry>().RunningJobId);
+  }
+
+  [Fact]
+  public async Task StopAttempt_for_another_attempt_of_the_job_leaves_the_running_one_alone()
+  {
+    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var runner = new ScriptedProcessRunner(async (_, _, _) =>
+    {
+      started.SetResult();
+      await release.Task;
+      return new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null);
+    });
+    await using var provider = BuildProvider(runner, out _);
+    var harness = await provider.StartTestHarness();
+    var jobId = Guid.CreateVersion7();
+    var runJobId = NewId.NextGuid();
+    var stopId = NewId.NextGuid();
+
+    await harness.Bus.Publish(new RunJob(jobId, Attempt + 1, Command, TimeoutSeconds), ctx => ctx.MessageId = runJobId, Ct);
+    await started.Task.WaitAsync(Ct);
+    await harness.Bus.Publish(new StopAttempt(jobId, Attempt), ctx => ctx.MessageId = stopId, Ct);
+    Assert.True(await harness.GetConsumerHarness<StopAttemptConsumer>().Consumed.Any<StopAttempt>(x => x.Context.MessageId == stopId, Ct));
+    release.SetResult();
+    Assert.True(await harness.GetConsumerHarness<RunJobConsumer>().Consumed.Any<RunJob>(x => x.Context.MessageId == runJobId, Ct));
+
+    Assert.False(Assert.Single(runner.Kills).IsCancellationRequested);
+    Assert.Empty(provider.GetRequiredService<FakeAttemptKiller>().Killed);
+    Assert.Equal(JobResult.Succeeded, Assert.Single(Published<JobFinished>(harness)).Result);
+  }
+
+  [Fact]
   public async Task RunJob_for_a_job_canceled_before_start_is_reported_canceled_and_not_executed()
   {
     var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
@@ -480,8 +536,11 @@ public sealed class RunJobConsumerTests
           }
         });
         cfg.AddConsumer<CancelJobConsumer, CancelJobConsumerDefinition>();
+        cfg.AddConsumer<StopAttemptConsumer, StopAttemptConsumerDefinition>();
       })
       .AddSingleton<IProcessRunner>(runner)
+      .AddSingleton<FakeAttemptKiller>()
+      .AddSingleton<IAttemptKiller>(sp => sp.GetRequiredService<FakeAttemptKiller>())
       .AddSingleton<RecordingLogBatchPublisher>()
       .AddSingleton<ILogBatchPublisher>(sp => sp.GetRequiredService<RecordingLogBatchPublisher>())
       .AddSingleton<ILogPumpFactory, LogPumpFactory>()
@@ -590,6 +649,17 @@ public sealed class RunJobConsumerTests
   private sealed class RedeliveredReceiveContext(ReceiveContext context) : ReceiveContextProxy(context), ReceiveContext
   {
     bool ReceiveContext.Redelivered => true;
+  }
+
+  private sealed class FakeAttemptKiller : IAttemptKiller
+  {
+    public List<(Guid JobId, int Attempt)> Killed { get; } = [];
+
+    public Task<bool> KillAsync(Guid jobId, int attempt, CancellationToken ct)
+    {
+      Killed.Add((jobId, attempt));
+      return Task.FromResult(true);
+    }
   }
 
   private sealed class FakeConnectionWatcher : IConnectionWatcher

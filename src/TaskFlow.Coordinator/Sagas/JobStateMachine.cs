@@ -1,7 +1,10 @@
 using MassTransit;
 
+using Microsoft.Extensions.Options;
+
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Coordinator.Jobs;
+using TaskFlow.Coordinator.Monitoring;
 using TaskFlow.Persistence.Entities;
 
 namespace TaskFlow.Coordinator.Sagas;
@@ -24,10 +27,13 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   public Event<JobStarted> JobStarted { get; private set; } = null!;
   public Event<JobFinished> JobFinished { get; private set; } = null!;
   public Event<AttemptLost> AttemptLost { get; private set; } = null!;
+  public Event<AttemptOverdue> AttemptOverdue { get; private set; } = null!;
   public Event<CancelJobRequested> CancelJobRequested { get; private set; } = null!;
 
-  public JobStateMachine(TimeProvider timeProvider, JobMetrics metrics)
+  public JobStateMachine(TimeProvider timeProvider, JobMetrics metrics, IOptions<StateGaugesOptions> stateGauges)
   {
+    var overdueGrace = stateGauges.Value.StuckRunningGrace;
+
     _scheduled = State(JobStatus.Scheduled);
     _queued = State(JobStatus.Queued);
     _running = State(JobStatus.Running);
@@ -60,6 +66,11 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       e.CorrelateById(m => m.Message.JobId);
       e.OnMissingInstance(m => m.Discard());
     });
+    Event(() => AttemptOverdue, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.Discard());
+    });
     Event(() => CancelJobRequested, e =>
     {
       e.CorrelateById(m => m.Message.JobId);
@@ -84,7 +95,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
         .TransitionTo(Queued)
     );
 
-    During(Scheduled, Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost));
+    During(Scheduled, Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue));
 
     During(Queued,
       RepeatCancelIfRequested(StartedCurrent())
@@ -112,8 +123,22 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     );
 
     During(Queued, Running, Ignore(JobDue));
-    During(Retrying, Ignore(JobFinished), Ignore(AttemptLost));
-    During(terminal, Ignore(JobDue), Ignore(JobFinished), Ignore(AttemptLost), Ignore(CancelJobRequested));
+    During(Queued, Ignore(AttemptOverdue));
+
+    During(Running,
+      RetryOrComplete(
+        When(AttemptOverdue, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt)
+            && IsOverdue(CurrentAttempt(ctx.Saga), ctx.Saga.TimeoutSeconds, timeProvider.GetUtcNow(), overdueGrace))
+          .Then(ctx =>
+          {
+            RecordOverdue(CurrentAttempt(ctx.Saga));
+            metrics.AttemptOverdue();
+          })
+          .Publish(ctx => new StopAttempt(ctx.Saga.CorrelationId, ctx.Message.Attempt)),
+        RetryOn.Lost, Lost)
+    );
+    During(Retrying, Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue));
+    During(terminal, Ignore(JobDue), Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue), Ignore(CancelJobRequested));
 
     During(Queued, Running,
       FinishedWith(JobResult.Succeeded)
@@ -163,6 +188,11 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 
   private static bool IsCurrent(JobState job, int attempt) => job.CurrentAttempt == attempt;
 
+  private static bool IsOverdue(JobAttempt attempt, int timeoutSeconds, DateTimeOffset now, TimeSpan grace) =>
+    attempt.Result is null
+    && attempt.StartedAt is { } startedAt
+    && startedAt + TimeSpan.FromSeconds(timeoutSeconds) + grace < now;
+
   private static bool CanRetry(JobState job, RetryOn reason) =>
     job.RetryOn.HasFlag(reason) && job.CurrentAttempt < job.MaxAttempts;
 
@@ -201,6 +231,12 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   {
     attempt.Result = JobResult.Lost;
     attempt.Error = $"attempt lost: redelivered to worker '{lost.ReportedBy}'";
+  }
+
+  private static void RecordOverdue(JobAttempt attempt)
+  {
+    attempt.Result = JobResult.Lost;
+    attempt.Error = "attempt overdue: no result within timeout + grace";
   }
 
   private static void ScheduleRetry(JobState job, DateTimeOffset now)

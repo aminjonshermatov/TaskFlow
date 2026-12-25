@@ -127,6 +127,30 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task AttemptKilledFromOutsideEndsWithoutWaitingForItsTimeout()
+  {
+    var options = MsOptions.Create(new ProcessRunnerOptions { WorkRoot = _workRoot, CgroupRoot = CgroupRoot.Path });
+    var cgroups = new CgroupSubtree(options, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
+    cgroups.EnsureLayout();
+    var runner = new ProcessRunner(options, cgroups, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    var request = NewRequest("sleep 60");
+    var attemptCgroup = Path.Combine(CgroupRoot.Path, "jobs", $"{request.JobId}-{request.Attempt}");
+
+    var run = runner.RunAsync(request, new CollectingOutputSink(), Ct);
+    while (!File.Exists(Path.Combine(attemptCgroup, "cgroup.procs")) || (await File.ReadAllTextAsync(Path.Combine(attemptCgroup, "cgroup.procs"), Ct)).Trim() == "")
+    {
+      await Task.Delay(20, Ct);
+    }
+
+    Assert.True(await cgroups.KillAttemptAsync(request.JobId, request.Attempt, Ct));
+    var result = await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+    Assert.NotEqual(JobResult.Succeeded, result.Result);
+    Assert.False(Directory.Exists(attemptCgroup));
+    Assert.False(await cgroups.KillAttemptAsync(request.JobId, request.Attempt, Ct));
+  }
+
+  [Fact]
   public async Task CommandRunsInsideAttemptCgroup()
   {
     var sink = new CollectingOutputSink();

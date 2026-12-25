@@ -20,7 +20,7 @@ public sealed class JobCancellationRegistryTests
   {
     var registry = CreateRegistry();
     var jobId = Guid.CreateVersion7();
-    using var running = registry.TryStart(jobId);
+    using var running = registry.TryStart(jobId, 1);
     Assert.NotNull(running);
     Assert.Equal(jobId, registry.RunningJobId);
 
@@ -34,7 +34,7 @@ public sealed class JobCancellationRegistryTests
   public async Task Cancel_of_another_job_does_not_touch_the_running_one()
   {
     var registry = CreateRegistry();
-    using var running = registry.TryStart(Guid.CreateVersion7());
+    using var running = registry.TryStart(Guid.CreateVersion7(), 1);
     Assert.NotNull(running);
 
     var wasRunning = await registry.CancelAsync(Guid.CreateVersion7());
@@ -51,7 +51,7 @@ public sealed class JobCancellationRegistryTests
 
     Assert.False(await registry.CancelAsync(jobId));
 
-    Assert.Null(registry.TryStart(jobId));
+    Assert.Null(registry.TryStart(jobId, 1));
     Assert.Null(registry.RunningJobId);
   }
 
@@ -63,10 +63,10 @@ public sealed class JobCancellationRegistryTests
     await registry.CancelAsync(jobId);
 
     _time.Advance(Ttl - TimeSpan.FromSeconds(1));
-    Assert.Null(registry.TryStart(jobId));
+    Assert.Null(registry.TryStart(jobId, 1));
 
     _time.Advance(TimeSpan.FromSeconds(1));
-    using var running = registry.TryStart(jobId);
+    using var running = registry.TryStart(jobId, 1);
     Assert.NotNull(running);
   }
 
@@ -80,9 +80,9 @@ public sealed class JobCancellationRegistryTests
       await registry.CancelAsync(jobId);
     }
 
-    Assert.Null(registry.TryStart(jobIds[1]));
-    Assert.Null(registry.TryStart(jobIds[2]));
-    using var running = registry.TryStart(jobIds[0]);
+    Assert.Null(registry.TryStart(jobIds[1], 1));
+    Assert.Null(registry.TryStart(jobIds[2], 1));
+    using var running = registry.TryStart(jobIds[0], 1);
     Assert.NotNull(running);
   }
 
@@ -97,7 +97,7 @@ public sealed class JobCancellationRegistryTests
 
     _time.Advance(Ttl / 2);
 
-    using var running = registry.TryStart(jobId);
+    using var running = registry.TryStart(jobId, 1);
     Assert.NotNull(running);
   }
 
@@ -106,7 +106,7 @@ public sealed class JobCancellationRegistryTests
   {
     var registry = CreateRegistry();
     var jobId = Guid.CreateVersion7();
-    var running = registry.TryStart(jobId);
+    var running = registry.TryStart(jobId, 1);
     Assert.NotNull(running);
     running.Dispose();
 
@@ -114,16 +114,16 @@ public sealed class JobCancellationRegistryTests
 
     Assert.False(wasRunning);
     Assert.Null(registry.RunningJobId);
-    Assert.Null(registry.TryStart(jobId));
+    Assert.Null(registry.TryStart(jobId, 1));
   }
 
   [Fact]
   public void Second_job_cannot_start_while_one_is_running()
   {
     var registry = CreateRegistry();
-    using var running = registry.TryStart(Guid.CreateVersion7());
+    using var running = registry.TryStart(Guid.CreateVersion7(), 1);
 
-    Assert.Throws<InvalidOperationException>(() => registry.TryStart(Guid.CreateVersion7()));
+    Assert.Throws<InvalidOperationException>(() => registry.TryStart(Guid.CreateVersion7(), 1));
   }
 
   [Fact]
@@ -143,7 +143,7 @@ public sealed class JobCancellationRegistryTests
       var start = Task.Run(() =>
       {
         barrier.SignalAndWait(ct);
-        return registry.TryStart(jobId);
+        return registry.TryStart(jobId, 1);
       }, ct);
       var cancel = Task.Run(async () =>
       {
@@ -155,5 +155,35 @@ public sealed class JobCancellationRegistryTests
       using var running = await start;
       Assert.True(running is null || running.IsCanceled, $"Cancel was lost in iteration {i}.");
     }
+  }
+
+  [Fact]
+  public async Task Stop_reaches_only_the_running_attempt_with_the_same_number()
+  {
+    var registry = CreateRegistry();
+    var jobId = Guid.CreateVersion7();
+    using var running = registry.TryStart(jobId, 2);
+    Assert.NotNull(running);
+
+    Assert.False(await registry.StopAsync(jobId, 1));
+    Assert.False(await registry.StopAsync(Guid.CreateVersion7(), 2));
+    Assert.False(running.IsStopped);
+
+    Assert.True(await registry.StopAsync(jobId, 2));
+    Assert.True(running.IsStopped);
+    Assert.False(running.IsCanceled);
+  }
+
+  [Fact]
+  public async Task Stop_is_not_remembered_for_an_attempt_that_starts_later()
+  {
+    var registry = CreateRegistry();
+    var jobId = Guid.CreateVersion7();
+
+    Assert.False(await registry.StopAsync(jobId, 1));
+
+    using var running = registry.TryStart(jobId, 1);
+    Assert.NotNull(running);
+    Assert.False(running.IsStopped);
   }
 }

@@ -47,7 +47,7 @@ internal sealed partial class RunJobConsumer(
       return;
     }
 
-    var running = cancellations.TryStart(job.JobId);
+    var running = cancellations.TryStart(job.JobId, job.Attempt);
     if (running is null)
     {
       LogCanceledBeforeStart();
@@ -83,7 +83,7 @@ internal sealed partial class RunJobConsumer(
       job.Command,
       TimeSpan.FromSeconds(job.TimeoutSeconds));
     using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.JobDeadline, running.Canceled);
-    using var killCts = CancellationTokenSource.CreateLinkedTokenSource(ct, fence.Lost);
+    using var killCts = CancellationTokenSource.CreateLinkedTokenSource(ct, fence.Lost, running.Stopped);
     await using var logs = logPumps.Start(job.JobId, job.Attempt);
     var runStartedAt = timeProvider.GetTimestamp();
     var result = await runner.RunAsync(request, logs, stopCts.Token, killCts.Token);
@@ -93,6 +93,12 @@ internal sealed partial class RunJobConsumer(
     {
       var reason = fence.Reason;
       LogFenced(result.Result, fence.TrippedBy, reason?.Initiator, reason?.ReplyText);
+      return;
+    }
+
+    if (running.IsStopped)
+    {
+      LogStoppedAsOverdue(result.Result);
       return;
     }
 
@@ -141,6 +147,9 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(7, LogLevel.Information, "Job attempt stopped because the job was canceled.")]
   private partial void LogStoppedByCancel();
+
+  [LoggerMessage(8, LogLevel.Warning, "Job attempt stopped by StopAttempt ({Result}): the coordinator marked it lost as overdue, so JobFinished is not published.")]
+  private partial void LogStoppedAsOverdue(JobResult result);
 
   [LoggerMessage(5, LogLevel.Warning, "Connection to RabbitMQ lost during the attempt ({Result}); noticed by {Signal}, closed by {Initiator}: {CloseReason}. The attempt was killed, JobFinished is not published and RunJob is not acked.")]
   private partial void LogFenced(JobResult result, FenceSignal signal, ShutdownInitiator? initiator, string? closeReason);
