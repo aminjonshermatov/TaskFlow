@@ -1,6 +1,6 @@
-# TaskFlow — спецификация (v1.36)
+# TaskFlow — спецификация (v1.37)
 
-> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; v1.7.1 — `GET /api/jobs`: курсор и ответ, ошибки, строгие числа в JSON; v1.8 — данные попытки только в `job_attempts`, с M1; v1.9 — опоздавшие события попытки, self-fencing, границы полей `POST /api/jobs`, graceful shutdown в DoD M2; v1.10 — дедлайн shutdown-а, права и флаги песочницы bwrap, сигнал и время self-fencing по итогам M2; v1.11 — решения M3: cancel отменяет ретрай, `canceled` в правилах опоздавших событий, конец потока логов (`LogBatch.IsLast`), логи job-ов — best-effort, серверная фильтрация stream-а по `JobId`, heartbeat-ы воркеров по часам координатора и с TTL, keep-alive и медленные подписчики SSE, `JobStatusChanged(scheduled)` от API, уточнённый DoD M3, подключение клиента stream в контейнерах и тестах; v1.12 — отмена на воркере: запомненные отмены с TTL, приоритет причин остановки попытки, `worker-control-*` — exclusive-очередь; v1.13 — путь логов воркера по итогам замеров: буфер под одной блокировкой, несколько пачек в полёте, `LogLine` — struct, лимит сообщения stream-а; v1.14 — архив логов job-ов в Postgres (7 дней), история страницами, SSE логов — только хвост и live; v1.15 — итоги M3 по SSE логов и архиву: keep-alive событием `ping`, заголовки отправляются сразу, «хвост» архива по индексу, недоступный stream не закрывает поток, отвергнутые Postgres пачки пропускаются; v1.16 — один поток событий на все job-ы (ADR-31), после разрыва с брокером SSE-подключения закрываются; v1.17 — heartbeat-ы воркеров: запись «последний побеждает», настройки, порядок списка; v1.18 — self-fencing: опрос состояния канала и соединения в дополнение к событию; v1.19 — решения M4 по UI: стек и слои, общий кеш job-ов на NgRx SignalStore, правила производительности, `openapi.json` в репозитории, i18n на `@angular/localize`, подготовка к DAG; v1.19.1 — адрес dev-прокси UI задаётся переменной `TASKFLOW_API_URL`; v1.19.2 — где лежит `openapi.json`, как он генерируется при сборке, что в нём описано; v1.19.3 — имена SSE-событий в OpenAPI (`x-sse-events`), `provideHttpClient` без `withFetch`; v1.19.4 — стабильный адрес API в compose через шлюз; v1.20 — итоги M4 по UI: строки вне фильтра и плашки списка, вкладки попыток в логах, настройки редактора, тема между вкладками, тесты без переводимого текста; v1.21 — английская версия UI, переключатель языка, обе локали в compose раздаёт шлюз; v1.22 — трейсы через Dispatcher: контекст `POST` хранится в `jobs.trace_parent`, у каждой попытки свой трейс с link на него; единый OTel Collector — единственная точка входа телеметрии; v1.23 — heartbeat-ы воркеров не трейсятся (sampler корня); v1.23.1 — уточнения по итогам #161: фильтр Npgsql, где стоит `taskflow.job.id`, `OTEL_TRACES_SAMPLER`, без телеметрии MassTransit; v1.24 — семантика метрик job-ов, метрики saga до `COMMIT` (ADR-37); v1.25 — метрики из Postgres для алертов; v1.26 — алерты как правила Prometheus с тестами `promtool` (ADR-38); v1.27 — итоги M5: saga обрабатывает сообщения одного job-а по очереди (ADR-39), источники и дашборд дежурного, тексты ошибок API на английском; v1.28 — трейсы из браузера: OTel Web SDK, спан в interceptor-е (ADR-40); v1.29 — итоги приёмки M5: Jaeger не берём, повтор `40001` между координаторами на живом стенде, пустой блок Tempo ломает поиск; v1.30 — имя, описание и теги job-а, поиск и фильтры списка (ADR-41), шаблон команды, вид терминала, копирование и скачивание логов, часовой пояс в подсказках; v1.30.1 — описание и попытки job-а держит карточка, а не общий кеш; v1.30.2 — форма начинается с имени, описания и тегов, команда в карточке прокручивается; v1.31 — план после MVP: вехи M6–M11 до кластера, k3d — M12; v1.32 — MassTransit остаётся на v8 (ADR-42); v1.33 — сторож просроченных попыток (ADR-43); v1.34 — проверка у saga перед стартом попытки, запомненные отмены на воркере убраны (ADR-44); v1.35 — как повторяются `40001` между координаторами; v1.36 — итоги приёмки M6, `JobsStuckRunning` с `for: 2m`, сервер не повторяет `POST /api/jobs`; см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
+> **Статус: утверждена, 2026-11-19** (v1.2 — брокер RabbitMQ + MassTransit, хранение на EF Core; v1.3 — флаги `RetryOn`; v1.4 — события попытки не по порядку; v1.5 — процесс job-а в cgroup v2, песочница bwrap; v1.6 — очередь `run-job` объявляет Migrator, права воркера в compose; v1.7 — `startAt` в прошлом приводится к времени создания, уточнения `POST /api/jobs`; v1.7.1 — `GET /api/jobs`: курсор и ответ, ошибки, строгие числа в JSON; v1.8 — данные попытки только в `job_attempts`, с M1; v1.9 — опоздавшие события попытки, self-fencing, границы полей `POST /api/jobs`, graceful shutdown в DoD M2; v1.10 — дедлайн shutdown-а, права и флаги песочницы bwrap, сигнал и время self-fencing по итогам M2; v1.11 — решения M3: cancel отменяет ретрай, `canceled` в правилах опоздавших событий, конец потока логов (`LogBatch.IsLast`), логи job-ов — best-effort, серверная фильтрация stream-а по `JobId`, heartbeat-ы воркеров по часам координатора и с TTL, keep-alive и медленные подписчики SSE, `JobStatusChanged(scheduled)` от API, уточнённый DoD M3, подключение клиента stream в контейнерах и тестах; v1.12 — отмена на воркере: запомненные отмены с TTL, приоритет причин остановки попытки, `worker-control-*` — exclusive-очередь; v1.13 — путь логов воркера по итогам замеров: буфер под одной блокировкой, несколько пачек в полёте, `LogLine` — struct, лимит сообщения stream-а; v1.14 — архив логов job-ов в Postgres (7 дней), история страницами, SSE логов — только хвост и live; v1.15 — итоги M3 по SSE логов и архиву: keep-alive событием `ping`, заголовки отправляются сразу, «хвост» архива по индексу, недоступный stream не закрывает поток, отвергнутые Postgres пачки пропускаются; v1.16 — один поток событий на все job-ы (ADR-31), после разрыва с брокером SSE-подключения закрываются; v1.17 — heartbeat-ы воркеров: запись «последний побеждает», настройки, порядок списка; v1.18 — self-fencing: опрос состояния канала и соединения в дополнение к событию; v1.19 — решения M4 по UI: стек и слои, общий кеш job-ов на NgRx SignalStore, правила производительности, `openapi.json` в репозитории, i18n на `@angular/localize`, подготовка к DAG; v1.19.1 — адрес dev-прокси UI задаётся переменной `TASKFLOW_API_URL`; v1.19.2 — где лежит `openapi.json`, как он генерируется при сборке, что в нём описано; v1.19.3 — имена SSE-событий в OpenAPI (`x-sse-events`), `provideHttpClient` без `withFetch`; v1.19.4 — стабильный адрес API в compose через шлюз; v1.20 — итоги M4 по UI: строки вне фильтра и плашки списка, вкладки попыток в логах, настройки редактора, тема между вкладками, тесты без переводимого текста; v1.21 — английская версия UI, переключатель языка, обе локали в compose раздаёт шлюз; v1.22 — трейсы через Dispatcher: контекст `POST` хранится в `jobs.trace_parent`, у каждой попытки свой трейс с link на него; единый OTel Collector — единственная точка входа телеметрии; v1.23 — heartbeat-ы воркеров не трейсятся (sampler корня); v1.23.1 — уточнения по итогам #161: фильтр Npgsql, где стоит `taskflow.job.id`, `OTEL_TRACES_SAMPLER`, без телеметрии MassTransit; v1.24 — семантика метрик job-ов, метрики saga до `COMMIT` (ADR-37); v1.25 — метрики из Postgres для алертов; v1.26 — алерты как правила Prometheus с тестами `promtool` (ADR-38); v1.27 — итоги M5: saga обрабатывает сообщения одного job-а по очереди (ADR-39), источники и дашборд дежурного, тексты ошибок API на английском; v1.28 — трейсы из браузера: OTel Web SDK, спан в interceptor-е (ADR-40); v1.29 — итоги приёмки M5: Jaeger не берём, повтор `40001` между координаторами на живом стенде, пустой блок Tempo ломает поиск; v1.30 — имя, описание и теги job-а, поиск и фильтры списка (ADR-41), шаблон команды, вид терминала, копирование и скачивание логов, часовой пояс в подсказках; v1.30.1 — описание и попытки job-а держит карточка, а не общий кеш; v1.30.2 — форма начинается с имени, описания и тегов, команда в карточке прокручивается; v1.31 — план после MVP: вехи M6–M11 до кластера, k3d — M12; v1.32 — MassTransit остаётся на v8 (ADR-42); v1.33 — сторож просроченных попыток (ADR-43); v1.34 — проверка у saga перед стартом попытки, запомненные отмены на воркере убраны (ADR-44); v1.35 — как повторяются `40001` между координаторами; v1.36 — итоги приёмки M6, `JobsStuckRunning` с `for: 2m`, сервер не повторяет `POST /api/jobs`; v1.37 — DAG (M7): run-ы, разблокировка детей командами (ADR-45), граф в UI (ADR-46); см. «История изменений»). Базовая версия для реализации MVP. Новые фичи и изменения — следующими версиями.
 > Цель проекта — изучить C#/.NET (переход с C++) на реалистичной распределённой системе, местами «как в проде». С v1.2 стек брокера и доступа к данным совпадает с рабочим: RabbitMQ + MassTransit + EF Core.
 
 ---
@@ -142,6 +142,8 @@ stateDiagram-v2
 - **Результат попытки не переписывается.** `JobFinished(n)` и `AttemptLost(n)` меняют job только в `queued` и `running`; в `retrying` и терминальных статусах (в том числе `canceled`) они игнорируются, даже при `n == CurrentAttempt`. Так бывает, когда воркер упал между публикацией `JobFinished(n)` и ack: следующий воркер присылает `AttemptLost(n)`, и saga может обработать его раньше `JobFinished(n)` — тогда попытка остаётся `lost`, а поздний `JobFinished(n)` отбрасывается (ADR-18).
 - **`canceled` — такой же терминальный статус.** Job, отменённый из `scheduled`/`retrying`, может получить опоздавшие события: `JobFinished(n)`/`AttemptLost(n)` попытки, закрытой до отмены, — игнорируются; `JobDue`, поднятый Dispatcher-ом до `DueAt = null`, — игнорируется (`JobDue` действует только в `scheduled`/`retrying`, §5.2); `JobStarted(n)` только дописывает `started_at`/`worker_id`; повторный `CancelJobRequested` — игнорируется.
 
+**Задачи run-а (M7, §15.4).** У задачи DAG-а, кроме переходов выше, есть `blocked` (ждёт родителей) и терминальный `upstream_failed` (правило запуска не выполнено): `blocked → scheduled` по `UnblockJob`, `blocked → upstream_failed` по `SkipJob`, `blocked → canceled` по `CancelJobRequested`. Вход задачи в любой терминальный статус публикует `JobCompleted` для saga run-а.
+
 ### 3.2. Счастливый путь
 
 ```mermaid
@@ -223,7 +225,8 @@ Exchange-и и очереди MassTransit создаёт сам при стар�
 | Очередь / stream | Тип | Кто слушает | Что приходит | Настройки |
 |---|---|---|---|---|
 | `run-job` | quorum | воркеры (competing consumers) | `RunJob` | `PrefetchCount = 1`, `ConcurrentMessageLimit = 1`; `x-consumer-timeout` выше максимального таймаута job-а (§13); **без** retry/redelivery MassTransit (§6.2); объявляет Migrator, saga шлёт с `bind=false` (ADR-15) |
-| `job-state` | quorum | saga во всех координаторах | `JobDue`, `JobStarted`, `JobFinished`, `AttemptLost`, `AttemptOverdue`, `CancelJobRequested`, запрос `AttemptStarting` (ответ уходит на адрес ответа воркера — временную очередь его шины) | retry только на конфликт блокировки/БД; inbox + outbox на EF Core; сообщения одного job-а — по очереди (разбивка по `CorrelationId`, §5.1) |
+| `job-state` | quorum | saga во всех координаторах | `JobDue`, `JobStarted`, `JobFinished`, `AttemptLost`, `AttemptOverdue`, `CancelJobRequested`, `UnblockJob`, `SkipJob` (M7), запрос `AttemptStarting` (ответ уходит на адрес ответа воркера — временную очередь его шины) | retry только на конфликт блокировки/БД; inbox + outbox на EF Core; сообщения одного job-а — по очереди (разбивка по `CorrelationId`, §5.1) |
+| `run-state` | quorum | saga run-ов во всех координаторах (M7) | `JobCompleted`, `CancelRunRequested` | как `job-state`: та же политика повторов, inbox + outbox, разбивка по `CorrelationId` = `RunId` (§15.4) |
 | `worker-heartbeat` | quorum | координаторы (competing) | `WorkerHeartbeat` | пишет в таблицу `workers` (§5.1); сообщение публикуется с TTL (§13) — просроченный heartbeat брокер выбрасывает |
 | `worker-control-{workerId}` | временная: non-durable, auto-delete, **exclusive** | конкретный воркер | `CancelJob` (fanout всем воркерам) | создаётся на каждый экземпляр воркера (endpoint MassTransit с `Temporary = true`); exclusive — принадлежит соединению воркера, с другого соединения её не объявить даже пассивно (`405 RESOURCE_LOCKED`); тип classic — quorum-очередь не бывает временной (ADR-15) |
 | `coordinator-ui-{instanceId}` | временная: non-durable, auto-delete, exclusive | конкретный координатор | `JobStatusChanged` (fanout) | пересылка своим SSE-клиентам; `instanceId` = имя машины + случайный суффикс на процесс: очередь exclusive, два процесса координатора на одной машине (и тестовые хосты) иначе конфликтуют. Разрыв соединения с брокером удаляет очередь (auto-delete), события до её пересоздания теряются — поэтому при повторной готовности endpoint-а координатор закрывает свои SSE-подключения (§7) |
@@ -246,7 +249,14 @@ public sealed record JobFinished(Guid JobId, int Attempt, string WorkerId,
                                  DateTimeOffset FinishedAt);               // Succeeded | Failed | TimedOut | Canceled
 public sealed record AttemptLost(Guid JobId, int Attempt, string ReportedBy);
 public sealed record AttemptOverdue(Guid JobId, int Attempt);              // сторож координатора (§5.6), с v1.33
-public sealed record CancelJobRequested(Guid JobId);                       // API
+public sealed record CancelJobRequested(Guid JobId);                       // API, RunStateMachine (отмена run-а)
+
+// DAG (§15), с v1.37
+public sealed record UnblockJob(Guid JobId);                               // RunStateMachine → JobStateMachine: blocked → scheduled
+public sealed record SkipJob(Guid JobId);                                  // RunStateMachine → JobStateMachine: blocked → upstream_failed
+public sealed record JobCompleted(Guid RunId, Guid JobId, string Status);  // JobStateMachine → RunStateMachine: терминальный статус задачи; CorrelationId = RunId
+public sealed record CancelRunRequested(Guid RunId);                       // API → RunStateMachine
+public sealed record RunStatusChanged(Guid RunId, string Status);          // → все координаторы: SSE run-updated
 
 // request/response: воркер → saga перед стартом попытки (§6.2, ADR-44), с v1.34
 public sealed record AttemptStarting(Guid JobId, int Attempt, string WorkerId);
@@ -256,7 +266,7 @@ public enum AttemptStartVerdict { Start = 1, Canceled = 2, Stale = 3 }
 // fanout
 public sealed record CancelJob(Guid JobId);                                // saga → все воркеры
 public sealed record StopAttempt(Guid JobId, int Attempt);                 // saga → все воркеры: убить попытку сразу, без JobFinished (§5.6)
-public sealed record JobStatusChanged(Guid JobId, string Status, int Attempt);  // → все координаторы: saga — на каждую смену статуса, API — scheduled при создании (§5.3); Attempt = CurrentAttempt (0 — попыток нет)
+public sealed record JobStatusChanged(Guid JobId, string Status, int Attempt, Guid? RunId = null);  // → все координаторы: saga — на каждую смену статуса, API — scheduled при создании (§5.3); Attempt = CurrentAttempt (0 — попыток нет); RunId — у задачи run-а (v1.37)
 public sealed record WorkerHeartbeat(string WorkerId, string Host,
                                      Guid? RunningJobId, DateTimeOffset At);   // At — часы воркера, только для диагностики (§5.1)
 
@@ -685,7 +695,8 @@ Cancel в обоих режимах останавливает ретраи: п�
 | POST | `/api/jobs/{id}/cancel` | `202 Accepted` (решение принимает saga); `409`, если job уже терминальный |
 | GET | `/api/jobs/{id}/logs` | История логов из архива (Postgres, 7 дней) страницами, от новых к старым (ниже); `404`, если job-а нет |
 | GET | `/api/jobs/{id}/logs/stream` | SSE: хвост логов, ещё не попавший в архив, и live — все попытки; закрывается сам после конца job-а (ниже) |
-| GET | `/api/events/stream` | SSE: `job-updated {jobId, status, attempt}`; медленный подписчик отключается (ниже) |
+| GET | `/api/events/stream` | SSE: `job-updated {jobId, status, attempt, runId}` и `run-updated {runId, status}` (v1.37, §15.7); медленный подписчик отключается (ниже) |
+| POST, GET | `/api/runs`, `/api/runs/{id}`, `/api/runs/{id}/cancel` | Run-ы DAG-а (M7) — §15.2, §15.7 |
 | GET | `/api/workers` | Живые воркеры (`last_seen_at > now − 15 s` по часам координатора, §5.1) → `[{ id, host, runningJobId, lastSeenAt }]`, по `id` побайтово (`COLLATE "C"`: порядок не зависит от локали базы). `id` — имя машины воркера (в compose — id контейнера, в k8s — имя пода); `host` — настройка `Heartbeat:Host` (в k8s — имя узла через downward API), по умолчанию тоже имя машины |
 | GET | `/healthz/live`, `/healthz/ready` | k8s-пробы (ready = есть Postgres и RabbitMQ; MassTransit регистрирует свои health checks) |
 | GET | `/openapi/v1.json` | OpenAPI (встроенный `Microsoft.AspNetCore.OpenApi`) — во всех окружениях; Scalar UI (`/scalar`) — только в Development |
@@ -890,7 +901,8 @@ UI не учебная цель: его код пишет Claude, автор п�
    - stdout и stderr разными цветами; на событии `end` — `close()` (§7);
    - **вид терминала** (v1.30): тёмный фон в обеих темах, моноширинный шрифт JetBrains Mono (свой файл шрифта, загружается, только когда нужен), цвета ANSI (SGR: 16 и 256 цветов, truecolor, жирный, тусклый, курсив, подчёркивание); прочие escape-последовательности (курсор, очистка экрана) вырезаются. В файлы и буфер обмена текст уходит как есть, с escape-последовательностями;
    - **копировать и скачать** (v1.30): «Копировать» — все строки выбранной попытки в буфер обмена; «Скачать» — `.log` выбранной попытки или архив всех попыток (`.zip` или `.tar.gz`, файл на попытку: `attempt-1.log`, …). Строки берутся целиком из архива (`GET /api/jobs/{id}/logs` страницами по 1 000) и дополняются ещё не попавшими в архив строками из терминала, по ключу `(attempt, seq)`, — а не только видимым окном. Архив собирается в браузере без библиотек: `CompressionStream` (`deflate-raw` для zip, `gzip` для tar) и свой CRC-32. Отметки времени попадают в файл, если включён переключатель «Время». У незавершённого job-а файл — то, что есть к моменту нажатия.
-4. **Workers** — список живых воркеров (`/api/workers`). Опрос раз в 5 с (§13), пока вкладка видна. Колонка «Узел» показывается, только если `host` ≠ `id` хотя бы у одного воркера (в compose они совпадают, §7).
+4. **Runs** и **Run** (M7) — список run-ов и страница run-а с графом и панелью узла, §15.7.
+5. **Workers** — список живых воркеров (`/api/workers`). Опрос раз в 5 с (§13), пока вкладка видна. Колонка «Узел» показывается, только если `host` ≠ `id` хотя бы у одного воркера (в compose они совпадают, §7).
 
 ### 8.7. Dev и prod
 
@@ -942,6 +954,9 @@ UI не учебная цель: его код пишет Claude, автор п�
 | `taskflow.job.attempts_overdue` | counter | saga: попытка признана просроченной сторожем (§5.6), с v1.33 |
 | `taskflow.job.attempts_lost` | counter | Worker (`Redelivered` → `AttemptLost`) |
 | `taskflow.worker.start_checks{verdict}` | counter | Worker: ответы на проверку перед стартом (§6.2, ADR-44): `start`, `canceled`, `stale`, `timeout`; рост `timeout` — координаторы не отвечают, и воркеры запускают команды без проверки. С v1.34 |
+| `taskflow.runs.submitted` | counter | API: `POST /api/runs`, только `201` (M7) |
+| `taskflow.runs.finished{status}` | counter | saga run-а: вход в терминальное состояние, до `COMMIT` (ADR-37, M7) |
+| `taskflow.run.duration{status}` | histogram, s | saga run-а: `created_at` → `finished_at` (M7) |
 | `taskflow.worker.busy` | up-down counter | Worker: +1 на время выполнения попытки, −1 гарантирован (`using`); redelivered и отменённые до старта попытки его не трогают |
 | `taskflow.job.log_lines_dropped{reason=buffer\|send\|flush}` | counter | Worker (best-effort логи, §6.1), в строках: `buffer` — строка не влезла в буфер; `send` — строки пачек, которые stream не подтвердил; `flush` — строки, принятые в буфер, но не переданные издателю к таймауту flush. Ряд появляется после первой потери: в дашборде и алертах `or vector(0)` |
 | `taskflow.logs.archived_batches` / `taskflow.logs.archive_lag` | counter / gauge (с) | API, архиватор (ADR-30): вставленные пачки; отставание — 0, если архиватор догнал (во внутреннем буфере ничего не ждёт), иначе сейчас минус время записи в stream самой старой ещё не вставленной пачки. Не растёт в тишине и не «замерзает» после всплеска |
@@ -1657,6 +1672,31 @@ flowchart LR
   - старт зависит от координаторов: пока они не отвечают, воркер ждёт до 30 с, а потом запускает без проверки — гарантия «отменённое не стартует» действует, пока координаторы отвечают;
   - `worker_id` попытки появляется до `JobStarted` (при разрешении старта), `started_at` — как раньше, по `JobStarted`.
 
+
+### ADR-45. Задачи run-а разблокирует `JobStateMachine` по командам `RunStateMachine` (v1.37)
+
+- **Проблема:** когда задача run-а завершилась, нужно решить про её детей: запустить (`blocked → scheduled`) или отметить `upstream_failed`. Решение зависит от статусов всех родителей, а родители завершаются параллельно на разных координаторах. Набросок §15.4 (до v1.37) предлагал `RunStateMachine` менять строки детей прямо в своей транзакции.
+- **Рассматривали:**
+  - **`RunStateMachine` пишет строки детей** (как в наброске): одна транзакция, весь каскад сразу, меньше сообщений. Но нарушается правило «статусы job-а меняет только `JobStateMachine`» (§15.9), а saga run-а берёт блокировки чужих строк. С отменой задачи в `blocked` (её saga держит ту же строку) порядок блокировок «run → job» и «job → …» даёт дедлоки, и статус задачи меняли бы два места;
+  - **ребёнок сам проверяет родителей:** `JobStateMachine` ребёнка на каждое завершение родителя читает строки родителей. Два родителя на двух координаторах читают снимки друг без друга — ребёнок может не запуститься вовсе или запуститься дважды, нужна общая точка сериализации, и это та же строка run-а;
+  - **команды** — выбрано.
+- **Решение:** `JobStateMachine` при терминальном статусе задачи публикует `JobCompleted(runId, jobId, status)`. `RunStateMachine` под блокировкой строки run-а записывает статус в свою копию `run_tasks` и для готовых детей шлёт через outbox `UnblockJob` или `SkipJob`; переход делает `JobStateMachine` ребёнка, только из `blocked`. Каскад `upstream_failed` идёт по шагу: `SkipJob` → терминальный статус → `JobCompleted`. `JobCompleted` коррелируется по `RunId` (§15.4).
+- **Почему:** точка сериализации одна — строка run-а, поэтому ребёнок разблокируется ровно один раз (`released` в `run_tasks`); каждая saga блокирует только свою строку; правило §15.9 остаётся правдой, а отмена задачи в `blocked` — обычный переход её saga.
+- **Цена:**
+  - круг через брокер на каждое разблокирование и каждый шаг каскада (миллисекунды; цепочка из 500 задач — секунды);
+  - `run_tasks` дублирует статусы задач: копию обновляет только `JobCompleted`, поэтому она отстаёт от `jobs` на время доставки;
+  - строка run-а — узкое место run-а: все `JobCompleted` одного run-а обрабатываются по очереди. При 500 задачах это сотни транзакций за run — терпимо; для очень широких run-ов позже — шардирование `run_tasks` по ветке.
+
+### ADR-46. Граф run-а в UI — elkjs в Web Worker, позиции не храним (v1.37)
+
+- **Проблема:** страница run-а показывает граф до 500 узлов слоями, обновляется live и не должна подвисать (§8.4); начальный бандл не должен расти.
+- **Рассматривали:**
+  - **dagre** (`@dagrejs/dagre`): лёгкая (около 100 кБ), синхронная. Раскладка широких графов заметно хуже (больше пересечений рёбер), проект развивается медленно;
+  - **хранить позиции на сервере**: нужно только с редактором, где пользователь двигает узлы, — это M8 вместе с шаблонами.
+- **Решение:** elkjs (`layered`) в Web Worker, отдельный ленивый чанк страницы run-а; отрисовка — свой SVG. Раскладка считается при открытии: структура run-а неизменна, статусы меняют только классы узлов.
+- **Почему:** лучшая раскладка слоями из доступных в JS; тяжёлая библиотека (около 1,4 МБ) не трогает начальный бандл и главный поток.
+- **Цена:** большой чанк при первом открытии run-а (кешируется браузером); раскладка 500 узлов — сотни миллисекунд в worker-е, страница в это время показывает загрузку.
+
 ## 12. План работ и критерии готовности
 
 | Веха | Содержание | Готово, когда… |
@@ -1668,7 +1708,7 @@ flowchart LR
 | **M4. Angular UI** | 4 страницы (§8.6); клиент из `openapi.json` в репозитории (ADR-33); общий кеш job-ов и одно подключение к потоку событий (ADR-32); interceptors (§8.3); тема «системная / светлая / тёмная»; интерфейс на русском и английском, переключатель языка (§8.5); Vitest и джоб `ui` в CI; Playwright-сценарий — локально | Весь сценарий M1–M3 можно пройти мышкой: создать job (сразу и с `startAt`, at-most-once и at-least-once), увидеть смену статуса в списке и карточке без перезагрузки, live-логи с историей при прокрутке вверх без повторов и пропусков на стыке, отменить запущенный и отложенный job, увидеть живых воркеров; `npm run e2e` проходит это против `docker compose --profile full` 3 раза подряд; событие одного job-а перерисовывает одну строку (профайлер, §8.4); в CI зелёные lint, test, build UI и проверка `openapi.json` |
 | **M5. Observability** | Трейсы job-а: контекст `POST` в `jobs.trace_parent`, спаны Dispatcher-а с links (ADR-35), MassTransit + свой `ActivitySource`; единый коллектор вместо `rabbitmq-scraper` (ADR-36); метрики и алерты из §9 (правила Prometheus в репозитории, `promtool test rules` в CI, ADR-38); дашборд дежурного (§9) | В Tempo трейс попытки идёт от `dispatch job` до финального `JobStatusChanged` через saga, `RunJob` и worker, link из него ведёт на трейс `POST /api/jobs`; TraceQL по `taskflow.job.id` находит трейс создания и трейс каждой попытки (`exit 1` с `maxAttempts = 2` и `retryOn: ["failed"]` → 3 трейса); пустые тики Dispatcher-а и heartbeat-ы воркеров трейсов не дают; «Создать job» в UI → трейс, корень которого — спан браузера, а серверный `POST /api/jobs` — его ребёнок (ADR-40); на дашборде schedule lag p95, throughput, длины очередей, exemplar p95 schedule lag ведёт в трейс попытки; из спана открываются логи сервисов в Loki со scope `JobId`, `Attempt`, `WorkerId`; алерты «job долго в `queued`», «застрявший job», «нет воркеров», «сообщение в `_error`» срабатывают и гаснут |
 | **M6. Надёжность попыток** | Сторож просроченных попыток: попытка без результата через `timeout + grace` → `lost` и ретрай по `RetryOn`, `StopAttempt` убивает её на воркере (§5.6, ADR-43, §16 вопрос 2); воркер не запускает команду отменённого job-а: перед стартом он спрашивает saga (§6.2, ADR-44, §16 вопросы 10, 11); решение по MassTransit v8 (§16 вопрос 7, ADR-42); объяснение повторов `40001` между координаторами (§16 вопрос 18) | Замороженный воркер (`docker pause`) теряет попытку по heartbeat брокера (≈ 30 с, §3.3), ретрай идёт на другом воркере, а после разморозки старый процесс убит. Попытка, у которой код завис при живом соединении (тест: consumer получает `RunJob`, шлёт `JobStarted` и молчит), становится `lost` не позже `timeout + grace + интервал` сторожа, ретрай — на другом воркере, `StopAttempt` убивает её cgroup. Cancel `queued` job-а без живых воркеров → поднятый позже воркер команду не запускает (в логах попытки ни одной строки), job `canceled`. Дубль `RunJob` у второго воркера не запускается (тест). Решения по вопросам 7 и 18 записаны в спеке. **Приёмка (v1.36, #208, `m6_acceptance.py` — 6/6):** нагрузка `simulate_users.py` 120 с — 410 попыток, ни одной `lost`; `docker pause` воркера — попытка `lost`, ретрай на другом воркере через 21 с, после разморозки попытка 1 так и осталась `lost`, её процессов нет; `started_at` сдвинут на час — попытка `lost` как просроченная через 5 с, `StopAttempt` убил её, ретрай пошёл; отмена `queued` job-а без живых воркеров и отмена, которую воркеры «забыли» (перезапуск после отмены — то же, что истёкший TTL до v1.34), — поднятый воркер команду не запустил, строк в логах 0 |
-| **M7. DAG** | Run-ы по §15.1–§15.7 без редактора: `POST/GET /api/runs`, `RunStateMachine`, рёбра, правила `all_success`/`all_done`, каскад `upstream_failed`, cancel run-а, метрики и трейсы run-а; UI: список run-ов, страница run-а с графом (раскладка в Web Worker), панель узла — карточка job-а | Run из §15.2 проходит целиком; два родителя, завершившихся одновременно на разных координаторах, запускают ребёнка ровно один раз; упавший `test` → `report` (`all_done`) запускается, остальные дети — `upstream_failed`; cancel run-а останавливает запущенные и `blocked` задачи; граф run-а из 500 задач обновляется live без подвисаний (события пачками, §8.4) |
+| **M7. DAG** | Run-ы по §15.1–§15.7 без редактора (разблокировка командами — ADR-45, граф — ADR-46): `POST/GET /api/runs`, `RunStateMachine`, рёбра, правила `all_success`/`all_done`, каскад `upstream_failed`, cancel run-а, метрики и трейсы run-а; UI: список run-ов, страница run-а с графом (раскладка в Web Worker), панель узла — карточка job-а | Run из §15.2 проходит целиком; два родителя, завершившихся одновременно на разных координаторах, запускают ребёнка ровно один раз; упавший `test` → `report` (`all_done`) запускается, остальные дети — `upstream_failed`; cancel run-а останавливает запущенные и `blocked` задачи; граф run-а из 500 задач обновляется live без подвисаний (события пачками, §8.4) |
 | **M8. Шаблоны, cron, данные** | Шаблоны run-ов с версиями и параметрами, редактор run-а в UI (§15.7); cron-триггеры для шаблонов и одиночных job-ов; передача вывода между задачами через `$TASKFLOW_OUTPUT` (≤ 64 KiB, §15.8) | Run, собранный мышкой в редакторе, сохраняется шаблоном и запускается с параметрами; cron-триггер запускает run по расписанию ровно раз при нескольких координаторах; ребёнок получает вывод родителя |
 | **M9. Воркер и хранилище** | Несколько попыток одновременно на воркере (слоты); `memory.max`/`cpu.max` попытки (§6.3); скачивание ресурсов перед стартом; MinIO в compose: ресурсы, артефакты, архив логов дольше 7 дней | Воркер с N слотами выполняет N job-ов параллельно, у каждого своя cgroup; превышение памяти даёт отдельный результат и не задевает соседей; ресурсы из MinIO лежат в рабочем каталоге до старта команды; логи старше 7 дней читаются из MinIO той же историей страницами |
 | **M10. Приоритеты** | Приоритет job-а и run-а; `max_parallel` на run | Job с высоким приоритетом стартует раньше уже ждущих обычных; run с `max_parallel = 2` не держит больше двух задач в работе |
@@ -1713,6 +1753,7 @@ flowchart LR
 | Опрос `/api/workers` в UI | 5 с, на скрытой вкладке стоит | Равен интервалу heartbeat-а (§5.1); чаще список не меняется |
 | Лог-батч | 64 строки или 200 мс | |
 | SSE keep-alive | 15 с | Меньше таймаутов прокси (nginx — 60 с); сервер замечает ушедшего клиента (§7). Настройки `EventStream:KeepAliveInterval` и `LogStream:KeepAliveInterval` |
+| Run DAG-а: задач / рёбер | 500 / 2 000 | Граф из 500 узлов в SVG и `run_tasks` с рёбрами в одной строке saga — на каждое `JobCompleted` грузятся вместе с run-ом (§15.2, §15.3) |
 | Буфер подключения `/api/events/stream` (`EventStream:ConnectionBuffer`) | 256 событий | Переполнен → подключение закрывается, клиент переподключается и перезапрашивает список (§7) |
 | Буфер статусов подписки SSE логов | 16 событий, вытесняются старые | Подписке логов нужен последний статус job-а, а не все промежуточные; переполнение не закрывает подключение (§7) |
 | Закрытие SSE логов без маркера `IsLast` | 5 с после терминального статуса | Попытка `lost`, self-fencing, старый воркер — маркера не будет (§7, ADR-24) |
@@ -1744,24 +1785,27 @@ flowchart LR
 
 ---
 
-## 15. Post-MVP: DAG задач (то самое «Flow» в TaskFlow)
+## 15. DAG задач (то самое «Flow» в TaskFlow) — M7
 
-> Не входит в MVP. Раздел фиксирует направление, чтобы решения MVP его не блокировали.
+> С v1.37 — спецификация вехи M7 (до этого раздел был наброском). Редактор run-а, шаблоны, cron и передача данных — M8 (§15.8).
 
 ### 15.1. Идея
 
 **Run** — один запуск DAG-а: набор job-ов (задач) и рёбер «родитель → ребёнок». Задача стартует, когда её родители завершились так, как требует её **правило запуска** (trigger rule).
 
-Главный принцип: **DAG живёт только в координаторе.** Dispatcher, очереди RabbitMQ, воркер, ретраи, таймауты, cancel и логи не меняются. Для воркера задача DAG-а — обычный job. «Разблокировать задачу» = перевести её строку из `blocked` в `scheduled` с `due_at = now()`, дальше работает существующий конвейер.
+Главный принцип: **DAG живёт только в координаторе.** Dispatcher, очереди `run-job`, воркер, ретраи, таймауты, cancel и логи не меняются. Для воркера задача DAG-а — обычный job. «Разблокировать задачу» — перевести её из `blocked` в `scheduled` с `due_at`, дальше работает существующий конвейер.
+
+**Статусы задач меняет только `JobStateMachine`** (ADR-45). `RunStateMachine` решает, кого разблокировать, и посылает команду; переход делает saga самой задачи. Каждая saga блокирует только свою строку.
 
 ```mermaid
 flowchart LR
     API["POST /api/runs"] -->|"1 транзакция:<br/>run + задачи + рёбра"| PG[("Postgres")]
-    PG -->|"задачи без родителей:<br/>scheduled, due_at = now"| D["Dispatcher"]
+    PG -->|"корни: scheduled"| D["Dispatcher"]
     D --> MQ{{"RabbitMQ"}} --> W["Worker"]
-    W -->|"JobFinished"| MQ --> JS["JobStateMachine"]
+    W -->|"JobFinished"| JS["JobStateMachine"]
     JS -->|"терминальный статус →<br/>JobCompleted"| RS["RunStateMachine"]
-    RS -->|"та же транзакция:<br/>готовые дети → scheduled"| PG
+    RS -->|"UnblockJob / SkipJob"| JS
+    JS -->|"blocked → scheduled"| D
 ```
 
 ### 15.2. Определение DAG-а
@@ -1782,80 +1826,116 @@ Idempotency-Key: …            (один ключ на весь run)
 }
 ```
 
-Валидация до вставки (→ `400`): уникальность `key`, ссылки `dependsOn` только на существующие ключи, **отсутствие циклов** (сортировка Кана), разумный лимит на число задач (например, 500). Каждая задача сохраняет свои `timeout`/`retry`/`start_at`, как обычный job.
+- **Задача** — тело `POST /api/jobs` (§7: `command`, `timeoutSeconds`, `retry`, `startAt`, `name`, `description`, `tags` с теми же границами) плюс `key`, `dependsOn` и `triggerRule` (`all_success` по умолчанию, `all_done`). `name` задачи по умолчанию — её `key`.
+- **Валидация до вставки** (→ `400` ProblemDetails с путём поля, например `tasks[3].dependsOn[0]`):
+  - `key` — 1–64 символа `[a-z0-9_-]`, уникален в run-е;
+  - `dependsOn` ссылается только на ключи этого run-а, без повторов и без ссылки на себя;
+  - **циклов нет** — сортировка Кана: если в порядок попали не все задачи, оставшиеся образуют цикл, их ключи — в ответе;
+  - 1–500 задач, до 2 000 рёбер (§13);
+  - `name` run-а — как у job-а (≤ 200 символов, необязательно).
+- **`Idempotency-Key`** — как у `POST /api/jobs` (§5.3): `201` при создании, тот же ключ с тем же телом → `200` с этим run-ом, с другим телом → `422`. Отпечаток — SHA-256 канонической формы запроса (задачи в порядке запроса, `dependsOn` — сортированы, версия формата `1`).
+- **Одна транзакция:** строка run-а, строки задач в `jobs` (корни — `scheduled` с `due_at = start_at`, остальные — `blocked` без `due_at`), рёбра, `run_tasks`, событие `RunStatusChanged(running)` через bus outbox. Сервер транзакцию не повторяет (§5.3): транзиентная ошибка → `503`, повторяет клиент с тем же ключом.
+- **События создания.** API публикует одно `RunStatusChanged`, а не `JobStatusChanged` на каждую задачу: 500 событий разом переполнили бы буфер SSE-подключения (256, §13). Первое `job-updated` задачи — с её первым переходом в saga.
 
-### 15.3. Модель данных (набросок миграции EF Core)
+### 15.3. Модель данных
 
-- Новая saga `RunState` (таблица `runs`): `CorrelationId` = RunId, `CurrentState` (`running` / `succeeded` / `failed` / `canceled`), `Name`, `CreatedAt`, `FinishedAt`.
-- В `JobState` добавляются `RunId` (nullable), `TaskKey`, `TriggerRule`; новые состояния `blocked`, `upstream_failed`, `skipped`. Состояние saga хранится строкой, поэтому enum в БД менять не нужно.
-- Таблица `job_edges (run_id, parent_id, child_id)`, PK `(parent_id, child_id)`, индекс по `child_id`; уникальный индекс `(run_id, task_key)` на `jobs`.
-- `trace_parent` задач run-а — контекст `POST /api/runs` (ADR-35): все задачи run-а ссылаются на трейс его создания.
+- **`runs`** — строка `RunStateMachine` (`RunState`): `correlation_id` (= RunId, UUIDv7), `current_state` (`running` / `succeeded` / `failed` / `canceled`), `name`, `idempotency_key` (уникальный, nullable), `request_hash`, `trace_parent`, `cancel_requested_at`, `created_at`, `updated_at`, `finished_at`.
+- **`run_tasks`** — копия задач у saga run-а, грузится вместе со строкой run-а: `(run_id, job_id)` PK, `task_key`, `trigger_rule`, `status` (терминальный статус задачи из `JobCompleted` или `null`), `released` (команда `UnblockJob`/`SkipJob` уже отправлена). Saga run-а решает только по ней и строки `jobs` не читает: `jobs` меняет другая saga, и чтение чужой строки в чужой транзакции дало бы гонки.
+- **`job_edges (run_id, parent_id, child_id)`** — PK `(parent_id, child_id)`, индекс по `(run_id)`; грузится вместе с run-ом.
+- **`jobs`**: `run_id` (nullable, FK на `runs`), `task_key`, `trigger_rule`; уникальный индекс `(run_id, task_key)`. Новые состояния `blocked`, `upstream_failed` — строки, как остальные, enum в БД менять не нужно.
+- `trace_parent` задач run-а — контекст `POST /api/runs` (ADR-35): трейс каждой попытки ссылается на создание run-а.
 
-Одиночный job — это job с `RunId = null`; для него ничего не меняется.
+Одиночный job — это job с `run_id = null`; для него ничего не меняется.
 
-### 15.4. Разблокировка детей (RunStateMachine)
+### 15.4. Разблокировка детей
 
-`JobStateMachine` при переходе в терминальный статус задачи, у которой есть `RunId`, публикует `JobCompleted(runId, jobId, result)`. `RunStateMachine` обрабатывает его **в одной транзакции** со своей строкой run-а:
+**`JobStateMachine`** (новое в M7):
 
 ```
-для каждого ребёнка C завершившейся задачи X:
-    if C.state != 'blocked': continue
-    if не все родители C терминальны: continue
-    if trigger_rule(C) выполнено(родители):
-        C → scheduled, due_at = greatest(C.start_at, now())
-    else:
-        C → upstream_failed (и рекурсивно вниз по его детям, кроме all_done)
-все задачи терминальны → run: succeeded / failed
+событие UnblockJob(jobId):     blocked → scheduled, DueAt = max(StartAt, now); иначе игнорировать
+событие SkipJob(jobId):        blocked → upstream_failed, FinishedAt = now;   иначе игнорировать
+CancelJobRequested в blocked:  → canceled, FinishedAt = now
+вход в терминальный статус при RunId != null (succeeded, failed, timed_out, lost, canceled, upstream_failed):
+                               Publish JobCompleted(RunId, JobId, статус)   — в общем блоке WhenEnter (§15.9)
+остальные события в blocked и upstream_failed → Ignore (без `_error`)
 ```
 
-**Гонка двух родителей.** A и B — оба родители C — завершились одновременно, их `JobCompleted` обрабатывают разные координаторы. Оба события относятся к **одной** строке run-а, а saga-репозиторий берёт её пессимистичной блокировкой — второй ждёт, пересчитывает и видит, что C уже `scheduled`. C запустится ровно один раз. Повторная доставка `JobCompleted` отсекается inbox-ом.
+**`RunStateMachine`**, событие `JobCompleted(runId, jobId, status)`, в одной транзакции со строкой run-а:
 
-**Ретраи задачи** прозрачны для DAG-а: `retrying` не терминален, дети ждут финального статуса.
+```
+task = run_tasks[jobId]; task.status уже записан → игнорировать (дубль)
+task.status = status
+для каждого ребёнка C задачи (по job_edges):
+    if C.released или C.status != null: continue
+    if не у всех родителей C есть status: continue
+    C.released = true
+    if run.CancelRequestedAt != null: continue          — отмена уже разослана (§15.6)
+    if trigger_rule(C) выполнено → Send UnblockJob(C.jobId)
+    else                          → Send SkipJob(C.jobId)
+у всех задач есть status → итог run-а (§15.6)
+```
+
+- **Каскад по шагу.** `SkipJob` переводит задачу в `upstream_failed`, а вход в этот терминальный статус публикует `JobCompleted` — и saga run-а решает про её детей тем же кодом. Отдельного обхода «вниз по графу» нет. Цепочка из N задач даёт N кругов через брокер (миллисекунды каждый).
+- **Гонка двух родителей.** A и B — родители C, завершились одновременно, их `JobCompleted` обрабатывают разные координаторы. Оба события относятся к одной строке run-а, saga-репозиторий берёт её пессимистичной блокировкой: второй видит `C.released = true` и команду не шлёт. Повторная доставка `JobCompleted` отсекается inbox-ом, а дубль с новым `MessageId` — проверкой `task.status`. Команды идемпотентны и в `JobStateMachine`: только из `blocked`.
+- **Ретраи задачи** прозрачны для DAG-а: `retrying` не терминален, дети ждут финального статуса.
+- **Endpoint `run-state`:** quorum, inbox/outbox на EF Core, разбивка по `CorrelationId` = `RunId` (ADR-39), та же политика повторов, что у `job-state` (`JobStateRetryPolicy`). `JobCompleted` несёт и `JobId`, и `RunId`; в `JobCorrelation` для него `CorrelationId` — `RunId`, иначе события одного run-а разошлись бы по разделам.
 
 ### 15.5. Правила запуска (trigger rules)
 
 | Правило | Задача запускается, когда все родители терминальны и… | Зачем |
 |---|---|---|
 | `all_success` (по умолчанию) | все `succeeded` | обычная цепочка |
-| `all_done` | любой исход | cleanup, отчёт, уведомление |
+| `all_done` | любой исход, в том числе `upstream_failed` и `canceled` | cleanup, отчёт, уведомление |
 | позже: `one_failed`, `none_failed` | … | обработчики ошибок, ветки «на случай сбоя» |
 
-Если правило не выполнено → `upstream_failed`, и это каскадно распространяется вниз (кроме детей с `all_done`). Независимые ветки продолжают работать. Режим «fail fast» — опция на будущее.
+Правило не выполнено → `upstream_failed`, и это каскадом идёт вниз (кроме детей с `all_done`). Независимые ветки продолжают работать. Режим «fail fast» — опция на будущее.
 
-### 15.6. Отмена
+### 15.6. Итог и отмена run-а
 
-`POST /api/runs/{id}/cancel` → `RunStateMachine` публикует `CancelJobRequested` для всех нетерминальных задач run-а, задачи в `blocked` сразу переводит в `canceled`. Run → `canceled`, когда все задачи терминальны.
+- **Итог.** Когда у всех задач в `run_tasks` есть статус: `canceled`, если была отмена run-а; `succeeded`, если все задачи `succeeded`; иначе `failed` — даже если `report` с `all_done` прошёл. `FinishedAt = now`, `RunStatusChanged` в outbox.
+- **Отмена run-а.** `POST /api/runs/{id}/cancel` → `202`, для терминального run-а — `409`. API публикует `CancelRunRequested(runId)`. Saga run-а (только в `running`): `CancelRequestedAt = now`, `CancelJobRequested` каждой задаче без статуса — дальше обычная отмена job-а (§5.5), `blocked` → сразу `canceled`. Новых `UnblockJob` после отмены нет. Run → `canceled`, когда все задачи терминальны. Повторная отмена шлёт `CancelJobRequested` ещё раз, как у job-а.
+- **Отмена одной задачи** через `POST /api/jobs/{id}/cancel` разрешена: задача `canceled`, её дети с `all_success` — `upstream_failed`, run продолжается и закончится `failed`.
 
-### 15.7. API и UI
+### 15.7. API, события, UI, метрики
 
-| Метод | Путь |
-|---|---|
-| POST | `/api/runs` |
-| GET | `/api/runs`, `/api/runs/{id}` (задачи + рёбра + статусы) |
-| POST | `/api/runs/{id}/cancel` |
+| Метод | Путь | Описание |
+|---|---|---|
+| POST | `/api/runs` | Создать run (§15.2) → `201` / `200` / `400` / `422` / `503` |
+| GET | `/api/runs?status=&limit=50&after=<id>` | Список run-ов, keyset по UUIDv7, новые сверху → `{ items, nextAfter }`; в элементе — `id`, `name`, `status`, `createdAt`, `finishedAt`, `taskCount`, `taskStatusCounts` (`{ статус: число }`) |
+| GET | `/api/runs/{id}` | Run + задачи (`jobId`, `key`, `name`, `status`, `triggerRule`, `currentAttempt`) + рёбра (`[parentKey, childKey]`); `404`, если нет |
+| POST | `/api/runs/{id}/cancel` | `202`; `409`, если run терминальный |
+| GET | `/api/jobs?runId=<id>` и `?standalone=true` | Задачи одного run-а / только job-ы без run-а (фильтры §7) |
 
-UI:
-- **Страница run-а с графом.** Узлы окрашены по статусу (цвета темы, §8.1). Клик по узлу открывает в боковой панели ту же карточку job-а с live-логами (§8.2).
-- **Редактор run-а.** Узлы перетаскиваются, рёбра рисуются мышкой. Свойства задачи редактируются той же формой спецификации задачи с редактором команды, что и в New job (§8.6). Результат — тело `POST /api/runs` (§15.2); циклы проверяются и в UI до отправки, и на сервере.
-- **Библиотеки.** Библиотеку графа и раскладки (elkjs или dagre; раскладка — в Web Worker) выбираем на этапе DAG.
-- **Live-обновления** — через тот же `/api/events/stream` и общий кеш job-ов (§8.2, ADR-32). На run из 500 задач события применяются пачками (§8.4).
+**События.** `JobStatusChanged` получает `RunId` (nullable, последним полем с умолчанием `null`: старые читатели его пропускают) → SSE `job-updated {jobId, status, attempt, runId}`. Новое `RunStatusChanged(runId, status)` (API — при создании, saga run-а — на каждую смену статуса) → SSE `run-updated {runId, status}` в том же `/api/events/stream` (ADR-31).
 
-### 15.8. Дальше (после базового DAG-а)
+**UI (§8.6):**
+- **Runs** — список: статус, имя, время, задачи по статусам (полоска). Live — по `run-updated`; счётчики задач перезапрашиваются с первой страницей при `run-updated` и на `open` потока.
+- **Run** — граф и боковая панель:
+  - раскладка — **elkjs** (`layered`) в **Web Worker**, отдельный ленивый чанк: в начальный бандл не попадает (ADR-46). Позиции не хранятся: структура run-а неизменна, раскладка детерминирована и пересчитывается при открытии (§16 вопрос 14);
+  - отрисовка — свой SVG: узел — имя задачи и статус (цвета темы, §8.1), рёбра — ломаные из раскладки; панорамирование и масштаб колесом;
+  - клик по узлу открывает в боковой панели ту же карточку job-а с live-логами (§8.6, Job details);
+  - live — `job-updated` с `runId` этого run-а и `run-updated` из общего потока событий; применяются пачками раз в кадр (§8.4), меняется только класс статуса узла, перераскладки нет. На `open` потока run перезапрашивается.
+- **Run-ы создаются через API** (`curl`, скрипты); редактор — M8.
+- Список Jobs по умолчанию показывает только job-ы без run-а (`standalone=true`); переключатель «и задачи run-ов» снимает фильтр. Задача в списке и в Job details ссылается на свой run.
+
+**Метрики и трейсы (§9):** `taskflow.runs.finished{status}` и `taskflow.run.duration` (`created_at` → `finished_at`, histogram) — saga run-а при входе в терминальное состояние, до `COMMIT` (ADR-37); `taskflow.runs.submitted` — API, только `201`. Спаны: `POST /api/runs`, saga run-а — как у job-ов; задачи ссылаются на трейс создания run-а через `trace_parent` (ADR-35).
+
+### 15.8. Дальше (после M7)
 
 | Тема | Идея |
 |---|---|
 | Передача данных между задачами | Маленький вывод через файл `$TASKFLOW_OUTPUT` (как `$GITHUB_OUTPUT`): воркер читает ≤ 64 KiB после завершения и кладёт в `JobFinished`; дети получают значения через env/шаблоны. Большие артефакты — через MinIO |
-| Шаблоны | Сохранённые workflow-определения с версиями и параметрами; run = экземпляр шаблона |
+| Шаблоны и редактор | Сохранённые workflow-определения с версиями и параметрами; run = экземпляр шаблона. Редактор: узлы перетаскиваются, рёбра рисуются мышкой, свойства задачи — та же форма, что в New job; позиции узлов — вместе с шаблоном |
 | Расписания | Cron-триггер запускает run шаблона |
 | Динамический fan-out | «map» по списку из вывода родителя: N параллельных задач |
 | Ограничения | `max_parallel` на run, приоритет run-ов |
-| Метрики | `taskflow.run.duration`, `taskflow.runs.finished{status}`, критический путь |
+| Метрики | критический путь run-а |
 
-### 15.9. Что заложить уже в MVP (дёшево, но сэкономит время)
+### 15.9. Что заложено в MVP
 
-1. **Все переходы job-а — только в `JobStateMachine`.** Новые состояния `blocked`/`upstream_failed` добавятся туда же, а не будут размазаны по коду.
-2. **Терминальные переходы — в одном месте state machine** (например, общий блок `Finalize`-подобных действий), чтобы потом добавить туда публикацию `JobCompleted` одной строкой.
-3. **Dispatcher знает только `due_at <= now()`** и ничего больше. DAG только выставляет `due_at`; Dispatcher не трогаем.
+1. **Все переходы job-а — только в `JobStateMachine`.** `blocked`/`upstream_failed` добавляются туда же, команды от run-а — тоже события этой saga (ADR-45).
+2. **Терминальные переходы — в одном месте state machine** (`WhenEnter` терминальных состояний): `JobCompleted` публикуется там одной строкой.
+3. **Dispatcher знает только `due_at <= now()`.** DAG только выставляет `due_at` через `UnblockJob`; Dispatcher не трогаем.
 
 ---
 
@@ -1876,8 +1956,8 @@ UI:
 11. ~~Отмена, пришедшая раньше `RunJob`, на воркерах живёт TTL~~ **Решено в v1.34 (ADR-44):** ответ saga не зависит от возраста `RunJob`, запомненные отмены убраны. Было: отмена, пришедшая раньше `RunJob`, хранится на воркерах ограниченное время (TTL, §13). Если `RunJob` простоит в очереди дольше TTL (кластер долго перегружен), воркер **запустит** отменённую команду — её убьёт повторный `CancelJob` на `JobStarted` (§5.5), но побочные эффекты начала команды успеют случиться. Та же развилка, что в вопросе 10: проверка «не отменён ли job» перед стартом или флаг в `RunJob`. (MVP: нет, известное ограничение; TTL выбран с запасом.)
 12. Уборка архива логов — `DELETE` порциями по `archived_at`. Если при большом потоке логов уборка станет дорогой (VACUUM, раздувание таблицы), перейти на секционирование `job_log_batches` по дню и удалять секции целиком (`DROP PARTITION`)? (MVP: `DELETE` порциями.)
 13. Как раздавать UI в проде: gateway или Ingress (статика, `/api` → coordinator, HTTP/2, SSE без буферизации, локали `/ru/` и `/en/`, §8.7)? Решить не позже M12. В compose решено с v1.21: шлюз Caddy (§10.1), его правила — образец.
-14. Хранить ли позиции узлов DAG-а на сервере (вместе с run-ом или шаблоном) или раскладывать граф заново при каждом открытии (§15.7)?
-15. Нужно ли событию `job-updated` поле `runId`, чтобы страница run-а узнавала свои job-ы без дополнительного запроса (§15.7, ADR-31)?
+14. ~~Хранить ли позиции узлов DAG-а на сервере~~ **Решено в v1.37 (ADR-46):** нет, граф раскладывается при каждом открытии (elkjs в Web Worker); позиции появятся вместе с шаблонами и редактором (M8). Было: хранить ли позиции узлов DAG-а на сервере (вместе с run-ом или шаблоном) или раскладывать граф заново при каждом открытии (§15.7)?
+15. ~~Нужно ли событию `job-updated` поле `runId`~~ **Решено в v1.37 (§15.7):** да, и отдельное событие `run-updated` для статуса run-а. Было: нужно ли событию `job-updated` поле `runId`, чтобы страница run-а узнавала свои job-ы без дополнительного запроса (§15.7, ADR-31)?
 16. Бэкенд телеметрии в k3d: тот же `otel-lgtm` или раздельные Prometheus / Loki / Tempo / Grafana (Helm-чарты: Alertmanager, exemplars, service graph Tempo)? Решить не позже M12. ~~Где живут алерты §9~~ **Решено в v1.26 (ADR-38):** правила Prometheus в репозитории с `promtool test rules` в CI. Тот же YAML подходит для любого бэкенда: файл правил для Prometheus в `otel-lgtm` или `PrometheusRule` для kube-prometheus-stack. ~~Jaeger вместо Tempo~~ **Проверено в v1.29 (#167):** не берём. Jaeger 2.23 получал те же трейсы вторым exporter-ом коллектора (одноразовая ветка, сервисы не менялись). Его UI лучше для разбора одного трейса: Compare двух трейсов и critical path, который работает на наших асинхронных трейсах (в Grafana critical path на трейсе попытки пуст: consumer-спаны живут дольше родителя). Но в нём нет перехода трейс → логи, exemplars и метрик из трейсов, поиск по атрибуту — только внутри одного сервиса, а в k3d ему нужен Elasticsearch/OpenSearch или Cassandra; Tempo хватает PVC или MinIO. Цепочка дежурного «алерт → дашборд → exemplar → трейс → логи» остаётся в Grafana + Tempo. Открытым остаётся выбор между `otel-lgtm` и раздельными компонентами.
 17. ~~Трейсы из браузера: OTel JS Web SDK (OTLP/HTTP на `/otlp`) или Grafana Faro?~~ **Решено в v1.28 (ADR-40):** OTel Web SDK, спан создаёт свой interceptor. RUM (web vitals, ошибки JS) — отдельный вопрос, когда понадобится. `EventSource` заголовки не передаёт, поэтому SSE-подключения в трейс UI не попадают.
 18. ~~Почему `40001` между двумя координаторами не доходит до fault-а~~ **Решено в v1.35 (§5.1, #207):** `Handle<NpgsqlException>` в MassTransit смотрит и на `GetBaseException()`, поэтому ловит обёртку `NpgsqlExecutionStrategy`; тест повторы не считал, а fault-ы MassTransit придерживает до конца повторов. Было: почему `40001` между двумя координаторами не доходит до fault-а и не видна в `UseMessageRetry` (тест: сотни конфликтов в логах, ноль повторов и fault-ов), а до разбивки по job-у те же конфликты внутри одного координатора давали fault-ы (§5.1, ADR-39)? Пока это наблюдение, а не гарантия: тест на два координатора фиксирует его и упадёт, если поведение изменится. **Приёмка M5 (v1.29):** на живом стенде (2 координатора) `JobFinished` обычного `echo hi` столкнулся с `JobStarted` на другом координаторе. Исключение — `InvalidOperationException` EF («likely due to a transient failure») с `PostgresException 40001` внутри, на `SELECT … FOR UPDATE` строки `jobs`. `UseMessageRetry` его повторил (`R-RETRY` в логах координатора), и job дошёл до `succeeded`; fault-ов не было. Значит, повторы бывают, хотя фильтр повторов ловит `NpgsqlException` и `DbUpdateException`, а не эту обёртку. Вопрос сужается: как фильтр совпадает с обёрткой (смотрит ли MassTransit на `InnerException`) и почему в тесте повторов не видно.
@@ -1888,7 +1968,8 @@ UI:
 
 | Версия | Дата | Изменения |
 |---|---|---|
-| **v1.36** | 2026-12-25 | Итоги приёмки M6 (#208): `m6_acceptance.py` 6/6, замеры в DoD M6 (§12); сценарий алертов M5 с M6 не ждёт `JobsStuckRunning` — застрявшую попытку забирает сторож (§10.4); `JobsStuckRunning` — `for: 2m`: одна устаревшая выгрузка метрики не зажигает алерт (§9); `POST /api/jobs` на сервере не повторяется — стратегия Npgsql по умолчанию, транзиентная ошибка → `503`, повторяет клиент (§3.3, §5.3, ADR-27) |
+| **v1.37** | 2026-12-25 | DAG — спецификация M7 (#219): §15 из наброска стал разделом вехи; задачи run-а разблокирует `JobStateMachine` по командам `UnblockJob`/`SkipJob` от `RunStateMachine`, у которой своя копия `run_tasks` (ADR-45); `JobCompleted` коррелируется по `RunId`; итог и отмена run-а; `POST/GET /api/runs`, `runId` в `job-updated`, событие `run-updated`; граф — elkjs в Web Worker, позиции не храним (ADR-46); лимиты 500 задач / 2 000 рёбер; создание run-а публикует одно событие; список Jobs по умолчанию без задач run-ов (§3.1, §4.1, §4.2, §7, §8.6, §9, §13, §15, §16 вопросы 14, 15) |
+| v1.36 | 2026-12-25 | Итоги приёмки M6 (#208): `m6_acceptance.py` 6/6, замеры в DoD M6 (§12); сценарий алертов M5 с M6 не ждёт `JobsStuckRunning` — застрявшую попытку забирает сторож (§10.4); `JobsStuckRunning` — `for: 2m`: одна устаревшая выгрузка метрики не зажигает алерт (§9); `POST /api/jobs` на сервере не повторяется — стратегия Npgsql по умолчанию, транзиентная ошибка → `503`, повторяет клиент (§3.3, §5.3, ADR-27) |
 | v1.35 | 2026-12-25 | Повторы `40001` между координаторами объяснены (#207): обёртку бросает `NpgsqlExecutionStrategy`, `Handle<T>` MassTransit сопоставляет и базовое исключение, fault-ы до конца повторов не уведомляются, тест считает `R-RETRY`; политика повторов saga — `JobStateRetryPolicy` с unit-тестом (§5.1, ADR-39, §16 вопрос 18). Заголовок спеки снова показывает текущую версию |
 | v1.34 | 2026-12-25 | Отмена до старта (#205): воркер перед стартом спрашивает saga (`AttemptStarting` → `AttemptStartDecision`: `Start` / `Canceled` / `Stale`), при молчании 30 с запускает без проверки; saga разрешает старт попытки одному воркеру; запомненные отмены на воркере убраны (§3.2, §3.3, §4.1, §4.2, §5.2, §5.5, §6.1, §6.2, §9, §12, §13, ADR-44, ADR-28, §16 вопросы 10, 11) |
 | v1.33 | 2026-12-25 | Сторож просроченных попыток вместо lease: `AttemptOverdue` от координатора, решение saga, `StopAttempt` воркерам (§3.3, §4.2, §5.6, §9, §13, ADR-43, ADR-1); DoD M6 исправлен по замеру: замороженный воркер уже ловится heartbeat-ом брокера (§12); вопрос 2 закрыт (§16) |
