@@ -16,6 +16,8 @@
   }
 }
 
+.tf-spec__main,
+.tf-spec__about,
 .tf-spec__command,
 .tf-spec__side,
 .tf-spec__card {
@@ -24,6 +26,7 @@
   gap: 0.5rem;
 }
 
+.tf-spec__main,
 .tf-spec__side {
   gap: 1rem;
 }
