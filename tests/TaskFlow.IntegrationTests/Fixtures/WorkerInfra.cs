@@ -5,6 +5,7 @@ using MassTransit;
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -139,6 +140,7 @@ internal static class WorkerInfra
       });
       builder.Services.AddWorkerShutdown();
       builder.Services.AddJobCancellation();
+      builder.Services.Replace(ServiceDescriptor.Singleton<IAttemptStartCheck, AlwaysStartCheck>());
       builder.Services.AddJobLogs();
       builder.Services
         .AddSingleton(runner)
@@ -151,5 +153,11 @@ internal static class WorkerInfra
 
       return builder.Build();
     }
+  }
+
+  private sealed class AlwaysStartCheck : IAttemptStartCheck
+  {
+    public Task<AttemptStartVerdict?> CheckAsync(Guid jobId, int attempt, CancellationToken ct) =>
+      Task.FromResult<AttemptStartVerdict?>(AttemptStartVerdict.Start);
   }
 }

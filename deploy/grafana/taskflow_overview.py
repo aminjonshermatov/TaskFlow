@@ -123,6 +123,8 @@ panel("timeseries", "Idempotent replays and lost attempts", 8, 7, [
     t(f"sum by (result) (rate(taskflow_jobs_idempotent_replays_total{{{ENV}}}[{RI}]))", "replay {{result}}"),
     t(f"sum(rate(taskflow_job_attempts_lost_total{{{ENV}}}[{RI}])) or vector(0)", "attempts lost"),
     t(f"sum(rate(taskflow_job_attempts_overdue_total{{{ENV}}}[{RI}])) or vector(0)", "attempts overdue"),
+    t(f"sum(rate(taskflow_worker_start_checks_total{{{ENV}, verdict=\"canceled\"}}[{RI}])) or vector(0)", "canceled before start"),
+    t(f"sum(rate(taskflow_worker_start_checks_total{{{ENV}, verdict=\"timeout\"}}[{RI}])) or vector(0)", "start checks unanswered"),
 ], unit="ops", options=TS)
 panel("timeseries", "Workers", 8, 7, [
     t(f"max(taskflow_workers_alive{{{ENV}}})", "alive"),

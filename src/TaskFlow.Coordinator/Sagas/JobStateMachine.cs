@@ -28,6 +28,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   public Event<JobFinished> JobFinished { get; private set; } = null!;
   public Event<AttemptLost> AttemptLost { get; private set; } = null!;
   public Event<AttemptOverdue> AttemptOverdue { get; private set; } = null!;
+  public Event<AttemptStarting> AttemptStarting { get; private set; } = null!;
   public Event<CancelJobRequested> CancelJobRequested { get; private set; } = null!;
 
   public JobStateMachine(TimeProvider timeProvider, JobMetrics metrics, IOptions<StateGaugesOptions> stateGauges)
@@ -71,6 +72,12 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       e.CorrelateById(m => m.Message.JobId);
       e.OnMissingInstance(m => m.Discard());
     });
+    Event(() => AttemptStarting, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.ExecuteAsync(ctx =>
+        ctx.RespondAsync(new AttemptStartDecision(ctx.Message.JobId, ctx.Message.Attempt, AttemptStartVerdict.Stale))));
+    });
     Event(() => CancelJobRequested, e =>
     {
       e.CorrelateById(m => m.Message.JobId);
@@ -94,6 +101,11 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
           ctx => new RunJob(ctx.Saga.CorrelationId, ctx.Saga.CurrentAttempt, ctx.Saga.Command, ctx.Saga.TimeoutSeconds))
         .TransitionTo(Queued)
     );
+
+    DuringAny(
+      When(AttemptStarting)
+        .ThenAsync(ctx => ctx.RespondAsync(new AttemptStartDecision(
+          ctx.Message.JobId, ctx.Message.Attempt, DecideStart(ctx.Saga, ctx.Message, Queued)))));
 
     During(Scheduled, Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue));
 
@@ -187,6 +199,28 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   }
 
   private static bool IsCurrent(JobState job, int attempt) => job.CurrentAttempt == attempt;
+
+  private static AttemptStartVerdict DecideStart(JobState job, AttemptStarting request, State queued)
+  {
+    if (job.CurrentState != queued.Name || !IsCurrent(job, request.Attempt))
+    {
+      return AttemptStartVerdict.Stale;
+    }
+
+    if (job.CancelRequestedAt is not null)
+    {
+      return AttemptStartVerdict.Canceled;
+    }
+
+    var attempt = CurrentAttempt(job);
+    if (attempt.WorkerId is not null && attempt.WorkerId != request.WorkerId)
+    {
+      return AttemptStartVerdict.Stale;
+    }
+
+    attempt.WorkerId = request.WorkerId;
+    return AttemptStartVerdict.Start;
+  }
 
   private static bool IsOverdue(JobAttempt attempt, int timeoutSeconds, DateTimeOffset now, TimeSpan grace) =>
     attempt.Result is null

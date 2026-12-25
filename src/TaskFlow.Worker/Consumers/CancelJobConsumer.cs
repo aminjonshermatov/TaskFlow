@@ -18,13 +18,13 @@ internal sealed partial class CancelJobConsumer(
     }
     else
     {
-      LogRememberedForLater(jobId);
+      LogNotRunningHere(jobId);
     }
   }
 
   [LoggerMessage(1, LogLevel.Information, "CancelJob for the running job {JobId}: stopping its process.")]
   private partial void LogStoppingRunningJob(Guid jobId);
 
-  [LoggerMessage(2, LogLevel.Debug, "CancelJob for job {JobId}, which is not running here: remembered in case its RunJob arrives later.")]
-  private partial void LogRememberedForLater(Guid jobId);
+  [LoggerMessage(2, LogLevel.Debug, "CancelJob for job {JobId}, which is not running here: ignored, the saga answers the start check of its RunJob.")]
+  private partial void LogNotRunningHere(Guid jobId);
 }
