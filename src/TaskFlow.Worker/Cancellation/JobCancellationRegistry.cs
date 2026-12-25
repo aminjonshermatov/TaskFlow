@@ -1,13 +1,8 @@
-using Microsoft.Extensions.Options;
-
 namespace TaskFlow.Worker.Cancellation;
 
-internal sealed class JobCancellationRegistry(IOptions<JobCancellationOptions> options, TimeProvider timeProvider)
+internal sealed class JobCancellationRegistry
 {
-  private readonly JobCancellationOptions _options = options.Value;
   private readonly Lock _lock = new();
-  private readonly Dictionary<Guid, DateTimeOffset> _canceled = [];
-  private readonly Queue<(Guid JobId, DateTimeOffset ExpiresAt)> _canceledOrder = new();
   private ActiveJob? _active;
 
   public Guid? RunningJobId
@@ -21,16 +16,10 @@ internal sealed class JobCancellationRegistry(IOptions<JobCancellationOptions> o
     }
   }
 
-  public RunningJob? TryStart(Guid jobId, int attempt)
+  public RunningJob Start(Guid jobId, int attempt)
   {
     lock (_lock)
     {
-      Prune(timeProvider.GetUtcNow());
-      if (_canceled.ContainsKey(jobId))
-      {
-        return null;
-      }
-
       if (_active is not null)
       {
         throw new InvalidOperationException(
@@ -49,11 +38,11 @@ internal sealed class JobCancellationRegistry(IOptions<JobCancellationOptions> o
     lock (_lock)
     {
       running = _active?.JobId == jobId ? _active.Job : null;
-      if (running is null)
-      {
-        Remember(jobId, timeProvider.GetUtcNow());
-        return false;
-      }
+    }
+
+    if (running is null)
+    {
+      return false;
     }
 
     await running.CancelAsync();
@@ -85,33 +74,6 @@ internal sealed class JobCancellationRegistry(IOptions<JobCancellationOptions> o
       {
         _active = null;
       }
-    }
-  }
-
-  private void Remember(Guid jobId, DateTimeOffset now)
-  {
-    Prune(now);
-    if (_canceled.ContainsKey(jobId))
-    {
-      return;
-    }
-
-    var expiresAt = now + _options.CanceledJobTtl;
-    _canceled.Add(jobId, expiresAt);
-    _canceledOrder.Enqueue((jobId, expiresAt));
-
-    while (_canceled.Count > _options.CanceledJobCapacity)
-    {
-      _canceled.Remove(_canceledOrder.Dequeue().JobId);
-    }
-  }
-
-  private void Prune(DateTimeOffset now)
-  {
-    while (_canceledOrder.TryPeek(out var oldest) && oldest.ExpiresAt <= now)
-    {
-      _canceledOrder.Dequeue();
-      _canceled.Remove(oldest.JobId);
     }
   }
 

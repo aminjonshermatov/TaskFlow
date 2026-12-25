@@ -785,6 +785,28 @@
           "range": true,
           "instant": false,
           "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(taskflow_worker_start_checks_total{deployment_environment_name=~\"$env\", verdict=\"canceled\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "canceled before start",
+          "range": true,
+          "instant": false,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(taskflow_worker_start_checks_total{deployment_environment_name=~\"$env\", verdict=\"timeout\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "start checks unanswered",
+          "range": true,
+          "instant": false,
+          "refId": "E"
         }
       ],
       "fieldConfig": {

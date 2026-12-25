@@ -1,5 +1,7 @@
 using MassTransit;
 
+using TaskFlow.Contracts.Jobs;
+
 namespace TaskFlow.Worker.Consumers;
 
 internal static class WorkerConsumerRegistration
@@ -11,6 +13,7 @@ internal static class WorkerConsumerRegistration
       configurator.AddConsumer<RunJobConsumer, RunJobConsumerDefinition>();
       configurator.AddConsumer<CancelJobConsumer, CancelJobConsumerDefinition>();
       configurator.AddConsumer<StopAttemptConsumer, StopAttemptConsumerDefinition>();
+      configurator.AddRequestClient<AttemptStarting>();
 
       return configurator;
     }
