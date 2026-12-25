@@ -36,6 +36,7 @@ QUIET_BEFORE_IDLE = 10
 ALERT_FIRE_TIMEOUT = 300.0
 ALERT_RESOLVE_TIMEOUT = 240.0
 ERROR_QUEUE = "job-state_error"
+WATCHDOG_TIMEOUT = 60.0
 
 RABBIT_API = r"""
 set -eu
@@ -339,7 +340,7 @@ def error_queue_payloads(ackmode: str, count: int) -> list[str]:
 
 
 def check_alerts_error_queue_and_stuck_job(ctx: Context) -> str:
-    names = [f"MessagesInErrorQueues{{{ERROR_QUEUE}}}", "JobsStuckRunning"]
+    names = [f"MessagesInErrorQueues{{{ERROR_QUEUE}}}"]
     active = {n: s for n, s in alert_states(ctx).items() if n.split("{")[0] in {"MessagesInErrorQueues", "JobsStuckRunning"}}
     expect(not active, f"alerts already active before the check: {active}")
     expect(rabbit(f"queues/%2F/{ERROR_QUEUE}")["messages"] == 0, f"{ERROR_QUEUE} is not empty before the check")
@@ -360,7 +361,14 @@ def check_alerts_error_queue_and_stuck_job(ctx: Context) -> str:
             "payload": payload, "payload_encoding": "string"})
         expect(routed.get("routed") is True, f"publish to job-state was not routed: {routed}")
         published = True
+        overdue = wait_for(f"job {job_id}: the watchdog takes the stuck attempt", lambda: ctx.api.get_job(job_id),
+                           lambda j: j["status"] == "lost", WATCHDOG_TIMEOUT, interval=1)
+        taken_after = time.monotonic() - started
+        error = overdue["attempts"][0]["error"] or ""
+        expect(error.startswith("attempt overdue"), f"job {job_id}: attempt 1 error is {error!r}, expected an overdue attempt")
         fired = wait_alerts(ctx, names, started, "firing", ALERT_FIRE_TIMEOUT)
+        stuck = {n: s for n, s in alert_states(ctx).items() if n.startswith("JobsStuckRunning") and s == "firing"}
+        expect(not stuck, f"JobsStuckRunning is firing although the watchdog took the attempt: {stuck}")
     finally:
         cleanup_started = time.monotonic()
         ctx.api.cancel(job_id)
@@ -375,7 +383,8 @@ def check_alerts_error_queue_and_stuck_job(ctx: Context) -> str:
             taken = error_queue_payloads("ack_requeue_false", 1)
             expect(taken == [payload], f"{ERROR_QUEUE}: removed {taken}, expected {payload!r}")
     resolved = wait_alerts(ctx, names, cleanup_started, None, ALERT_RESOLVE_TIMEOUT)
-    return "; ".join(f"{n} firing after {fired[n]:.0f} s, gone {resolved[n]:.0f} s after cleanup" for n in names)
+    return (f"stuck attempt lost as overdue after {taken_after:.0f} s, JobsStuckRunning silent; "
+            + "; ".join(f"{n} firing after {fired[n]:.0f} s, gone {resolved[n]:.0f} s after cleanup" for n in names))
 
 
 def restore_workers(ctx: Context) -> None:
@@ -415,7 +424,8 @@ CHECKS: list[tuple[str, Callable[[Context], str]]] = [
     ("5. a minute without jobs: no traces from the Dispatcher or heartbeats", check_idle_minute),
     ("6. dashboard: throughput, schedule lag p95, queue depth with data; p95 exemplar opens the attempt trace",
      check_dashboard),
-    ("7. alerts: message in job-state_error, stuck running job -> firing, then gone", check_alerts_error_queue_and_stuck_job),
+    ("7. alerts: message in job-state_error -> firing, then gone; a stuck running job is taken by the watchdog (M6), "
+     "JobsStuckRunning stays silent", check_alerts_error_queue_and_stuck_job),
     ("8. alerts: no live workers, job queued too long -> firing, then gone", check_alerts_no_workers),
 ]
 

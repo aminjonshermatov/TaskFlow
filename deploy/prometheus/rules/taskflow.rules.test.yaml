@@ -24,16 +24,16 @@ tests:
               summary: A queued job has been waiting for a worker for more than 2 minutes.
               description: Workers are missing or do not keep up. Check /api/workers and the run-job queue.
 
-  - name: stuck running job fires only after it stays for 1 minute
+  - name: stuck running job fires only after it stays for 2 minutes
     interval: 15s
     input_series:
       - series: 'taskflow_jobs_stuck_running{instance="coordinator-1"}'
-        values: '0 0 0 0 1 1 1 1 1 1 1 1'
+        values: '0 0 0 0 1x16'
     alert_rule_test:
-      - eval_time: 1m45s
+      - eval_time: 2m45s
         alertname: JobsStuckRunning
         exp_alerts: []
-      - eval_time: 2m15s
+      - eval_time: 3m15s
         alertname: JobsStuckRunning
         exp_alerts:
           - exp_labels:
@@ -41,6 +41,16 @@ tests:
             exp_annotations:
               summary: A running job is past its timeout plus grace.
               description: Its worker hangs with a live connection or a message got lost. Find the job by status running and an old started_at of the current attempt.
+
+  - name: one export of a stuck job the watchdog already took does not fire
+    interval: 15s
+    input_series:
+      - series: 'taskflow_jobs_stuck_running{instance="coordinator-1"}'
+        values: '0 0 1 1 1 1 1 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m45s
+        alertname: JobsStuckRunning
+        exp_alerts: []
 
   - name: a stuck job that flaps does not fire
     interval: 15s
