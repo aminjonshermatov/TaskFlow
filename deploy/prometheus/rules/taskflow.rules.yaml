@@ -11,7 +11,7 @@ groups:
 
       - alert: JobsStuckRunning
         expr: max(taskflow_jobs_stuck_running) > 0
-        for: 1m
+        for: 2m
         labels:
           severity: critical
         annotations:
