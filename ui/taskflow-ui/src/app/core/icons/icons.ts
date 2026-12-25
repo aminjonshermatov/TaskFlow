@@ -9,6 +9,7 @@ import { DomSanitizer } from '@angular/platform-browser';
 import add from '@material-symbols/svg-400/outlined/add.svg';
 import arrowBack from '@material-symbols/svg-400/outlined/arrow_back.svg';
 import autorenew from '@material-symbols/svg-400/outlined/autorenew.svg';
+import block from '@material-symbols/svg-400/outlined/block.svg';
 import brightnessAuto from '@material-symbols/svg-400/outlined/brightness_auto.svg';
 import cancel from '@material-symbols/svg-400/outlined/cancel.svg';
 import check from '@material-symbols/svg-400/outlined/check.svg';
@@ -24,6 +25,7 @@ import info from '@material-symbols/svg-400/outlined/info.svg';
 import lightMode from '@material-symbols/svg-400/outlined/light_mode.svg';
 import linkOff from '@material-symbols/svg-400/outlined/link_off.svg';
 import list from '@material-symbols/svg-400/outlined/list.svg';
+import lockClock from '@material-symbols/svg-400/outlined/lock_clock.svg';
 import menu from '@material-symbols/svg-400/outlined/menu.svg';
 import playCircle from '@material-symbols/svg-400/outlined/play_circle.svg';
 import schedule from '@material-symbols/svg-400/outlined/schedule.svg';
@@ -36,6 +38,7 @@ const ICONS: Readonly<Record<string, string>> = {
   add,
   arrow_back: arrowBack,
   autorenew,
+  block,
   brightness_auto: brightnessAuto,
   cancel,
   check,
@@ -51,6 +54,7 @@ const ICONS: Readonly<Record<string, string>> = {
   light_mode: lightMode,
   link_off: linkOff,
   list,
+  lock_clock: lockClock,
   menu,
   play_circle: playCircle,
   schedule,

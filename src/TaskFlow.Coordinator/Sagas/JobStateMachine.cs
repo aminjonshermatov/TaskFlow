@@ -3,6 +3,7 @@ using MassTransit;
 using Microsoft.Extensions.Options;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Monitoring;
 using TaskFlow.Persistence.Entities;
@@ -22,6 +23,8 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   private readonly State _timedOut; public State TimedOut => _timedOut;
   private readonly State _lost; public State Lost => _lost;
   private readonly State _canceled; public State Canceled => _canceled;
+  private readonly State _blocked; public State Blocked => _blocked;
+  private readonly State _upstreamFailed; public State UpstreamFailed => _upstreamFailed;
 
   public Event<JobDue> JobDue { get; private set; } = null!;
   public Event<JobStarted> JobStarted { get; private set; } = null!;
@@ -30,6 +33,8 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   public Event<AttemptOverdue> AttemptOverdue { get; private set; } = null!;
   public Event<AttemptStarting> AttemptStarting { get; private set; } = null!;
   public Event<CancelJobRequested> CancelJobRequested { get; private set; } = null!;
+  public Event<UnblockJob> UnblockJob { get; private set; } = null!;
+  public Event<SkipJob> SkipJob { get; private set; } = null!;
 
   public JobStateMachine(TimeProvider timeProvider, JobMetrics metrics, IOptions<StateGaugesOptions> stateGauges)
   {
@@ -44,6 +49,8 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     _timedOut = State(JobStatus.TimedOut);
     _lost = State(JobStatus.Lost);
     _canceled = State(JobStatus.Canceled);
+    _blocked = State(JobStatus.Blocked);
+    _upstreamFailed = State(JobStatus.UpstreamFailed);
 
     InstanceState(x => x.CurrentState);
 
@@ -83,16 +90,43 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       e.CorrelateById(m => m.Message.JobId);
       e.OnMissingInstance(m => m.Discard());
     });
+    Event(() => UnblockJob, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.Discard());
+    });
+    Event(() => SkipJob, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.Discard());
+    });
 
     State[] terminal = [.. JobStatus.Terminal.Select(GetState)];
 
     WhenEnterAny(x => x.Publish(ctx =>
-      new JobStatusChanged(ctx.Saga.CorrelationId, ctx.Saga.CurrentState, ctx.Saga.CurrentAttempt)));
+      new JobStatusChanged(ctx.Saga.CorrelationId, ctx.Saga.CurrentState, ctx.Saga.CurrentAttempt, ctx.Saga.RunId)));
 
     foreach (var state in terminal)
     {
-      WhenEnter(state, x => x.Then(ctx => metrics.Finished(ctx.Saga.CurrentState)));
+      WhenEnter(state, x => x
+        .Then(ctx => metrics.Finished(ctx.Saga.CurrentState))
+        .If(ctx => ctx.Saga.RunId is not null, completed => completed
+          .Publish(ctx => new JobCompleted(ctx.Saga.RunId!.Value, ctx.Saga.CorrelationId, ctx.Saga.CurrentState))));
     }
+
+    During(Blocked,
+      When(UnblockJob)
+        .Then(ctx => Unblock(ctx.Saga, timeProvider.GetUtcNow()))
+        .TransitionTo(Scheduled),
+      When(SkipJob)
+        .Then(ctx => Complete(ctx.Saga, timeProvider.GetUtcNow()))
+        .TransitionTo(UpstreamFailed),
+      When(CancelJobRequested)
+        .Then(ctx => CancelPending(ctx.Saga, timeProvider.GetUtcNow()))
+        .TransitionTo(Canceled),
+      Ignore(JobDue), Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue));
+
+    During([Scheduled, Queued, Running, Retrying, .. terminal], Ignore(UnblockJob), Ignore(SkipJob));
 
     During(Scheduled, Retrying,
       When(JobDue)
@@ -271,6 +305,12 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   {
     attempt.Result = JobResult.Lost;
     attempt.Error = "attempt overdue: no result within timeout + grace";
+  }
+
+  private static void Unblock(JobState job, DateTimeOffset now)
+  {
+    job.DueAt = job.StartAt > now ? job.StartAt : now;
+    job.UpdatedAt = now;
   }
 
   private static void ScheduleRetry(JobState job, DateTimeOffset now)

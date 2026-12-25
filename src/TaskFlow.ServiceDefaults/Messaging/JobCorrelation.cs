@@ -1,6 +1,7 @@
 using MassTransit;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Runs;
 
 namespace TaskFlow.ServiceDefaults.Messaging;
 
@@ -21,5 +22,8 @@ internal static class JobCorrelation
     topology.UseCorrelationId<CancelJob>(m => m.JobId);
     topology.UseCorrelationId<StopAttempt>(m => m.JobId);
     topology.UseCorrelationId<JobStatusChanged>(m => m.JobId);
+    topology.UseCorrelationId<UnblockJob>(m => m.JobId);
+    topology.UseCorrelationId<SkipJob>(m => m.JobId);
+    topology.UseCorrelationId<JobCompleted>(m => m.RunId);
   }
 }

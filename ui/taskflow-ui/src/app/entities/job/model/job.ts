@@ -11,18 +11,20 @@ export interface JobProgress {
 }
 
 const STATUS_RANK = {
-  scheduled: 0,
-  queued: 1,
-  running: 2,
-  retrying: 3,
-  succeeded: 4,
-  failed: 4,
-  timed_out: 4,
-  lost: 4,
-  canceled: 4,
+  blocked: 0,
+  scheduled: 1,
+  queued: 2,
+  running: 3,
+  retrying: 4,
+  succeeded: 5,
+  failed: 5,
+  timed_out: 5,
+  lost: 5,
+  canceled: 5,
+  upstream_failed: 5,
 } as const satisfies Record<JobStatus, number>;
 
-const TERMINAL_RANK = 4;
+const TERMINAL_RANK = 5;
 
 export function isTerminal(status: JobStatus): boolean {
   return STATUS_RANK[status] === TERMINAL_RANK;
