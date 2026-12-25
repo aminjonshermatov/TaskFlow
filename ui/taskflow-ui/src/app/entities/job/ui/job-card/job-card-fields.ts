@@ -8,8 +8,9 @@ import type { Job } from '../../model/job';
 import { JobRetryPolicy } from '../job-retry-policy';
 import { NumberPipe } from '@shared/format/number.pipe';
 import { TimeTitlePipe } from '@shared/format/time-title.pipe';
+import { COPIED_FEEDBACK_MS } from '@shared/ui/copied-feedback';
 
-export const COPIED_FEEDBACK_MS = 1_500;
+export { COPIED_FEEDBACK_MS } from '@shared/ui/copied-feedback';
 
 export type JobCardFieldsView = Omit<
   Job,
@@ -52,7 +53,9 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
   host: { class: 'tf-job-card-fields' },
   template: `
     <div class="tf-job-card-fields__command">
-      <pre class="tf-mono">{{ fields().command }}</pre>
+      <pre class="tf-mono" tabindex="0" i18n-aria-label="@@jobCard.command" aria-label="Команда">{{
+        fields().command
+      }}</pre>
       <button
         matIconButton
         type="button"
@@ -117,10 +120,17 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
 
     pre {
       flex: 1;
+      max-height: 40vh;
       margin: 0.5rem 0;
-      overflow-x: auto;
+      overflow: auto;
+      overscroll-behavior: contain;
       white-space: pre-wrap;
       word-break: break-word;
+    }
+
+    pre:focus-visible {
+      outline: 2px solid var(--mat-sys-primary);
+      outline-offset: 2px;
     }
 
     .tf-job-card-fields__list {

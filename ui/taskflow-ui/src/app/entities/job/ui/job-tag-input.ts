@@ -85,6 +85,7 @@ let nextId = 0;
   styles: `
     :host {
       position: relative;
+      box-sizing: border-box;
       display: flex;
       flex-wrap: wrap;
       align-items: center;

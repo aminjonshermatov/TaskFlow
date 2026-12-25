@@ -101,7 +101,7 @@ describe('NewJobPage', () => {
       return found;
     };
     const typeCommand = async (command: string): Promise<void> => {
-      const editor = query('textarea') as HTMLTextAreaElement;
+      const editor = query('.tf-code-editor__fallback') as HTMLTextAreaElement;
       editor.value = command;
       editor.dispatchEvent(new Event('input'));
       await settle();
@@ -176,7 +176,9 @@ describe('NewJobPage', () => {
     const { typeCommand, query, settle } = await open();
     await typeCommand('echo hi');
 
-    query('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
+    query('.tf-code-editor__fallback').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }),
+    );
 
     submitRequest().flush(jobFixture({ id: JOB_ID }));
     await settle();
@@ -324,7 +326,9 @@ describe('NewJobPage', () => {
     const timeout = query('input[type="number"]');
     const describedBy = timeout.getAttribute('aria-describedby') ?? '';
     expect(query(`#${describedBy}`).textContent.trim()).not.toBe('');
-    expect(query('textarea').getAttribute('aria-describedby')).toMatch(/-command-errors$/);
+    expect(query('.tf-code-editor__fallback').getAttribute('aria-describedby')).toMatch(
+      /-command-errors$/,
+    );
     expect(query('[aria-live="polite"]').textContent).toMatch(/\b2\b/);
     expect(document.querySelectorAll('tf-field-errors[role="alert"]')).toHaveLength(0);
   });
@@ -444,7 +448,7 @@ describe('NewJobPage', () => {
         ...overrides,
       });
     const commandValue = (): string | undefined =>
-      pageElement().querySelector<HTMLTextAreaElement>('textarea')?.value;
+      pageElement().querySelector<HTMLTextAreaElement>('.tf-code-editor__fallback')?.value;
     const cloneNote = (modifier: string): Element | null =>
       pageElement().querySelector(`.tf-new-job__clone--${modifier}`);
     const openClone = async (job: ReturnType<typeof source>) => {
