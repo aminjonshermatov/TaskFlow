@@ -422,10 +422,11 @@ describe('NewJobPage', () => {
 
     it('does not add the template to a clone', async () => {
       settingsStorage.clear();
-      TestBed.inject(JobsStore).upsert([
-        jobFixture({ id: '0194f3a2-0000-7000-8000-0000000000c2', command: 'echo cloned' }),
-      ]);
-      await open('/jobs/new?from=0194f3a2-0000-7000-8000-0000000000c2');
+      const { settle } = await open('/jobs/new?from=0194f3a2-0000-7000-8000-0000000000c2');
+      backend
+        .expectOne('/api/jobs/0194f3a2-0000-7000-8000-0000000000c2')
+        .flush({ ...jobFixture({ command: 'echo cloned' }), attempts: [] });
+      await settle();
 
       expect(commandValue()).toBe('echo cloned');
     });
@@ -446,10 +447,15 @@ describe('NewJobPage', () => {
       pageElement().querySelector<HTMLTextAreaElement>('textarea')?.value;
     const cloneNote = (modifier: string): Element | null =>
       pageElement().querySelector(`.tf-new-job__clone--${modifier}`);
+    const openClone = async (job: ReturnType<typeof source>) => {
+      const opened = await open(`/jobs/new?from=${SOURCE_ID}`);
+      backend.expectOne(`/api/jobs/${SOURCE_ID}`).flush({ ...job, attempts: [] });
+      await opened.settle();
+      return opened;
+    };
 
-    it('fills the form from a cached job and creates a new one as is', async () => {
-      TestBed.inject(JobsStore).upsert([source()]);
-      const { clickCreate, settle } = await open(`/jobs/new?from=${SOURCE_ID}`);
+    it('fills the form from the job and creates a new one as is', async () => {
+      const { clickCreate, settle } = await openClone(source());
 
       expect(cloneNote('ready')?.querySelector('a')?.getAttribute('href')).toBe(
         `/jobs/${SOURCE_ID}`,
@@ -468,8 +474,7 @@ describe('NewJobPage', () => {
     });
 
     it('keeps a start time that is still ahead', async () => {
-      TestBed.inject(JobsStore).upsert([source({ startAt: '2999-01-01T00:00:00Z' })]);
-      const { clickCreate } = await open(`/jobs/new?from=${SOURCE_ID}`);
+      const { clickCreate } = await openClone(source({ startAt: '2999-01-01T00:00:00Z' }));
 
       clickCreate();
       const request = submitRequest();
@@ -479,7 +484,27 @@ describe('NewJobPage', () => {
       request.flush(jobFixture({ id: JOB_ID }));
     });
 
-    it('loads the job when it is not cached, and survives a reload of the address', async () => {
+    it('loads the job even when it is cached, since the cache has no description', async () => {
+      TestBed.inject(JobsStore).upsert([source()]);
+      const { clickCreate } = await open(`/jobs/new?from=${SOURCE_ID}`);
+      backend.expectOne(`/api/jobs/${SOURCE_ID}`).flush({
+        ...source({ name: 'Nightly', tags: ['backup'] }),
+        description: 'Copies data.',
+        attempts: [],
+      });
+      await new Promise((resolve) => setTimeout(resolve));
+
+      clickCreate();
+      const request = submitRequest();
+      expect(request.request.body).toMatchObject({
+        name: 'Nightly',
+        description: 'Copies data.',
+        tags: ['backup'],
+      });
+      request.flush(jobFixture({ id: JOB_ID }));
+    });
+
+    it('shows that the job is loading, and survives a reload of the address', async () => {
       const { settle } = await open(`/jobs/new?from=${SOURCE_ID}`);
       expect(cloneNote('loading')).not.toBeNull();
       expect(pageElement().querySelector('form')).toBeNull();
@@ -522,8 +547,7 @@ describe('NewJobPage', () => {
 
     it('decides about the start time by the app clock', async () => {
       vi.spyOn(TestBed.inject(Clock), 'now').mockReturnValue(Date.parse('3000-01-01T00:00:00Z'));
-      TestBed.inject(JobsStore).upsert([source({ startAt: '2999-01-01T00:00:00Z' })]);
-      const { clickCreate } = await open(`/jobs/new?from=${SOURCE_ID}`);
+      const { clickCreate } = await openClone(source({ startAt: '2999-01-01T00:00:00Z' }));
 
       clickCreate();
       const request = submitRequest();
@@ -532,13 +556,14 @@ describe('NewJobPage', () => {
     });
 
     it('asks before leaving only when the clone was changed, also for a plain New job link', async () => {
-      TestBed.inject(JobsStore).upsert([source()]);
-      const { harness, typeCommand } = await open(`/jobs/new?from=${SOURCE_ID}`);
+      const { harness, typeCommand, settle } = await openClone(source());
 
       await harness.navigateByUrl('/jobs');
       expect(confirm).not.toHaveBeenCalled();
 
       await harness.navigateByUrl(`/jobs/new?from=${SOURCE_ID}`);
+      backend.expectOne(`/api/jobs/${SOURCE_ID}`).flush({ ...source(), attempts: [] });
+      await settle();
       await typeCommand('echo changed');
       await harness.navigateByUrl('/jobs/new');
 

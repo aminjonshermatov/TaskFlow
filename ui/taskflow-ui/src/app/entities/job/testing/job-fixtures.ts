@@ -5,7 +5,6 @@ export function jobFixture(overrides: Partial<Job> = {}): Job {
     id: '0194f3a2-0000-7000-8000-000000000001',
     command: 'echo hi',
     name: null,
-    description: null,
     tags: [],
     timeoutSeconds: 60,
     retry: { maxAttempts: 1, retryOn: ['lost'], backoffSeconds: 0 },

@@ -53,6 +53,7 @@ export type CancelState = 'idle' | 'requesting' | 'requested' | 'too-late';
 interface JobCardState {
   readonly jobId: string | null;
   readonly attempts: readonly JobAttempt[];
+  readonly description: string | null;
   readonly notFound: boolean;
   readonly cancelState: CancelState;
   readonly cancelError: UserError | null;
@@ -61,6 +62,7 @@ interface JobCardState {
 const initialState: JobCardState = {
   jobId: null,
   attempts: [],
+  description: null,
   notFound: false,
   cancelState: 'idle',
   cancelError: null,
@@ -99,9 +101,16 @@ export const JobCardStore = signalStore(
       if (store.jobId() !== id) {
         return;
       }
-      const { attempts, ...job } = response;
+      const { attempts, description, ...job } = response;
       jobs.upsert([job]);
-      patchState(store, { attempts: mergeAttempts(store.attempts(), attempts ?? []) }, setLoaded());
+      patchState(
+        store,
+        {
+          attempts: mergeAttempts(store.attempts(), attempts ?? []),
+          description: description ?? null,
+        },
+        setLoaded(),
+      );
       const cached = jobs.byId(id);
       if (cached !== undefined && isAhead(progressOf(cached), progressOf(job))) {
         refreshes.next();

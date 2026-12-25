@@ -1,32 +1,72 @@
 <h1 class="tf-page-title" i18n="@@jobs.title">Jobs</h1>
 
-<div
-  class="tf-jobs__filter"
-  role="group"
-  i18n-aria-label="@@jobs.filter"
-  aria-label="Фильтр по статусу"
->
-  <button
-    type="button"
-    class="tf-jobs__chip"
-    [attr.aria-pressed]="store.query().status === null"
-    (click)="store.setStatus(null)"
-    i18n="@@jobs.filter.all"
+<search class="tf-jobs__filters">
+  <div class="tf-jobs__filter-row">
+    <input
+      type="search"
+      class="tf-jobs__search"
+      maxlength="200"
+      spellcheck="false"
+      i18n-placeholder="@@jobs.search.placeholder"
+      placeholder="Поиск по имени и команде"
+      i18n-aria-label="@@jobs.search"
+      aria-label="Поиск по имени и команде"
+      [value]="store.query().q"
+      (input)="onSearch($event)"
+    />
+    <tf-job-tag-input
+      class="tf-jobs__tags"
+      [value]="store.query().tags"
+      (valueChange)="store.setTags($event)"
+      i18n-label="@@jobs.filter.tags"
+      label="Фильтр по тегам"
+      i18n-placeholder="@@jobs.filter.tagsPlaceholder"
+      placeholder="Теги"
+    />
+    <div class="tf-jobs__dates">
+      <label class="tf-jobs__date">
+        <span i18n="@@jobs.filter.createdFrom">Создан с</span>
+        <input type="datetime-local" [value]="createdFrom()" (change)="onCreated($event, 'from')" />
+      </label>
+      <label class="tf-jobs__date">
+        <span i18n="@@jobs.filter.createdTo">по</span>
+        <input type="datetime-local" [value]="createdTo()" (change)="onCreated($event, 'to')" />
+      </label>
+    </div>
+    @if (filtered()) {
+      <button matButton type="button" (click)="store.resetFilter()" i18n="@@jobs.filter.reset">
+        Сбросить
+      </button>
+    }
+  </div>
+  <div
+    class="tf-jobs__filter"
+    role="group"
+    i18n-aria-label="@@jobs.filter"
+    aria-label="Фильтр по статусу"
   >
-    Все
-  </button>
-  @for (status of statuses; track status) {
     <button
       type="button"
       class="tf-jobs__chip"
-      [attr.data-status]="status"
-      [attr.aria-pressed]="store.query().status === status"
-      (click)="store.setStatus(status)"
+      [attr.aria-pressed]="store.query().statuses.length === 0"
+      (click)="store.clearStatuses()"
+      i18n="@@jobs.filter.all"
     >
-      {{ views[status].label }}
+      Все
     </button>
-  }
-</div>
+    @for (status of statuses; track status) {
+      <button
+        type="button"
+        class="tf-jobs__chip"
+        [attr.data-status]="status"
+        [attr.aria-pressed]="store.query().statuses.includes(status)"
+        (click)="store.toggleStatus(status)"
+      >
+        {{ views[status].label }}
+      </button>
+    }
+  </div>
+</search>
 
 @if (loadError(); as error) {
   <div class="tf-jobs__problem" role="status">
@@ -44,6 +84,8 @@
   <div role="rowgroup">
     <div class="tf-jobs__header" role="row">
       <div role="columnheader" i18n="@@jobs.column.status">Статус</div>
+      <div role="columnheader" i18n="@@jobs.column.id">ID</div>
+      <div role="columnheader" i18n="@@jobs.column.job">Job</div>
       <div role="columnheader" i18n="@@jobs.column.command">Команда</div>
       <div role="columnheader" i18n="@@jobs.column.attempt">Попытка</div>
       <div role="columnheader" i18n="@@jobs.column.created">Создан</div>
@@ -53,7 +95,7 @@
   </div>
   <div role="rowgroup">
     @for (id of store.ids(); track id) {
-      <tf-job-row [jobId]="id" [statusFilter]="store.query().status" />
+      <tf-job-row [jobId]="id" [statuses]="store.query().statuses" />
     }
   </div>
 </div>
@@ -61,7 +103,12 @@
 @if (store.ids().length === 0) {
   @if (store.isLoading()) {
     <p class="tf-jobs__hint" i18n="@@jobs.loading">Загружаем job-ы…</p>
-  } @else if (!store.error()) {
+  } @else if (store.error()) {
+  } @else if (filtered()) {
+    <p class="tf-jobs__hint tf-jobs__hint--filtered" i18n="@@jobs.emptyFiltered">
+      Под фильтр ничего не подходит.
+    </p>
+  } @else {
     <p class="tf-jobs__hint" i18n="@@jobs.empty">Job-ов нет.</p>
   }
 }

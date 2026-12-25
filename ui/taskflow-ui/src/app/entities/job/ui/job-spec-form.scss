@@ -110,6 +110,23 @@ input[type='checkbox'] {
   color-scheme: inherit;
 }
 
+.tf-spec__field--wide input,
+.tf-spec__field textarea {
+  max-width: none;
+}
+
+.tf-spec__field textarea {
+  box-sizing: border-box;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--mat-sys-outline);
+  border-radius: var(--mat-sys-corner-extra-small);
+  background: var(--mat-sys-surface-container-lowest);
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-large);
+  resize: vertical;
+}
+
+.tf-spec__field textarea:focus-visible,
 .tf-spec__field input:focus-visible {
   border-color: var(--mat-sys-primary);
   outline: 1px solid var(--mat-sys-primary);

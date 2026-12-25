@@ -1,5 +1,5 @@
 import { Location } from '@angular/common';
-import { Component, inject, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { MatAnchor, MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
 import { Router, RouterLink } from '@angular/router';
@@ -42,7 +42,11 @@ export function tabTitle(command: string, id: string): string {
       >
         <mat-icon svgIcon="tf:arrow_back" />
       </button>
-      <h1 class="tf-page-title" i18n="@@jobDetails.title">Job</h1>
+      @if (name(); as name) {
+        <h1 class="tf-page-title tf-job-details__name" [title]="name">{{ name }}</h1>
+      } @else {
+        <h1 class="tf-page-title" i18n="@@jobDetails.title">Job</h1>
+      }
       <span class="tf-job-details__spacer"></span>
       <a
         matButton
@@ -71,6 +75,12 @@ export function tabTitle(command: string, id: string): string {
     .tf-job-details__header .tf-page-title {
       margin: 0;
     }
+
+    .tf-job-details__name {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
   `,
 })
 export default class JobDetailsPage {
@@ -79,11 +89,12 @@ export default class JobDetailsPage {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly jobs = inject(JobsStore);
+  protected readonly name = computed(() => this.jobs.entityMap()[this.id()]?.name ?? null);
 
   constructor() {
     titleFromPage(() => {
       const job = this.jobs.entityMap()[this.id()];
-      return job === undefined ? null : tabTitle(job.command, job.id);
+      return job === undefined ? null : tabTitle(job.name ?? job.command, job.id);
     });
   }
 

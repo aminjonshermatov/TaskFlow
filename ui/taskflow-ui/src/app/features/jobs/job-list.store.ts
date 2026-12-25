@@ -31,24 +31,30 @@ import {
   debounceTime,
   defer,
   map,
+  pipe,
   skip,
   startWith,
   switchMap,
   tap,
   timer,
 } from 'rxjs';
+import { addTag, removeTag } from '@entities/job/model/job-tags';
 import {
-  DEFAULT_PAGE_SIZE,
+  DEFAULT_QUERY,
+  type JobListFilter,
   type JobListQuery,
+  NO_FILTER,
   type PageSize,
   cursorsFrom,
   matchesFilter,
   parseJobListQuery,
+  sortStatuses,
   toQueryParams,
 } from './job-list-query';
 
 export const RELOAD_DEBOUNCE_MS = 300;
 export const RELOAD_AFTER_HIDDEN_MS = 60_000;
+export const SEARCH_DEBOUNCE_MS = 300;
 
 interface JobListState {
   readonly query: JobListQuery;
@@ -59,7 +65,7 @@ interface JobListState {
 }
 
 const initialState: JobListState = {
-  query: { status: null, limit: DEFAULT_PAGE_SIZE, after: null },
+  query: DEFAULT_QUERY,
   cursors: [],
   ids: [],
   nextAfter: null,
@@ -96,11 +102,13 @@ export const JobListStore = signalStore(
     const jobs = inject(JobsStore);
     return {
       staleCount: computed(() => {
-        const status = query().status;
+        const statuses = query().statuses;
         const entities = jobs.entityMap();
         return ids().filter((id) => {
           const job = entities[id];
-          return job !== undefined && !isTerminal(job.status) && !matchesFilter(status, job.status);
+          return (
+            job !== undefined && !isTerminal(job.status) && !matchesFilter(statuses, job.status)
+          );
         }).length;
       }),
     };
@@ -130,7 +138,11 @@ export const JobListStore = signalStore(
         return api.invoke(
           listJobs,
           {
-            status: query.status === null ? undefined : [query.status],
+            status: query.statuses.length === 0 ? undefined : [...query.statuses],
+            q: query.q === '' ? undefined : query.q,
+            tag: query.tags.length === 0 ? undefined : [...query.tags],
+            createdFrom: query.createdFrom ?? undefined,
+            createdTo: query.createdTo ?? undefined,
             limit: query.limit,
             after: query.after ?? undefined,
           },
@@ -163,6 +175,10 @@ export const JobListStore = signalStore(
       navigate({ ...store.query(), after: null }, []);
     };
 
+    const filterBy = (change: Partial<JobListFilter>): void => {
+      navigate({ ...store.query(), ...change, after: null }, []);
+    };
+
     return {
       next(): void {
         const nextAfter = store.nextAfter();
@@ -183,8 +199,45 @@ export const JobListStore = signalStore(
         navigate({ ...store.query(), after: previousAfter }, cursors.slice(0, -1));
       },
       first,
-      setStatus(status: JobStatus | null): void {
-        navigate({ ...store.query(), status, after: null }, []);
+      toggleStatus(status: JobStatus): void {
+        const current = store.query().statuses;
+        filterBy({
+          statuses: current.includes(status)
+            ? current.filter((s) => s !== status)
+            : sortStatuses([...current, status]),
+        });
+      },
+      clearStatuses(): void {
+        filterBy({ statuses: [] });
+      },
+      search: rxMethod<string>(
+        pipe(
+          debounceTime(SEARCH_DEBOUNCE_MS),
+          map((q) => q.trim()),
+          tap((q) => {
+            if (q !== store.query().q) {
+              filterBy({ q });
+            }
+          }),
+        ),
+      ),
+      addTag(tag: string): void {
+        const tags = addTag(store.query().tags, tag);
+        if (tags !== store.query().tags) {
+          filterBy({ tags });
+        }
+      },
+      removeTag(tag: string): void {
+        filterBy({ tags: removeTag(store.query().tags, tag) });
+      },
+      setTags(tags: readonly string[]): void {
+        filterBy({ tags });
+      },
+      setCreated(createdFrom: string | null, createdTo: string | null): void {
+        filterBy({ createdFrom, createdTo });
+      },
+      resetFilter(): void {
+        filterBy(NO_FILTER);
       },
       setLimit(limit: PageSize): void {
         navigate({ ...store.query(), limit, after: null }, []);
@@ -242,13 +295,17 @@ export const JobListStore = signalStore(
       ),
       _trackUnknownJobs: rxMethod<readonly JobUpdate[]>(
         tap((unknown) => {
-          const status = store.query().status;
-          const matching = unknown.filter((update) => matchesFilter(status, update.status));
-          if (matching.length === 0) {
+          const query = store.query();
+          const created = query.createdTo === null || Date.parse(query.createdTo) > Date.now();
+          const matching = unknown.filter((update) => matchesFilter(query.statuses, update.status));
+          if (!created || matching.length === 0) {
             return;
           }
           if (store.isFirstPage()) {
             reloads.next();
+            return;
+          }
+          if (query.q !== '' || query.tags.length > 0) {
             return;
           }
           const fresh = matching

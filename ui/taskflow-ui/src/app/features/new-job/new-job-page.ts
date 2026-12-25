@@ -161,13 +161,9 @@ export default class NewJobPage {
     if (id === undefined || id === '') {
       return of({ kind: 'none' });
     }
-    const cached = this.jobs.byId(id);
-    const job$: Observable<ClonableJob> =
-      cached === undefined
-        ? this.api
-            .invoke(getJob, { jobId: id }, SHOWS_OWN_ERRORS)
-            .pipe(pendingUntilEvent(this.injector))
-        : of(cached);
+    const job$: Observable<ClonableJob> = this.api
+      .invoke(getJob, { jobId: id }, SHOWS_OWN_ERRORS)
+      .pipe(pendingUntilEvent(this.injector));
     return job$.pipe(
       map((job): CloneState => ({
         kind: 'ready',

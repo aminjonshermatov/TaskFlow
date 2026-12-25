@@ -1,6 +1,7 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
+import { RouterLink } from '@angular/router';
 import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dialog';
 import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
@@ -15,7 +16,15 @@ let nextId = 0;
 
 @Component({
   selector: 'tf-job-card',
-  imports: [ErrorText, JobAttemptRow, JobCardFields, JobStatusChip, LogTerminal, MatButton],
+  imports: [
+    ErrorText,
+    JobAttemptRow,
+    JobCardFields,
+    JobStatusChip,
+    LogTerminal,
+    MatButton,
+    RouterLink,
+  ],
   providers: [JobCardStore],
   host: { class: 'tf-job-card' },
   templateUrl: './job-card.html',
@@ -33,6 +42,9 @@ export class JobCard {
     return error === null ? null : toUserError(error);
   });
   protected readonly status = computed(() => this.store.job()?.status ?? null);
+  protected readonly tags = computed((): readonly string[] => this.store.job()?.tags ?? [], {
+    equal: (a, b) => a.length === b.length && a.every((tag, index) => tag === b[index]),
+  });
   protected readonly currentAttempt = computed(() => this.store.job()?.currentAttempt ?? 0);
   protected readonly fields = computed(
     (): JobCardFieldsView | null => {
