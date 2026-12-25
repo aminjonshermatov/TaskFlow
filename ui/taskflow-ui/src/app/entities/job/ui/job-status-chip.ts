@@ -9,6 +9,11 @@ export interface JobStatusView {
 }
 
 export const JOB_STATUS_VIEWS = {
+  blocked: {
+    label: $localize`:@@jobStatus.blocked:Ждёт родителей`,
+    icon: 'tf:lock_clock',
+    color: 'var(--tf-status-blocked)',
+  },
   scheduled: {
     label: $localize`:@@jobStatus.scheduled:Запланирован`,
     icon: 'tf:schedule',
@@ -53,6 +58,11 @@ export const JOB_STATUS_VIEWS = {
     label: $localize`:@@jobStatus.canceled:Отменён`,
     icon: 'tf:cancel',
     color: 'var(--tf-status-canceled)',
+  },
+  upstream_failed: {
+    label: $localize`:@@jobStatus.upstreamFailed:Пропущен`,
+    icon: 'tf:block',
+    color: 'var(--tf-status-upstream-failed)',
   },
 } as const satisfies Record<JobStatus, JobStatusView>;
 

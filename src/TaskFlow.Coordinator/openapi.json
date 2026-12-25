@@ -127,6 +127,7 @@
               "type": "array",
               "items": {
                 "enum": [
+                  "blocked",
                   "canceled",
                   "failed",
                   "lost",
@@ -135,7 +136,8 @@
                   "running",
                   "scheduled",
                   "succeeded",
-                  "timed_out"
+                  "timed_out",
+                  "upstream_failed"
                 ],
                 "type": "string"
               }
@@ -742,6 +744,7 @@
           },
           "status": {
             "enum": [
+              "blocked",
               "canceled",
               "failed",
               "lost",
@@ -750,7 +753,8 @@
               "running",
               "scheduled",
               "succeeded",
-              "timed_out"
+              "timed_out",
+              "upstream_failed"
             ],
             "type": "string"
           },
@@ -817,7 +821,8 @@
               "failed",
               "lost",
               "succeeded",
-              "timed_out"
+              "timed_out",
+              "upstream_failed"
             ],
             "type": "string"
           },
@@ -986,6 +991,7 @@
           },
           "status": {
             "enum": [
+              "blocked",
               "canceled",
               "failed",
               "lost",
@@ -994,7 +1000,8 @@
               "running",
               "scheduled",
               "succeeded",
-              "timed_out"
+              "timed_out",
+              "upstream_failed"
             ],
             "type": "string"
           },

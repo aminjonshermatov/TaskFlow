@@ -105,6 +105,8 @@
     "jobStatus.timedOut": "Timed out",
     "jobStatus.lost": "Lost",
     "jobStatus.canceled": "Canceled",
+    "jobStatus.blocked": "Waiting for upstream",
+    "jobStatus.upstreamFailed": "Upstream failed",
     "logTerminal.attempts": "Attempts",
     "logTerminal.attemptTab": " Attempt {$INTERPOLATION} ",
     "logTerminal.showTime": "Time",

@@ -160,7 +160,8 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
 
     Assert.Equal(["canceled", "failed", "lost", "succeeded", "timed_out", null], EnumValues(Property("JobAttemptHttpResponse", "result")));
     Assert.Contains("queued", EnumValues(Property("JobUpdatedHttpResponse", "status")));
-    Assert.Equal(["canceled", "failed", "lost", "succeeded", "timed_out"], EnumValues(Property("JobLogEndHttpResponse", "status")));
+    Assert.Equal(["canceled", "failed", "lost", "succeeded", "timed_out", "upstream_failed"], EnumValues(Property("JobLogEndHttpResponse", "status")));
+    Assert.Equal(["blocked", "upstream_failed"], EnumValues(Property("JobHttpResponse", "status")).Where(s => s is "blocked" or "upstream_failed"));
     Assert.Equal(["completed", "timeout"], EnumValues(Property("JobLogEndHttpResponse", "reason")));
     Assert.Equal(["stderr", "stdout"], EnumValues(Property("JobLogLineHttpResponse", "stream")));
     Assert.Equal(["failed", "lost", "timed_out"], EnumValues(Property("RetryHttpRequest", "retryOn").GetProperty("items")));
