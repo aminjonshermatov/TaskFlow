@@ -17,7 +17,7 @@ namespace TaskFlow.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
@@ -281,6 +281,35 @@ namespace TaskFlow.Persistence.Migrations
                     b.ToTable("job_attempts", (string)null);
                 });
 
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.JobEdge", b =>
+                {
+                    b.Property<Guid>("ParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("child_id");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.HasKey("ParentId", "ChildId")
+                        .HasName("pk_job_edges");
+
+                    b.HasIndex("ChildId")
+                        .HasDatabaseName("ix_job_edges_child_id");
+
+                    b.HasIndex("RunId")
+                        .HasDatabaseName("ix_job_edges_run_id");
+
+                    b.ToTable("job_edges", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_job_edges_not_a_loop", "parent_id <> child_id");
+                        });
+                });
+
             modelBuilder.Entity("TaskFlow.Persistence.Entities.JobLogBatch", b =>
                 {
                     b.Property<Guid>("JobId")
@@ -393,6 +422,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("retry_on");
 
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
                     b.Property<DateTimeOffset>("StartAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("start_at");
@@ -404,6 +437,11 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnName("tags")
                         .HasDefaultValueSql("'{}'::text[]");
 
+                    b.Property<string>("TaskKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("task_key");
+
                     b.Property<int>("TimeoutSeconds")
                         .HasColumnType("integer")
                         .HasColumnName("timeout_seconds");
@@ -411,6 +449,10 @@ namespace TaskFlow.Persistence.Migrations
                     b.Property<string>("TraceParent")
                         .HasColumnType("text")
                         .HasColumnName("trace_parent");
+
+                    b.Property<int?>("TriggerRule")
+                        .HasColumnType("integer")
+                        .HasColumnName("trigger_rule");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -424,6 +466,11 @@ namespace TaskFlow.Persistence.Migrations
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Command"), "gin");
                     NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Command"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("CorrelationId")
+                        .IsDescending()
+                        .HasDatabaseName("ix_jobs_standalone")
+                        .HasFilter("run_id is null");
 
                     b.HasIndex("DueAt")
                         .HasDatabaseName("ix_jobs_due_at")
@@ -449,10 +496,117 @@ namespace TaskFlow.Persistence.Migrations
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_jobs_current_state_correlation_id");
 
+                    b.HasIndex("RunId", "TaskKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_jobs_run_id_task_key")
+                        .HasFilter("run_id is not null");
+
                     b.ToTable("jobs", null, t =>
                         {
                             t.HasCheckConstraint("ck_jobs_start_at_not_before_created_at", "start_at >= created_at");
                         });
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.RunState", b =>
+                {
+                    b.Property<Guid>("CorrelationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<DateTimeOffset?>("CancelRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancel_requested_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CurrentState")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("current_state");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasColumnType("text")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<byte[]>("RequestHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_hash");
+
+                    b.Property<string>("TraceParent")
+                        .HasColumnType("text")
+                        .HasColumnName("trace_parent");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("CorrelationId")
+                        .HasName("pk_runs");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_runs_idempotency_key")
+                        .HasFilter("idempotency_key is not null");
+
+                    b.HasIndex("CurrentState", "CorrelationId")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_runs_current_state_correlation_id");
+
+                    b.ToTable("runs", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.RunTask", b =>
+                {
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<bool>("Released")
+                        .HasColumnType("boolean")
+                        .HasColumnName("released");
+
+                    b.Property<string>("Status")
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<string>("TaskKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("task_key");
+
+                    b.Property<int>("TriggerRule")
+                        .HasColumnType("integer")
+                        .HasColumnName("trigger_rule");
+
+                    b.HasKey("RunId", "JobId")
+                        .HasName("pk_run_tasks");
+
+                    b.HasIndex("JobId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_run_tasks_job_id");
+
+                    b.HasIndex("RunId", "TaskKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_run_tasks_run_id_task_key");
+
+                    b.ToTable("run_tasks", (string)null);
                 });
 
             modelBuilder.Entity("TaskFlow.Persistence.Entities.Worker", b =>
@@ -504,9 +658,65 @@ namespace TaskFlow.Persistence.Migrations
                         .HasConstraintName("fk_job_attempts_jobs_job_id");
                 });
 
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.JobEdge", b =>
+                {
+                    b.HasOne("TaskFlow.Persistence.Entities.JobState", null)
+                        .WithMany()
+                        .HasForeignKey("ChildId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_job_edges_jobs_child_id");
+
+                    b.HasOne("TaskFlow.Persistence.Entities.JobState", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_job_edges_jobs_parent_id");
+
+                    b.HasOne("TaskFlow.Persistence.Entities.RunState", null)
+                        .WithMany("Edges")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_job_edges_runs_run_id");
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.JobState", b =>
+                {
+                    b.HasOne("TaskFlow.Persistence.Entities.RunState", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .HasConstraintName("fk_jobs_runs_run_id");
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.RunTask", b =>
+                {
+                    b.HasOne("TaskFlow.Persistence.Entities.JobState", null)
+                        .WithOne()
+                        .HasForeignKey("TaskFlow.Persistence.Entities.RunTask", "JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_run_tasks_jobs_job_id");
+
+                    b.HasOne("TaskFlow.Persistence.Entities.RunState", null)
+                        .WithMany("Tasks")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_run_tasks_runs_run_id");
+                });
+
             modelBuilder.Entity("TaskFlow.Persistence.Entities.JobState", b =>
                 {
                     b.Navigation("Attempts");
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.RunState", b =>
+                {
+                    b.Navigation("Edges");
+
+                    b.Navigation("Tasks");
                 });
 #pragma warning restore 612, 618
         }
