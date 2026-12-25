@@ -16,6 +16,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { Clock } from '@core/time/clock';
 import { RelativeTimePipe } from '@shared/format/relative-time.pipe';
+import { TimeTitlePipe } from '@shared/format/time-title.pipe';
 import { type JobWorker, WorkersStore } from './workers.store';
 
 const BASE_COLUMNS = ['id', 'job', 'lastSeenAt'] as const;
@@ -37,6 +38,7 @@ const WITH_HOST = ['id', 'host', 'job', 'lastSeenAt'] as const;
     MatTable,
     RelativeTimePipe,
     RouterLink,
+    TimeTitlePipe,
   ],
   templateUrl: './workers-page.html',
   styleUrl: './workers-page.scss',
