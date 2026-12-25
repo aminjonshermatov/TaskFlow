@@ -12,6 +12,13 @@ import { Clock } from '@core/time/clock';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import { serverFieldMessage } from '@entities/job/model/job-spec';
 import { FORMAT_NUMBER } from '@shared/format/number';
+import {
+  DEFAULT_COMMAND_TEMPLATE,
+  EDITOR_SETTINGS_EVENTS,
+  EDITOR_SETTINGS_KEY,
+  EDITOR_SETTINGS_STORAGE,
+  EditorSettings,
+} from '@shared/ui/code-editor/editor-settings';
 import { jobFixture } from '@entities/job/testing/job-fixtures';
 import type NewJobPage from './new-job-page';
 import { KEY_REUSED_MESSAGE } from './new-job-page';
@@ -31,10 +38,12 @@ describe('NewJobPage', () => {
   let backend: HttpTestingController;
   let confirm: ReturnType<typeof vi.fn<(message: string) => boolean>>;
   let notifier: { error: ReturnType<typeof vi.fn> };
+  let settingsStorage: Map<string, string>;
 
   beforeEach(() => {
     confirm = vi.fn<(message: string) => boolean>(() => false);
     notifier = { error: vi.fn() };
+    settingsStorage = new Map([[EDITOR_SETTINGS_KEY, '{"template":""}']]);
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
       providers: [
@@ -55,6 +64,14 @@ describe('NewJobPage', () => {
         },
         { provide: CONFIRM, useValue: confirm },
         { provide: Notifier, useValue: notifier },
+        {
+          provide: EDITOR_SETTINGS_STORAGE,
+          useValue: {
+            getItem: (key: string) => settingsStorage.get(key) ?? null,
+            setItem: (key: string, value: string) => settingsStorage.set(key, value),
+          },
+        },
+        { provide: EDITOR_SETTINGS_EVENTS, useValue: null },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
@@ -370,6 +387,48 @@ describe('NewJobPage', () => {
 
     expect(confirm).toHaveBeenCalledOnce();
     expect(TestBed.inject(Router).url).toBe('/jobs/new');
+  });
+
+  describe('command template', () => {
+    const commandValue = (): string | undefined =>
+      pageElement().querySelector<HTMLTextAreaElement>('.tf-code-editor__fallback')?.value;
+
+    it('starts a new job from the default template and does not ask before leaving it untouched', async () => {
+      settingsStorage.clear();
+      const { harness } = await open();
+
+      expect(commandValue()).toBe(DEFAULT_COMMAND_TEMPLATE);
+      await harness.navigateByUrl('/jobs');
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('uses the stored template', async () => {
+      settingsStorage.set(EDITOR_SETTINGS_KEY, '{"template":"set -x\\n"}');
+      await open();
+
+      expect(commandValue()).toBe('set -x\n');
+    });
+
+    it('keeps the typed command when the template changes in the settings', async () => {
+      settingsStorage.clear();
+      const { typeCommand, settle } = await open();
+      await typeCommand('echo typed');
+
+      TestBed.inject(EditorSettings).update({ template: 'changed\n' });
+      await settle();
+
+      expect(commandValue()).toBe('echo typed');
+    });
+
+    it('does not add the template to a clone', async () => {
+      settingsStorage.clear();
+      TestBed.inject(JobsStore).upsert([
+        jobFixture({ id: '0194f3a2-0000-7000-8000-0000000000c2', command: 'echo cloned' }),
+      ]);
+      await open('/jobs/new?from=0194f3a2-0000-7000-8000-0000000000c2');
+
+      expect(commandValue()).toBe('echo cloned');
+    });
   });
 
   describe('cloning', () => {

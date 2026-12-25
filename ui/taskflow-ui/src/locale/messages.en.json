@@ -188,6 +188,8 @@
     "codeEditor.indent.spaces": " Spaces ",
     "codeEditor.keymap": "Keymap",
     "codeEditor.autocomplete": "Autocomplete",
+    "codeEditor.template": "New command template",
+    "codeEditor.templateReset": "Default template",
     "codeEditor.keymap.default": "Default",
     "confirmDialog.cancel": " Keep it ",
     "app.bootstrapError": "The app failed to start. Details are in the browser console.",

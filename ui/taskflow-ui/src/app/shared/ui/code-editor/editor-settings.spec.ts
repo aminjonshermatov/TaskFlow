@@ -1,6 +1,7 @@
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
+  DEFAULT_COMMAND_TEMPLATE,
   DEFAULT_EDITOR_SETTINGS,
   EDITOR_SETTINGS_EVENTS,
   EDITOR_SETTINGS_KEY,
@@ -21,9 +22,21 @@ describe('editor settings', () => {
   it('keeps valid stored values', () => {
     expect(
       parseEditorSettings(
-        '{"tabSize":2,"indentWithTabs":false,"keymap":"vim","autocomplete":false}',
+        '{"tabSize":2,"indentWithTabs":false,"keymap":"vim","autocomplete":false,"template":""}',
       ),
-    ).toEqual({ tabSize: 2, indentWithTabs: false, keymap: 'vim', autocomplete: false });
+    ).toEqual({
+      tabSize: 2,
+      indentWithTabs: false,
+      keymap: 'vim',
+      autocomplete: false,
+      template: '',
+    });
+  });
+
+  it('uses the default command template when none is stored', () => {
+    expect(parseEditorSettings('{"tabSize":2}').template).toBe(DEFAULT_COMMAND_TEMPLATE);
+    expect(parseEditorSettings('{"template":42}').template).toBe(DEFAULT_COMMAND_TEMPLATE);
+    expect(DEFAULT_COMMAND_TEMPLATE).toContain('set -euo pipefail');
   });
 
   describe('service', () => {

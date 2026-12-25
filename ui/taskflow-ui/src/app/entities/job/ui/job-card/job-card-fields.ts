@@ -7,6 +7,7 @@ import { Elapsed } from '@core/time/elapsed';
 import type { Job } from '../../model/job';
 import { JobRetryPolicy } from '../job-retry-policy';
 import { NumberPipe } from '@shared/format/number.pipe';
+import { TimeTitlePipe } from '@shared/format/time-title.pipe';
 
 export const COPIED_FEEDBACK_MS = 1_500;
 
@@ -43,6 +44,7 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
     MatIcon,
     MatIconButton,
     NumberPipe,
+    TimeTitlePipe,
   ],
   host: { class: 'tf-job-card-fields' },
   template: `
@@ -63,19 +65,21 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
     <dl class="tf-job-card-fields__list">
       <div>
         <dt i18n="@@jobCard.createdAt">Создан</dt>
-        <dd>{{ fields().createdAt | dateTime }}</dd>
+        <dd [title]="fields().createdAt | timeTitle">{{ fields().createdAt | dateTime }}</dd>
       </div>
       <div>
         <dt i18n="@@jobCard.startAt">Старт</dt>
-        <dd>{{ fields().startAt | dateTime }}</dd>
+        <dd [title]="fields().startAt | timeTitle">{{ fields().startAt | dateTime }}</dd>
       </div>
       <div>
         <dt i18n="@@jobCard.dueAt">Следующий запуск</dt>
-        <dd>{{ (fields().dueAt | dateTime) || '—' }}</dd>
+        <dd [title]="fields().dueAt | timeTitle">{{ (fields().dueAt | dateTime) || '—' }}</dd>
       </div>
       <div>
         <dt i18n="@@jobCard.finishedAt">Завершён</dt>
-        <dd>{{ (fields().finishedAt | dateTime) || '—' }}</dd>
+        <dd [title]="fields().finishedAt | timeTitle">
+          {{ (fields().finishedAt | dateTime) || '—' }}
+        </dd>
       </div>
       <div>
         <dt i18n="@@jobCard.duration">Длительность</dt>

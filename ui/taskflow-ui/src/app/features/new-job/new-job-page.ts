@@ -7,6 +7,7 @@ import {
   inject,
   input,
   linkedSignal,
+  untracked,
 } from '@angular/core';
 import {
   pendingUntilEvent,
@@ -43,6 +44,7 @@ import {
 import { JobSpecForm } from '@entities/job/ui/job-spec-form';
 import { JobSpecSummary } from '@entities/job/ui/job-spec-summary';
 import { FORMAT_NUMBER } from '@shared/format/number';
+import { EditorSettings } from '@shared/ui/code-editor/editor-settings';
 import { ErrorText, type UserError } from '@shared/ui/error-text';
 import {
   type Observable,
@@ -105,9 +107,13 @@ export default class NewJobPage {
     { initialValue: NO_CLONE },
   );
 
+  private readonly editorSettings = inject(EditorSettings);
+
   private readonly initialDraft = computed(() => {
     const clone = this.clone();
-    return clone.kind === 'ready' ? specToDraft(clone.spec) : defaultJobSpecDraft();
+    return clone.kind === 'ready'
+      ? specToDraft(clone.spec)
+      : defaultJobSpecDraft(untracked(() => this.editorSettings.value().template));
   });
   private readonly initial = computed(() => JSON.stringify(this.initialDraft()));
 

@@ -116,3 +116,7 @@ body {
 ::view-transition-old(tf-sidenav) {
   display: none;
 }
+
+::view-transition {
+  pointer-events: none;
+}
