@@ -116,3 +116,9 @@ body {
 ::view-transition-old(tf-sidenav) {
   display: none;
 }
+
+// During a transition the page is drawn from snapshots; a double click on one selected the whole
+// snapshot and tinted the screen. Clicks go to the new page instead.
+::view-transition {
+  pointer-events: none;
+}

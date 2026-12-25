@@ -110,12 +110,13 @@ const highlightStyle = HighlightStyle.define([
 
 const theme = EditorView.theme({
   '&': {
-    height: '100%',
+    maxHeight: 'var(--tf-code-editor-max-height)',
     color: 'var(--mat-sys-on-surface)',
     backgroundColor: 'var(--mat-sys-surface-container-lowest)',
   },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'var(--tf-font-mono)', lineHeight: '1.5' },
+  '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--tf-font-mono)', lineHeight: '1.5' },
+  '.cm-content, .cm-gutter': { minHeight: 'var(--tf-code-editor-min-height)' },
   '.cm-content': { caretColor: 'var(--mat-sys-primary)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--mat-sys-primary)' },
   '.cm-gutters': {
@@ -232,6 +233,7 @@ export class CodeMirrorView implements OnInit {
           parent: this.parent,
           state: EditorState.create({
             doc: this.value(),
+            selection: { anchor: this.value().length },
             extensions: [
               this.keymapSettings.of([]),
               Prec.highest(

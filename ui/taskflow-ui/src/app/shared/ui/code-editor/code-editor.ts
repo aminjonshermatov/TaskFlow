@@ -17,6 +17,7 @@ import { MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
 import { CodeMirrorView, type EditorFocus } from './code-mirror-view';
 import {
+  DEFAULT_COMMAND_TEMPLATE,
   EDITOR_KEYMAPS,
   type EditorKeymap,
   EditorSettings,
@@ -108,6 +109,24 @@ let nextId = 0;
             />
             <span i18n="@@codeEditor.autocomplete">Автодополнение</span>
           </label>
+          <label class="tf-code-editor__template">
+            <span i18n="@@codeEditor.template">Шаблон новой команды</span>
+            <textarea
+              rows="4"
+              spellcheck="false"
+              [value]="settings.value().template"
+              (change)="setTemplate($event)"
+            ></textarea>
+          </label>
+          <button
+            type="button"
+            class="tf-code-editor__template-reset"
+            [disabled]="settings.value().template === defaultTemplate"
+            (click)="resetTemplate()"
+            i18n="@@codeEditor.templateReset"
+          >
+            Шаблон по умолчанию
+          </button>
         </div>
       }
     </div>
@@ -147,9 +166,11 @@ let nextId = 0;
   `,
   styles: `
     :host {
+      --tf-code-editor-min-height: calc(12 * 1.5em);
+      --tf-code-editor-max-height: 60vh;
+
       display: flex;
       flex-direction: column;
-      min-height: 16rem;
       overflow: hidden;
       border: 1px solid var(--mat-sys-outline);
       border-radius: var(--mat-sys-corner-small);
@@ -226,6 +247,44 @@ let nextId = 0;
       accent-color: var(--mat-sys-primary);
     }
 
+    .tf-code-editor__settings label.tf-code-editor__template {
+      display: flex;
+      grid-column: 1 / -1;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .tf-code-editor__template textarea {
+      box-sizing: border-box;
+      width: 22rem;
+      max-width: 70vw;
+      padding: 0.25rem 0.5rem;
+      border: 1px solid var(--mat-sys-outline);
+      border-radius: var(--mat-sys-corner-extra-small);
+      background: var(--mat-sys-surface-container-lowest);
+      color: var(--mat-sys-on-surface);
+      font-family: var(--tf-font-mono);
+      font-size: inherit;
+      line-height: 1.5;
+      resize: vertical;
+    }
+
+    .tf-code-editor__template-reset {
+      grid-column: 1 / -1;
+      justify-self: start;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--mat-sys-primary);
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .tf-code-editor__template-reset:disabled {
+      color: var(--mat-sys-on-surface-variant);
+      cursor: default;
+    }
+
     .tf-code-editor__toggle {
       --mat-icon-button-state-layer-size: 2rem;
 
@@ -247,8 +306,8 @@ let nextId = 0;
       box-sizing: border-box;
       display: block;
       width: 100%;
-      height: 100%;
-      min-height: inherit;
+      min-height: calc(var(--tf-code-editor-min-height) + 0.5rem);
+      max-height: var(--tf-code-editor-max-height);
       margin: 0;
       padding: 0.25rem 0.5rem 0.25rem 2.75rem;
       border: 0;
@@ -360,6 +419,16 @@ export class CodeEditor implements FormValueControl<string> {
 
   protected setAutocomplete(event: Event): void {
     this.settings.update({ autocomplete: (event.target as HTMLInputElement).checked });
+  }
+
+  protected readonly defaultTemplate = DEFAULT_COMMAND_TEMPLATE;
+
+  protected setTemplate(event: Event): void {
+    this.settings.update({ template: (event.target as HTMLTextAreaElement).value });
+  }
+
+  protected resetTemplate(): void {
+    this.settings.update({ template: DEFAULT_COMMAND_TEMPLATE });
   }
 
   focus(): void {
