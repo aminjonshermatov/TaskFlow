@@ -13,6 +13,7 @@ public sealed class JobMetrics
   public const string DispatchedName = "taskflow.jobs.dispatched";
   public const string FinishedName = "taskflow.jobs.finished";
   public const string ScheduleLagName = "taskflow.job.schedule_lag";
+  public const string AttemptsOverdueName = "taskflow.job.attempts_overdue";
 
   public const string ResultTag = "result";
   public const string Replayed = "replayed";
@@ -25,6 +26,7 @@ public sealed class JobMetrics
   private readonly Counter<long> _idempotentReplays;
   private readonly Counter<long> _dispatched;
   private readonly Counter<long> _finished;
+  private readonly Counter<long> _attemptsOverdue;
   private readonly Histogram<double> _scheduleLag;
 
   public JobMetrics(IMeterFactory meterFactory)
@@ -46,6 +48,10 @@ public sealed class JobMetrics
       FinishedName,
       unit: "{job}",
       description: "Jobs that reached a terminal status, by status.");
+    _attemptsOverdue = meter.CreateCounter<long>(
+      AttemptsOverdueName,
+      unit: "{attempt}",
+      description: "Attempts with no result timeout + grace after they started, marked lost by the saga.");
     _scheduleLag = meter.CreateHistogram(
       ScheduleLagName,
       unit: "s",
@@ -62,6 +68,8 @@ public sealed class JobMetrics
 
   public void Finished(string status) =>
     _finished.Add(1, new KeyValuePair<string, object?>(ResultTag, status));
+
+  public void AttemptOverdue() => _attemptsOverdue.Add(1);
 
   public void ScheduleLag(TimeSpan lag) => _scheduleLag.Record(Math.Max(0, lag.TotalSeconds));
 }

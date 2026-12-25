@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 
 namespace TaskFlow.Coordinator.Monitoring;
 
-internal sealed class StateGaugesOptions
+public sealed class StateGaugesOptions
 {
   public const string SectionName = "StateGauges";
 

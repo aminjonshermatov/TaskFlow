@@ -14,8 +14,10 @@ internal static class JobCorrelation
     topology.UseCorrelationId<JobStarted>(m => m.JobId);
     topology.UseCorrelationId<JobFinished>(m => m.JobId);
     topology.UseCorrelationId<AttemptLost>(m => m.JobId);
+    topology.UseCorrelationId<AttemptOverdue>(m => m.JobId);
     topology.UseCorrelationId<CancelJobRequested>(m => m.JobId);
     topology.UseCorrelationId<CancelJob>(m => m.JobId);
+    topology.UseCorrelationId<StopAttempt>(m => m.JobId);
     topology.UseCorrelationId<JobStatusChanged>(m => m.JobId);
   }
 }

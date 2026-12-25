@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
+using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Execution.Cgroups;
 using TaskFlow.Worker.Execution.Sandbox;
 
@@ -19,6 +20,7 @@ internal static class ExecutionServiceCollectionExtensions
       services.AddSingleton<IValidateOptions<ProcessRunnerOptions>, ValidateProcessRunnerOptions>();
 
       services.AddSingleton<CgroupSubtree>();
+      services.AddSingleton<IAttemptKiller, CgroupAttemptKiller>();
       services.AddHostedService<CgroupStartupCheck>();
       services.AddHostedService<SandboxStartupCheck>();
       services.AddSingleton<IProcessRunner, ProcessRunner>();

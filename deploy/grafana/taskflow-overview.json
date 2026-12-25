@@ -774,6 +774,17 @@
           "range": true,
           "instant": false,
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(taskflow_job_attempts_overdue_total{deployment_environment_name=~\"$env\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "attempts overdue",
+          "range": true,
+          "instant": false,
+          "refId": "C"
         }
       ],
       "fieldConfig": {

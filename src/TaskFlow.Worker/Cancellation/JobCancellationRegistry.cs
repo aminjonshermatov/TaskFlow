@@ -21,7 +21,7 @@ internal sealed class JobCancellationRegistry(IOptions<JobCancellationOptions> o
     }
   }
 
-  public RunningJob? TryStart(Guid jobId)
+  public RunningJob? TryStart(Guid jobId, int attempt)
   {
     lock (_lock)
     {
@@ -37,7 +37,7 @@ internal sealed class JobCancellationRegistry(IOptions<JobCancellationOptions> o
           $"Job {jobId} cannot start while job {_active.JobId} is still running on this worker.");
       }
 
-      var running = new RunningJob(this, jobId);
+      var running = new RunningJob(this, jobId, attempt);
       _active = new ActiveJob(jobId, running);
       return running;
     }
@@ -57,6 +57,23 @@ internal sealed class JobCancellationRegistry(IOptions<JobCancellationOptions> o
     }
 
     await running.CancelAsync();
+    return true;
+  }
+
+  public async Task<bool> StopAsync(Guid jobId, int attempt)
+  {
+    RunningJob? running;
+    lock (_lock)
+    {
+      running = _active?.JobId == jobId && _active.Job.Attempt == attempt ? _active.Job : null;
+    }
+
+    if (running is null)
+    {
+      return false;
+    }
+
+    await running.StopAsync();
     return true;
   }
 
@@ -104,19 +121,39 @@ internal sealed class JobCancellationRegistry(IOptions<JobCancellationOptions> o
   {
     private readonly JobCancellationRegistry _registry;
     private readonly CancellationTokenSource _cts = new();
+    private readonly CancellationTokenSource _stop = new();
 
-    public RunningJob(JobCancellationRegistry registry, Guid jobId)
+    public RunningJob(JobCancellationRegistry registry, Guid jobId, int attempt)
     {
       _registry = registry;
       JobId = jobId;
+      Attempt = attempt;
       Canceled = _cts.Token;
+      Stopped = _stop.Token;
     }
 
     public Guid JobId { get; }
 
+    public int Attempt { get; }
+
     public CancellationToken Canceled { get; }
 
+    public CancellationToken Stopped { get; }
+
     public bool IsCanceled => Canceled.IsCancellationRequested;
+
+    public bool IsStopped => Stopped.IsCancellationRequested;
+
+    internal async Task StopAsync()
+    {
+      try
+      {
+        await _stop.CancelAsync();
+      }
+      catch (ObjectDisposedException)
+      {
+      }
+    }
 
     internal async Task CancelAsync()
     {
@@ -133,6 +170,7 @@ internal sealed class JobCancellationRegistry(IOptions<JobCancellationOptions> o
     {
       _registry.Finish(this);
       _cts.Dispose();
+      _stop.Dispose();
     }
   }
 }

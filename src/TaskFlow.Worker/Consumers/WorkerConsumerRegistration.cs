@@ -10,6 +10,7 @@ internal static class WorkerConsumerRegistration
     {
       configurator.AddConsumer<RunJobConsumer, RunJobConsumerDefinition>();
       configurator.AddConsumer<CancelJobConsumer, CancelJobConsumerDefinition>();
+      configurator.AddConsumer<StopAttemptConsumer, StopAttemptConsumerDefinition>();
 
       return configurator;
     }
