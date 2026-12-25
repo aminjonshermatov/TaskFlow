@@ -166,7 +166,6 @@ jobs:
           echo "Running in cgroup: $(cut -d: -f3 /proc/self/cgroup)"
 
           dotnet test --project tests/TaskFlow.IntegrationTests --no-build -c Release \
-            --filter-class "*JobSagaAttemptsTests" --filter-method "*HappyPath*" --show-live-output on \
             --results-directory TestResults \
             --report-xunit-trx --report-xunit-trx-filename integration.trx \
             --report-xunit-html --report-xunit-html-filename integration.html \
