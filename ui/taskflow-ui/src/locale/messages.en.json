@@ -225,6 +225,8 @@
     "jobs.filter.reset": " Reset ",
     "jobs.column.id": "ID",
     "jobs.column.job": "Job",
-    "jobs.emptyFiltered": " Nothing matches the filter. "
+    "jobs.emptyFiltered": " Nothing matches the filter. ",
+    "jobs.idCopied": "Copied",
+    "jobCard.command": "Command"
   }
 }

@@ -1,11 +1,12 @@
 import { CdkCopyToClipboard } from '@angular/cdk/clipboard';
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import { type JobStatus, shortJobId } from '@entities/job/model/job';
 import { JobStatusChip } from '@entities/job/ui/job-status-chip';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
 import { TimeTitlePipe } from '@shared/format/time-title.pipe';
+import { COPIED_FEEDBACK_MS } from '@shared/ui/copied-feedback';
 import { JobListStore } from './job-list.store';
 import { matchesFilter } from './job-list-query';
 import { NumberPipe } from '@shared/format/number.pipe';
@@ -25,12 +26,18 @@ import { NumberPipe } from '@shared/format/number.pipe';
         <button
           type="button"
           class="tf-job-row__id tf-mono"
+          [class.tf-job-row__id--copied]="copied()"
           [cdkCopyToClipboard]="job.id"
+          (cdkCopyToClipboardCopied)="onCopied($event)"
           [title]="job.id"
           i18n-aria-label="@@jobs.copyId"
           aria-label="Скопировать id {{ job.id }}"
         >
-          {{ shortId() }}
+          @if (copied()) {
+            <span i18n="@@jobs.idCopied">Скопировано</span>
+          } @else {
+            {{ shortId() }}
+          }
         </button>
       </div>
       <div role="cell" class="tf-job-row__job">
@@ -101,7 +108,17 @@ import { NumberPipe } from '@shared/format/number.pipe';
       background: none;
       color: var(--mat-sys-on-surface-variant);
       font-size: var(--mat-sys-body-small-size);
-      cursor: copy;
+      cursor: pointer;
+    }
+
+    .tf-job-row__id:hover {
+      color: var(--mat-sys-primary);
+      text-decoration: underline;
+    }
+
+    .tf-job-row__id--copied {
+      color: var(--mat-sys-primary);
+      font-family: inherit;
     }
 
     .tf-job-row__job {
@@ -169,9 +186,28 @@ export class JobRow {
 
   protected readonly job = computed(() => this.jobs.entityMap()[this.jobId()]);
   protected readonly shortId = computed(() => shortJobId(this.jobId()));
+  protected readonly copied = signal(false);
+  private timer: ReturnType<typeof setTimeout> | undefined;
   protected readonly filterTags = computed(() => this.list.query().tags);
   protected readonly muted = computed(() => {
     const job = this.job();
     return job !== undefined && !matchesFilter(this.statuses(), job.status);
   });
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.timer);
+    });
+  }
+
+  protected onCopied(success: boolean): void {
+    if (!success) {
+      return;
+    }
+    this.copied.set(true);
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.copied.set(false);
+    }, COPIED_FEEDBACK_MS);
+  }
 }

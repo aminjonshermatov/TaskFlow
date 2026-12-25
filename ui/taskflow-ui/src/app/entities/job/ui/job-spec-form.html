@@ -10,56 +10,60 @@
 </p>
 
 <div class="tf-spec">
-  <section class="tf-spec__command" [attr.aria-labelledby]="id + '-command'">
-    <h2 class="tf-spec__title" [id]="id + '-command'" i18n="@@jobSpec.command">Команда</h2>
-    <tf-code-editor
-      class="tf-spec__editor"
-      i18n-label="@@jobSpec.command.label"
-      label="Команда bash"
-      [formField]="spec().command"
-      [describedBy]="id + '-command-errors'"
-      (submitShortcut)="submitShortcut.emit()"
-    />
-    <tf-field-errors [field]="spec().command" [id]="id + '-command-errors'" />
-    <p class="tf-spec__hint" i18n="@@jobSpec.command.hint">
-      Выполняется как <code>bash -c</code>. Ctrl+Enter — создать, Tab — принять подсказку, Esc и
-      затем Tab — выйти из редактора.
-    </p>
+  <div class="tf-spec__main">
+    <div class="tf-spec__about">
+      <label class="tf-spec__field tf-spec__field--wide">
+        <span i18n="@@jobSpec.name">Имя (необязательно)</span>
+        <input
+          type="text"
+          spellcheck="false"
+          [formField]="spec().name"
+          [attr.aria-describedby]="id + '-name-errors'"
+        />
+      </label>
+      <tf-field-errors [field]="spec().name" [id]="id + '-name-errors'" />
 
-    <label class="tf-spec__field tf-spec__field--wide">
-      <span i18n="@@jobSpec.name">Имя (необязательно)</span>
-      <input
-        type="text"
-        spellcheck="false"
-        [formField]="spec().name"
-        [attr.aria-describedby]="id + '-name-errors'"
-      />
-    </label>
-    <tf-field-errors [field]="spec().name" [id]="id + '-name-errors'" />
+      <label class="tf-spec__field tf-spec__field--wide">
+        <span i18n="@@jobSpec.description">Описание (необязательно)</span>
+        <textarea
+          rows="3"
+          [formField]="spec().description"
+          [attr.aria-describedby]="id + '-description-errors'"
+        ></textarea>
+      </label>
+      <tf-field-errors [field]="spec().description" [id]="id + '-description-errors'" />
 
-    <label class="tf-spec__field tf-spec__field--wide">
-      <span i18n="@@jobSpec.description">Описание (необязательно)</span>
-      <textarea
-        rows="3"
-        [formField]="spec().description"
-        [attr.aria-describedby]="id + '-description-errors'"
-      ></textarea>
-    </label>
-    <tf-field-errors [field]="spec().description" [id]="id + '-description-errors'" />
-
-    <div class="tf-spec__field tf-spec__field--wide">
-      <span [id]="id + '-tags-label'" i18n="@@jobSpec.tags">Теги (до 7)</span>
-      <tf-job-tag-input
-        [formField]="spec().tags"
-        i18n-label="@@jobSpec.tags.label"
-        label="Теги job-а"
-        i18n-placeholder="@@jobSpec.tags.placeholder"
-        placeholder="backup, nightly…"
-        [describedBy]="id + '-tags-errors'"
-      />
+      <div class="tf-spec__field tf-spec__field--wide">
+        <span [id]="id + '-tags-label'" i18n="@@jobSpec.tags">Теги (до 7)</span>
+        <tf-job-tag-input
+          [formField]="spec().tags"
+          i18n-label="@@jobSpec.tags.label"
+          label="Теги job-а"
+          i18n-placeholder="@@jobSpec.tags.placeholder"
+          placeholder="backup, nightly…"
+          [describedBy]="id + '-tags-errors'"
+        />
+      </div>
+      <tf-field-errors [field]="spec().tags" [id]="id + '-tags-errors'" />
     </div>
-    <tf-field-errors [field]="spec().tags" [id]="id + '-tags-errors'" />
-  </section>
+
+    <section class="tf-spec__command" [attr.aria-labelledby]="id + '-command'">
+      <h2 class="tf-spec__title" [id]="id + '-command'" i18n="@@jobSpec.command">Команда</h2>
+      <tf-code-editor
+        class="tf-spec__editor"
+        i18n-label="@@jobSpec.command.label"
+        label="Команда bash"
+        [formField]="spec().command"
+        [describedBy]="id + '-command-errors'"
+        (submitShortcut)="submitShortcut.emit()"
+      />
+      <tf-field-errors [field]="spec().command" [id]="id + '-command-errors'" />
+      <p class="tf-spec__hint" i18n="@@jobSpec.command.hint">
+        Выполняется как <code>bash -c</code>. Ctrl+Enter — создать, Tab — принять подсказку, Esc и
+        затем Tab — выйти из редактора.
+      </p>
+    </section>
+  </div>
 
   <div class="tf-spec__side">
     <section class="tf-spec__card" [attr.aria-labelledby]="id + '-start'">

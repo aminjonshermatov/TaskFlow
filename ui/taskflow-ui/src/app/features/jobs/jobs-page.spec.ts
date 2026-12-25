@@ -1,3 +1,4 @@
+import { Clipboard, type PendingCopy } from '@angular/cdk/clipboard';
 import { Location } from '@angular/common';
 import type { HttpRequest } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -16,6 +17,7 @@ import { JobEvents } from '@entities/job/data/job-events';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import type { JobUpdate } from '@entities/job/model/job';
 import { jobFixture, updateFixture } from '@entities/job/testing/job-fixtures';
+import { COPIED_FEEDBACK_MS } from '@shared/ui/copied-feedback';
 import { BehaviorSubject, Subject } from 'rxjs';
 import {
   JobListStore,
@@ -196,6 +198,29 @@ describe('JobsPage', () => {
     await afterDebounce();
 
     backend.expectNone('/api/jobs');
+  });
+
+  it('copies the full id on a click and says so for a moment', async () => {
+    const copy = vi.fn(() => true);
+    const beginCopy = vi.spyOn(TestBed.inject(Clipboard), 'beginCopy').mockReturnValue({
+      copy,
+      destroy: vi.fn(),
+    } as unknown as PendingCopy);
+    const { settle, element } = await open('/jobs');
+    backend.expectOne(listRequest(null)).flush(page(['j1'], null));
+    await settle();
+    const id = (): HTMLButtonElement | null =>
+      element().querySelector<HTMLButtonElement>('.tf-job-row__id');
+
+    id()?.click();
+    await settle();
+
+    expect(beginCopy).toHaveBeenCalledWith('j1');
+    expect(copy).toHaveBeenCalledOnce();
+    expect(id()?.classList).toContain('tf-job-row__id--copied');
+    await new Promise((resolve) => setTimeout(resolve, COPIED_FEEDBACK_MS + 20));
+    await settle();
+    expect(id()?.classList).not.toContain('tf-job-row__id--copied');
   });
 
   it('returns to the first page when the filter or the page size changes', async () => {
