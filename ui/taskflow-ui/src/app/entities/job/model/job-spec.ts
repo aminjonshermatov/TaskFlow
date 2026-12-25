@@ -3,6 +3,7 @@ import {
   type ValidationError,
   applyWhen,
   max,
+  maxLength,
   min,
   required,
   schema,
@@ -11,7 +12,8 @@ import {
 import type { RetryHttpRequest } from '@core/api/generated/models/retry-http-request';
 import type { SubmitJobHttpRequest } from '@core/api/generated/models/submit-job-http-request';
 import type { FormatNumber } from '@shared/format/number';
-import type { Job } from './job';
+import type { JobHttpResponse } from '@core/api/generated/models/job-http-response';
+import { DESCRIPTION_MAX_LENGTH, MAX_TAGS, NAME_MAX_LENGTH } from './job-tags';
 
 export type RetryReason = NonNullable<RetryHttpRequest['retryOn']>[number];
 export type DeliveryMode = 'at-most-once' | 'at-least-once';
@@ -38,15 +40,21 @@ export interface JobRetry {
 
 export interface JobSpec {
   readonly command: string;
+  readonly name: string | null;
+  readonly description: string | null;
+  readonly tags: readonly string[];
   readonly startAt: string | null;
   readonly timeoutSeconds: number;
   readonly retry: JobRetry;
 }
 
-export type JobSpecTerms = Omit<JobSpec, 'command'>;
+export type JobSpecTerms = Pick<JobSpec, 'startAt' | 'timeoutSeconds' | 'retry'>;
 
 export interface JobSpecDraft {
   command: string;
+  name: string;
+  description: string;
+  tags: readonly string[];
   startMode: StartMode;
   startAt: string;
   timeoutSeconds: number;
@@ -59,6 +67,9 @@ export interface JobSpecDraft {
 export function defaultJobSpecDraft(command = ''): JobSpecDraft {
   return {
     command,
+    name: '',
+    description: '',
+    tags: [],
     startMode: 'now',
     startAt: '',
     timeoutSeconds: 60,
@@ -106,14 +117,30 @@ export function draftToSpec(draft: JobSpecDraft): JobSpec {
           retryOn: RETRY_REASONS.filter((reason) => draft.retryOn[reason]),
           backoffSeconds: draft.backoffSeconds,
         };
-  return { command: draft.command, startAt, timeoutSeconds: draft.timeoutSeconds, retry };
+  const name = draft.name.trim();
+  const description = draft.description.trim();
+  return {
+    command: draft.command,
+    name: name === '' ? null : name,
+    description: description === '' ? null : description,
+    tags: draft.tags,
+    startAt,
+    timeoutSeconds: draft.timeoutSeconds,
+    retry,
+  };
 }
 
-export type ClonableJob = Pick<Job, 'command' | 'startAt' | 'timeoutSeconds' | 'retry'>;
+export type ClonableJob = Pick<
+  JobHttpResponse,
+  'command' | 'name' | 'description' | 'tags' | 'startAt' | 'timeoutSeconds' | 'retry'
+>;
 
 export function cloneSpec(job: ClonableJob, now: number): JobSpec {
   return {
     command: job.command,
+    name: job.name ?? null,
+    description: job.description ?? null,
+    tags: [...job.tags],
     startAt: Date.parse(job.startAt) > now ? job.startAt : null,
     timeoutSeconds: job.timeoutSeconds,
     retry: {
@@ -129,6 +156,9 @@ export function specToDraft(spec: JobSpec): JobSpecDraft {
   const atMostOnce = spec.retry.maxAttempts <= 1;
   return {
     command: spec.command,
+    name: spec.name ?? '',
+    description: spec.description ?? '',
+    tags: spec.tags,
     startMode: spec.startAt === null ? 'now' : 'at',
     startAt: spec.startAt === null ? '' : toLocalDateTimeInput(new Date(spec.startAt)),
     timeoutSeconds: spec.timeoutSeconds,
@@ -148,6 +178,9 @@ export function specToDraft(spec: JobSpec): JobSpecDraft {
 export function toSubmitRequest(spec: JobSpec): SubmitJobHttpRequest {
   return {
     command: spec.command,
+    ...(spec.name === null ? {} : { name: spec.name }),
+    ...(spec.description === null ? {} : { description: spec.description }),
+    ...(spec.tags.length === 0 ? {} : { tags: [...spec.tags] }),
     startAt: spec.startAt,
     timeoutSeconds: spec.timeoutSeconds,
     retry: {
@@ -181,6 +214,26 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
   validate(spec.command, ({ value }) =>
     value().trim() === ''
       ? { kind: 'required', message: $localize`:@@jobSpec.command.required:Введите команду.` }
+      : undefined,
+  );
+
+  maxLength(spec.name, NAME_MAX_LENGTH, {
+    message: $localize`:@@jobSpec.name.tooLong:Имя — не длиннее ${NAME_MAX_LENGTH}:max: символов.`,
+  });
+  validate(spec.name, ({ value }) =>
+    /\p{Cc}/u.test(value())
+      ? { kind: 'nameControl', message: $localize`:@@jobSpec.name.oneLine:Имя — одной строкой.` }
+      : undefined,
+  );
+  maxLength(spec.description, DESCRIPTION_MAX_LENGTH, {
+    message: $localize`:@@jobSpec.description.tooLong:Описание — не длиннее ${DESCRIPTION_MAX_LENGTH}:max: символов.`,
+  });
+  validate(spec.tags, ({ value }) =>
+    value().length > MAX_TAGS
+      ? {
+          kind: 'tooManyTags',
+          message: $localize`:@@jobSpec.tags.tooMany:Не больше ${MAX_TAGS}:max: тегов.`,
+        }
       : undefined,
   );
 
@@ -226,11 +279,22 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
 
 type ServerErrorField = keyof Pick<
   FieldTree<JobSpecDraft>,
-  'command' | 'startAt' | 'timeoutSeconds' | 'maxAttempts' | 'retryOn' | 'backoffSeconds'
+  | 'command'
+  | 'name'
+  | 'description'
+  | 'tags'
+  | 'startAt'
+  | 'timeoutSeconds'
+  | 'maxAttempts'
+  | 'retryOn'
+  | 'backoffSeconds'
 >;
 
 const SERVER_ERROR_FIELDS: Readonly<Record<string, ServerErrorField>> = {
   command: 'command',
+  name: 'name',
+  description: 'description',
+  tags: 'tags',
   startat: 'startAt',
   timeoutseconds: 'timeoutSeconds',
   'retry.maxattempts': 'maxAttempts',
@@ -242,6 +306,12 @@ export function serverFieldMessage(field: ServerErrorField, format: FormatNumber
   switch (field) {
     case 'command':
       return $localize`:@@jobSpec.server.command:Сервер не принял команду.`;
+    case 'name':
+      return $localize`:@@jobSpec.server.name:Сервер не принял имя.`;
+    case 'description':
+      return $localize`:@@jobSpec.server.description:Сервер не принял описание.`;
+    case 'tags':
+      return $localize`:@@jobSpec.server.tags:Сервер не принял теги.`;
     case 'startAt':
       return $localize`:@@jobSpec.server.startAt:Сервер не принял время запуска.`;
     case 'timeoutSeconds':

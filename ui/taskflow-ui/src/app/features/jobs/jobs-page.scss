@@ -1,12 +1,68 @@
 :host {
-  --tf-job-columns: 9rem minmax(12rem, 1fr) 5rem 9.5rem 9.5rem 9.5rem;
+  --tf-job-columns: 9rem 6.5rem minmax(9rem, 1.2fr) minmax(8rem, 1fr) 5rem 8.75rem 8.75rem 8.75rem;
+}
+
+.tf-jobs__filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.tf-jobs__filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.tf-jobs__search,
+.tf-jobs__date input {
+  box-sizing: border-box;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--mat-sys-outline);
+  border-radius: var(--mat-sys-corner-extra-small);
+  background: var(--mat-sys-surface-container-lowest);
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-large);
+  color-scheme: inherit;
+
+  &:focus-visible {
+    border-color: var(--mat-sys-primary);
+    outline: 1px solid var(--mat-sys-primary);
+  }
+}
+
+.tf-jobs__search {
+  flex: 1 1 18rem;
+  min-width: 12rem;
+}
+
+.tf-jobs__tags {
+  flex: 1 1 16rem;
+  min-width: 12rem;
+}
+
+.tf-jobs__dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tf-jobs__date {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-medium);
 }
 
 .tf-jobs__filter {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-bottom: 1rem;
 }
 
 .tf-jobs__chip {

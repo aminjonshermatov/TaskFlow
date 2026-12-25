@@ -40,6 +40,30 @@
     <p class="tf-job-card__problem" role="alert"><tf-error-text [error]="error" /></p>
   }
 
+  @if (tags().length > 0 || store.description() !== null) {
+    <section class="tf-job-card__about">
+      @if (tags().length > 0) {
+        <ul class="tf-job-card__tags" i18n-aria-label="@@jobCard.tags" aria-label="Теги">
+          @for (tag of tags(); track tag) {
+            <li>
+              <a
+                class="tf-job-card__tag"
+                routerLink="/jobs"
+                [queryParams]="{ tag }"
+                i18n-title="@@jobCard.tagFilter"
+                title="Job-ы с этим тегом"
+                >{{ tag }}</a
+              >
+            </li>
+          }
+        </ul>
+      }
+      @if (store.description(); as description) {
+        <p class="tf-job-card__description">{{ description }}</p>
+      }
+    </section>
+  }
+
   <tf-job-card-fields [fields]="fields" />
 
   <section class="tf-job-card__attempts" [attr.aria-labelledby]="id + '-attempts'">
