@@ -56,8 +56,7 @@ public sealed class HeartbeatServiceTests
     var jobId = Guid.CreateVersion7();
 
     await WaitForPublishedAsync(harness, 1);
-    var running = jobs.TryStart(jobId, 1);
-    Assert.NotNull(running);
+    var running = jobs.Start(jobId, 1);
     time.Advance(Interval);
     await WaitForPublishedAsync(harness, 2);
     running.Dispose();

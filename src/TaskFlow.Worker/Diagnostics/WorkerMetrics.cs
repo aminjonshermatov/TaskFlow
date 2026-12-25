@@ -11,9 +11,12 @@ internal sealed class WorkerMetrics
   public const string DurationName = "taskflow.job.duration";
   public const string BusyName = "taskflow.worker.busy";
   public const string LogLinesDroppedName = "taskflow.job.log_lines_dropped";
+  public const string StartChecksName = "taskflow.worker.start_checks";
 
   public const string ResultTag = "result";
   public const string ReasonTag = "reason";
+  public const string VerdictTag = "verdict";
+  public const string TimeoutVerdict = "timeout";
 
   private static readonly double[] DurationBuckets =
     [0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60, 300, 600, 1800, 3600, 21600, 86400];
@@ -22,6 +25,7 @@ internal sealed class WorkerMetrics
   private readonly Histogram<double> _duration;
   private readonly UpDownCounter<long> _busy;
   private readonly Counter<long> _logLinesDropped;
+  private readonly Counter<long> _startChecks;
 
   public WorkerMetrics(IMeterFactory meterFactory)
   {
@@ -43,9 +47,20 @@ internal sealed class WorkerMetrics
       LogLinesDroppedName,
       unit: "{line}",
       description: "Job output lines that never reached the log stream: buffer (buffer full), send (batch not confirmed), flush (flush timed out).");
+    _startChecks = meter.CreateCounter<long>(
+      StartChecksName,
+      unit: "{check}",
+      description: "Answers of the saga to the check before an attempt starts: start, canceled, stale, or timeout when no answer came.");
   }
 
   public void AttemptLost() => _attemptsLost.Add(1);
+
+  public void StartCheck(AttemptStartVerdict verdict) => StartCheck(VerdictName(verdict));
+
+  public void StartCheckTimedOut() => StartCheck(TimeoutVerdict);
+
+  private void StartCheck(string verdict) =>
+    _startChecks.Add(1, new KeyValuePair<string, object?>(VerdictTag, verdict));
 
   public void Duration(TimeSpan duration, JobResult result) =>
     _duration.Record(duration.TotalSeconds, new KeyValuePair<string, object?>(ResultTag, ResultName(result)));
@@ -72,6 +87,14 @@ internal sealed class WorkerMetrics
     JobResult.Canceled => "canceled",
     JobResult.Lost => "lost",
     _ => throw new ArgumentOutOfRangeException(nameof(result), result, null),
+  };
+
+  internal static string VerdictName(AttemptStartVerdict verdict) => verdict switch
+  {
+    AttemptStartVerdict.Start => "start",
+    AttemptStartVerdict.Canceled => "canceled",
+    AttemptStartVerdict.Stale => "stale",
+    _ => throw new ArgumentOutOfRangeException(nameof(verdict), verdict, null),
   };
 
   internal static string ReasonName(LogDropReason reason) => reason switch

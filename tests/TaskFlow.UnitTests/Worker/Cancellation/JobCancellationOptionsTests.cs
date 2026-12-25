@@ -7,26 +7,20 @@ public sealed class JobCancellationOptionsTests
   private static readonly ValidateJobCancellationOptions Validator = new();
 
   [Fact]
-  public void Defaults_are_valid_and_cover_a_day_of_queueing()
+  public void Default_start_check_timeout_is_valid()
   {
     var options = new JobCancellationOptions();
 
     Assert.True(Validator.Validate(name: null, options).Succeeded);
-    Assert.Equal(TimeSpan.FromHours(24), options.CanceledJobTtl);
-    Assert.Equal(100_000, options.CanceledJobCapacity);
+    Assert.Equal(TimeSpan.FromSeconds(30), options.StartCheckTimeout);
   }
 
   [Theory]
-  [InlineData(0, 100)]
-  [InlineData(8 * 24 * 3600, 100)]
-  [InlineData(60, 0)]
-  public void Out_of_range_values_are_rejected(int ttlSeconds, int capacity)
+  [InlineData(0)]
+  [InlineData(301)]
+  public void Out_of_range_start_check_timeout_is_rejected(int seconds)
   {
-    var options = new JobCancellationOptions
-    {
-      CanceledJobTtl = TimeSpan.FromSeconds(ttlSeconds),
-      CanceledJobCapacity = capacity,
-    };
+    var options = new JobCancellationOptions { StartCheckTimeout = TimeSpan.FromSeconds(seconds) };
 
     Assert.True(Validator.Validate(name: null, options).Failed);
   }

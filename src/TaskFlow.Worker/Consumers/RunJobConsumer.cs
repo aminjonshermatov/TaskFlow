@@ -1,5 +1,7 @@
 using MassTransit;
 
+using Microsoft.Extensions.Options;
+
 using RabbitMQ.Client;
 
 using TaskFlow.Contracts.Jobs;
@@ -22,6 +24,8 @@ internal sealed partial class RunJobConsumer(
   WorkerShutdownSignal shutdown,
   IConnectionWatcher connectionWatcher,
   JobCancellationRegistry cancellations,
+  IAttemptStartCheck startCheck,
+  IOptions<JobCancellationOptions> cancellationOptions,
   ILogger<RunJobConsumer> logger) : IConsumer<RunJob>
 {
   public const string WorkerShutdownError = "worker_shutdown";
@@ -47,28 +51,28 @@ internal sealed partial class RunJobConsumer(
       return;
     }
 
-    var running = cancellations.TryStart(job.JobId, job.Attempt);
-    if (running is null)
+    using var running = cancellations.Start(job.JobId, job.Attempt);
+    var check = await CheckStartAsync(job, running, ct);
+    if (check == StartCheck.Stale)
     {
-      LogCanceledBeforeStart();
-      await using (var endOfLogs = logPumps.Start(job.JobId, job.Attempt))
-      {
-        await endOfLogs.FinishAsync();
-      }
-      await ctx.Publish(
-        new JobFinished(
-          job.JobId,
-          job.Attempt,
-          worker.Id,
-          JobResult.Canceled,
-          ExitCode: null,
-          CanceledBeforeStartError,
-          timeProvider.GetUtcNow()),
-        ct);
+      LogStaleAttempt();
       return;
     }
 
-    using var _ = running;
+    if (check == StartCheck.Canceled || running.IsCanceled)
+    {
+      LogCanceledBeforeStart();
+      await FinishWithoutRunAsync(ctx, JobResult.Canceled, CanceledBeforeStartError);
+      return;
+    }
+
+    if (check == StartCheck.ShuttingDown)
+    {
+      LogShutdownBeforeStart();
+      await FinishWithoutRunAsync(ctx, JobResult.Failed, WorkerShutdownError);
+      return;
+    }
+
     using var busy = metrics.Busy();
     using var fence = connectionWatcher.Watch(ctx.ReceiveContext);
 
@@ -130,6 +134,53 @@ internal sealed partial class RunJobConsumer(
     LogJobFinished(result.Result, result.ExitCode);
   }
 
+  private async Task<StartCheck> CheckStartAsync(RunJob job, JobCancellationRegistry.RunningJob running, CancellationToken ct)
+  {
+    using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, running.Canceled, shutdown.JobDeadline);
+    try
+    {
+      var verdict = await startCheck.CheckAsync(job.JobId, job.Attempt, wait.Token);
+      if (verdict is null)
+      {
+        metrics.StartCheckTimedOut();
+        LogStartCheckTimedOut(cancellationOptions.Value.StartCheckTimeout);
+        return StartCheck.Start;
+      }
+
+      metrics.StartCheck(verdict.Value);
+      return verdict switch
+      {
+        AttemptStartVerdict.Start => StartCheck.Start,
+        AttemptStartVerdict.Canceled => StartCheck.Canceled,
+        _ => StartCheck.Stale,
+      };
+    }
+    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+    {
+      return running.IsCanceled ? StartCheck.Canceled : StartCheck.ShuttingDown;
+    }
+  }
+
+  private async Task FinishWithoutRunAsync(ConsumeContext<RunJob> ctx, JobResult result, string error)
+  {
+    var job = ctx.Message;
+    await using (var endOfLogs = logPumps.Start(job.JobId, job.Attempt))
+    {
+      await endOfLogs.FinishAsync();
+    }
+    await ctx.Publish(
+      new JobFinished(job.JobId, job.Attempt, worker.Id, result, ExitCode: null, error, timeProvider.GetUtcNow()),
+      CancellationToken.None);
+  }
+
+  private enum StartCheck
+  {
+    Start,
+    Canceled,
+    Stale,
+    ShuttingDown
+  }
+
   [LoggerMessage(1, LogLevel.Information, "Job attempt started.")]
   private partial void LogJobStarted();
 
@@ -150,6 +201,15 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(8, LogLevel.Warning, "Job attempt stopped by StopAttempt ({Result}): the coordinator marked it lost as overdue, so JobFinished is not published.")]
   private partial void LogStoppedAsOverdue(JobResult result);
+
+  [LoggerMessage(9, LogLevel.Information, "RunJob is stale: the saga gave this attempt to another worker or moved on; nothing is executed or published.")]
+  private partial void LogStaleAttempt();
+
+  [LoggerMessage(10, LogLevel.Warning, "No answer to the start check within {Timeout}; the attempt starts without it.")]
+  private partial void LogStartCheckTimedOut(TimeSpan timeout);
+
+  [LoggerMessage(11, LogLevel.Warning, "The worker is shutting down before the attempt started; it is reported as worker shutdown and not executed.")]
+  private partial void LogShutdownBeforeStart();
 
   [LoggerMessage(5, LogLevel.Warning, "Connection to RabbitMQ lost during the attempt ({Result}); noticed by {Signal}, closed by {Initiator}: {CloseReason}. The attempt was killed, JobFinished is not published and RunJob is not acked.")]
   private partial void LogFenced(JobResult result, FenceSignal signal, ShutdownInitiator? initiator, string? closeReason);

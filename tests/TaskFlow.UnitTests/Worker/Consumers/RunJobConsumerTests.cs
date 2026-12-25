@@ -33,6 +33,8 @@ public sealed class RunJobConsumerTests
 
   private static readonly TimeSpan RunDuration = TimeSpan.FromSeconds(7);
 
+  private static readonly TimeSpan StartCheckTimeout = TimeSpan.FromSeconds(1);
+
   private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
   [Fact]
@@ -166,7 +168,8 @@ public sealed class RunJobConsumerTests
     var harness = await provider.StartTestHarness();
     _ = provider.GetRequiredService<WorkerShutdownSignal>();
     lifetime.StopApplication();
-    time.Advance(provider.GetRequiredService<IOptions<WorkerShutdownOptions>>().Value.ShutdownJobWait);
+    var shutdownJobWait = provider.GetRequiredService<IOptions<WorkerShutdownOptions>>().Value.ShutdownJobWait;
+    runner.OnRun = () => time.Advance(shutdownJobWait);
 
     await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
 
@@ -323,24 +326,118 @@ public sealed class RunJobConsumerTests
   }
 
   [Fact]
-  public async Task RunJob_for_a_job_canceled_before_start_is_reported_canceled_and_not_executed()
+  public async Task RunJob_the_saga_answers_canceled_for_is_reported_canceled_and_not_executed()
   {
     var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
-    await using var provider = BuildProvider(runner, out var time);
+    var answers = new StartAnswers { Verdict = AttemptStartVerdict.Canceled };
+    await using var provider = BuildProvider(runner, out var time, answers: answers);
     var harness = await provider.StartTestHarness();
+    using var checks = StartChecksCollector(provider);
     var jobId = Guid.CreateVersion7();
-    var cancelId = NewId.NextGuid();
 
-    await harness.Bus.Publish(new CancelJob(jobId), ctx => ctx.MessageId = cancelId, Ct);
-    Assert.True(await harness.GetConsumerHarness<CancelJobConsumer>().Consumed.Any<CancelJob>(x => x.Context.MessageId == cancelId, Ct));
     await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
 
+    Assert.Equal([new AttemptStarting(jobId, Attempt, WorkerId)], answers.Requests);
     Assert.Empty(runner.Requests);
     Assert.Empty(Published<JobStarted>(harness));
     var finished = Assert.Single(Published<JobFinished>(harness));
     Assert.Equal(
       new JobFinished(jobId, Attempt, WorkerId, JobResult.Canceled, ExitCode: null, RunJobConsumer.CanceledBeforeStartError, time.GetUtcNow()),
       finished);
+    Assert.Equal(["canceled"], checks.GetMeasurementSnapshot().Select(m => (string)m.Tags[WorkerMetrics.VerdictTag]!));
+  }
+
+  [Fact]
+  public async Task Start_answer_runs_the_attempt_after_the_check()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    var answers = new StartAnswers();
+    await using var provider = BuildProvider(runner, out _, answers: answers);
+    var harness = await provider.StartTestHarness();
+    using var checks = StartChecksCollector(provider);
+    var jobId = Guid.CreateVersion7();
+
+    await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
+
+    Assert.Equal([new AttemptStarting(jobId, Attempt, WorkerId)], answers.Requests);
+    Assert.Single(runner.Requests);
+    Assert.Equal(JobResult.Succeeded, Assert.Single(Published<JobFinished>(harness)).Result);
+    Assert.Equal(["start"], checks.GetMeasurementSnapshot().Select(m => (string)m.Tags[WorkerMetrics.VerdictTag]!));
+  }
+
+  [Fact]
+  public async Task Stale_answer_executes_and_publishes_nothing()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    await using var provider = BuildProvider(runner, out _, answers: new StartAnswers { Verdict = AttemptStartVerdict.Stale });
+    var harness = await provider.StartTestHarness();
+    using var busy = BusyCollector(provider);
+
+    Assert.Null(await ConsumeWithResultAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds)));
+
+    Assert.Empty(runner.Requests);
+    Assert.Empty(Published<JobStarted>(harness));
+    Assert.Empty(Published<JobFinished>(harness));
+    Assert.Empty(provider.GetRequiredService<RecordingLogBatchPublisher>().Batches);
+    Assert.Empty(busy.GetMeasurementSnapshot());
+    Assert.Null(provider.GetRequiredService<JobCancellationRegistry>().RunningJobId);
+  }
+
+  [Fact]
+  public async Task No_answer_within_the_timeout_runs_the_attempt_anyway()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    await using var provider = BuildProvider(runner, out _, answers: new StartAnswers { Verdict = null });
+    var harness = await provider.StartTestHarness();
+    using var checks = StartChecksCollector(provider);
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    Assert.Single(runner.Requests);
+    Assert.Single(Published<JobStarted>(harness));
+    Assert.Equal(JobResult.Succeeded, Assert.Single(Published<JobFinished>(harness)).Result);
+    Assert.Equal([WorkerMetrics.TimeoutVerdict], checks.GetMeasurementSnapshot().Select(m => (string)m.Tags[WorkerMetrics.VerdictTag]!));
+  }
+
+  [Fact]
+  public async Task CancelJob_while_waiting_for_the_answer_keeps_the_attempt_from_starting()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    var answers = new StartAnswers { Verdict = null };
+    await using var provider = BuildProvider(runner, out _, answers: answers);
+    var harness = await provider.StartTestHarness();
+    var jobId = Guid.CreateVersion7();
+    var runJobId = NewId.NextGuid();
+
+    await harness.Bus.Publish(new RunJob(jobId, Attempt, Command, TimeoutSeconds), ctx => ctx.MessageId = runJobId, Ct);
+    await answers.Asked.Task.WaitAsync(Ct);
+    await harness.Bus.Publish(new CancelJob(jobId), Ct);
+    Assert.True(await harness.GetConsumerHarness<RunJobConsumer>().Consumed.Any<RunJob>(x => x.Context.MessageId == runJobId, Ct));
+
+    Assert.Empty(runner.Requests);
+    Assert.Empty(Published<JobStarted>(harness));
+    var finished = Assert.Single(Published<JobFinished>(harness));
+    Assert.Equal((JobResult.Canceled, RunJobConsumer.CanceledBeforeStartError), (finished.Result, finished.Error));
+  }
+
+  [Fact]
+  public async Task Shutdown_deadline_before_the_answer_reports_worker_shutdown_without_running()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    using var lifetime = new FakeHostApplicationLifetime();
+    await using var provider = BuildProvider(runner, out var time, lifetime: lifetime, answers: new StartAnswers { Verdict = null });
+    var harness = await provider.StartTestHarness();
+    _ = provider.GetRequiredService<WorkerShutdownSignal>();
+    lifetime.StopApplication();
+    time.Advance(provider.GetRequiredService<IOptions<WorkerShutdownOptions>>().Value.ShutdownJobWait);
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
+
+    Assert.Empty(runner.Requests);
+    Assert.Empty(Published<JobStarted>(harness));
+    var finished = Assert.Single(Published<JobFinished>(harness));
+    Assert.Equal((JobResult.Failed, RunJobConsumer.WorkerShutdownError), (finished.Result, finished.Error));
+    Assert.True(Assert.Single(provider.GetRequiredService<RecordingLogBatchPublisher>().Batches).IsLast);
   }
 
   public enum CoincidingStop
@@ -362,8 +459,10 @@ public sealed class RunJobConsumerTests
     using var lifetime = new FakeHostApplicationLifetime();
     var watcher = new FakeConnectionWatcher();
     JobCancellationRegistry? registry = null;
+    Action? shutdownDeadline = null;
     var runner = new ScriptedProcessRunner(async (request, _, _) =>
     {
+      shutdownDeadline?.Invoke();
       await registry!.CancelAsync(request.JobId);
       return other switch
       {
@@ -381,7 +480,8 @@ public sealed class RunJobConsumerTests
     {
       _ = provider.GetRequiredService<WorkerShutdownSignal>();
       lifetime.StopApplication();
-      time.Advance(provider.GetRequiredService<IOptions<WorkerShutdownOptions>>().Value.ShutdownJobWait);
+      var shutdownJobWait = provider.GetRequiredService<IOptions<WorkerShutdownOptions>>().Value.ShutdownJobWait;
+      shutdownDeadline = () => time.Advance(shutdownJobWait);
     }
 
     await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds));
@@ -429,10 +529,9 @@ public sealed class RunJobConsumerTests
   public async Task Job_canceled_before_start_writes_only_the_end_marker()
   {
     var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
-    await using var provider = BuildProvider(runner, out _);
+    await using var provider = BuildProvider(runner, out _, answers: new StartAnswers { Verdict = AttemptStartVerdict.Canceled });
     var harness = await provider.StartTestHarness();
     var jobId = Guid.CreateVersion7();
-    await provider.GetRequiredService<JobCancellationRegistry>().CancelAsync(jobId);
 
     await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
 
@@ -511,13 +610,16 @@ public sealed class RunJobConsumerTests
   private static MetricCollector<long> AttemptsLostCollector(IServiceProvider provider) =>
     new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.AttemptsLostName);
 
+  private static MetricCollector<long> StartChecksCollector(IServiceProvider provider) =>
+    new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.StartChecksName);
+
   private static MetricCollector<long> BusyCollector(IServiceProvider provider) =>
     new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.BusyName);
 
   private static MetricCollector<double> DurationCollector(IServiceProvider provider) =>
     new(provider.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, WorkerMetrics.DurationName);
 
-  private static ServiceProvider BuildProvider(IProcessRunner runner, out FakeTimeProvider time, bool redelivered = false, IHostApplicationLifetime? lifetime = null, IConnectionWatcher? watcher = null)
+  private static ServiceProvider BuildProvider(IProcessRunner runner, out FakeTimeProvider time, bool redelivered = false, IHostApplicationLifetime? lifetime = null, IConnectionWatcher? watcher = null, StartAnswers? answers = null)
   {
     time = new FakeTimeProvider();
     if (runner is FakeProcessRunner fake)
@@ -537,7 +639,12 @@ public sealed class RunJobConsumerTests
         });
         cfg.AddConsumer<CancelJobConsumer, CancelJobConsumerDefinition>();
         cfg.AddConsumer<StopAttemptConsumer, StopAttemptConsumerDefinition>();
+        cfg.AddConsumer<FakeSagaStartCheck>();
+        cfg.AddRequestClient<AttemptStarting>();
       })
+      .AddSingleton(answers ?? new StartAnswers())
+      .AddScoped<IAttemptStartCheck, SagaAttemptStartCheck>()
+      .Configure<JobCancellationOptions>(o => o.StartCheckTimeout = StartCheckTimeout)
       .AddSingleton<IProcessRunner>(runner)
       .AddSingleton<FakeAttemptKiller>()
       .AddSingleton<IAttemptKiller>(sp => sp.GetRequiredService<FakeAttemptKiller>())
@@ -649,6 +756,28 @@ public sealed class RunJobConsumerTests
   private sealed class RedeliveredReceiveContext(ReceiveContext context) : ReceiveContextProxy(context), ReceiveContext
   {
     bool ReceiveContext.Redelivered => true;
+  }
+
+  private sealed class StartAnswers
+  {
+    public AttemptStartVerdict? Verdict { get; init; } = AttemptStartVerdict.Start;
+
+    public List<AttemptStarting> Requests { get; } = [];
+
+    public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+  }
+
+  private sealed class FakeSagaStartCheck(StartAnswers answers) : IConsumer<AttemptStarting>
+  {
+    public async Task Consume(ConsumeContext<AttemptStarting> context)
+    {
+      answers.Requests.Add(context.Message);
+      answers.Asked.TrySetResult();
+      if (answers.Verdict is { } verdict)
+      {
+        await context.RespondAsync(new AttemptStartDecision(context.Message.JobId, context.Message.Attempt, verdict));
+      }
+    }
   }
 
   private sealed class FakeAttemptKiller : IAttemptKiller

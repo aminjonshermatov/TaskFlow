@@ -16,6 +16,7 @@ internal static class JobCancellationServiceCollectionExtensions
       services.TryAddEnumerable(
         ServiceDescriptor.Singleton<IValidateOptions<JobCancellationOptions>, ValidateJobCancellationOptions>());
       services.TryAddSingleton<JobCancellationRegistry>();
+      services.TryAddScoped<IAttemptStartCheck, SagaAttemptStartCheck>();
 
       return services;
     }
