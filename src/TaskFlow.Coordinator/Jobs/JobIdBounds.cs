@@ -1,7 +1,5 @@
 namespace TaskFlow.Coordinator.Jobs;
 
-// A job id is Guid.CreateVersion7(createdAt): its first 48 bits are the Unix milliseconds of created_at,
-// and uuid comparison in Postgres is byte-wise, so a created_at range maps to an id range (spec ADR-41).
 public static class JobIdBounds
 {
   public static Guid SmallestAt(DateTimeOffset createdAt) => SmallestAtMilliseconds(createdAt.ToUnixTimeMilliseconds());

@@ -6,7 +6,6 @@ public sealed class JobIdBoundsTests
 {
   private static readonly DateTimeOffset At = new(2026, 12, 25, 10, 26, 46, 123, TimeSpan.Zero);
 
-  // Postgres compares uuid values byte by byte in RFC 9562 order, which is what bigEndian gives.
   private static int CompareAsPostgres(Guid a, Guid b) =>
     a.ToByteArray(bigEndian: true).AsSpan().SequenceCompareTo(b.ToByteArray(bigEndian: true));
 

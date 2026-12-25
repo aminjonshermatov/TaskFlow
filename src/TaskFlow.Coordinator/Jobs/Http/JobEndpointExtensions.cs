@@ -154,7 +154,6 @@ public static class JobEndpointRouteBuilderExtensions
       errors["q"] = [$"Search text must be at most {MaxSearchLength} characters."];
     }
 
-    // Stored tags are lowercase (POST rejects anything else), so lowercasing the filter makes it case-insensitive.
     string[] tags = [.. (tag ?? [])
       .Where(value => !string.IsNullOrEmpty(value))
       .Select(value => value.ToLowerInvariant())
@@ -261,7 +260,6 @@ public static class JobEndpointRouteBuilderExtensions
       return TypedResults.ValidationProblem(errors);
     }
 
-    // strpos(tag, '') = 1, so without a fragment every tag matches and counts as a prefix match.
     var suggestions = await dbContext.Database
       .SqlQuery<JobTagHttpResponse>($"""
         select t.tag as tag, count(*)::int as count

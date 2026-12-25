@@ -157,7 +157,6 @@ public sealed class ListJobsFilterTests(CoordinatorFixture coordinator) : IClass
     var from = Uri.EscapeDataString(start.ToString("O"));
     var to = Uri.EscapeDataString(start.AddMinutes(1).ToOffset(TimeSpan.FromHours(3)).ToString("O"));
 
-    // Neighbours 1 µs apart share a millisecond, and inside one millisecond UUIDv7 order is random: compare as sets.
     Assert.Equivalent(new[] { ids[1], ids[2] }, await GetAllIdsAsync($"tag={tag}&createdFrom={from}&createdTo={to}"), strict: true);
     Assert.Equivalent(new[] { ids[1], ids[2], ids[3] }, await GetAllIdsAsync($"tag={tag}&createdFrom={from}"), strict: true);
     Assert.Equivalent(new[] { ids[0], ids[1], ids[2] }, await GetAllIdsAsync($"tag={tag}&createdTo={to}"), strict: true);

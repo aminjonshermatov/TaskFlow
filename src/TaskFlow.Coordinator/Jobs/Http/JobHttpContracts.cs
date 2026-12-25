@@ -151,6 +151,7 @@ public sealed record JobHttpResponse(
     Guid Id,
     string Command,
     string? Name,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? Description,
     IReadOnlyList<string> Tags,
     int TimeoutSeconds,
@@ -169,7 +170,7 @@ public sealed record JobHttpResponse(
       Id: job.CorrelationId,
       Command: job.Command,
       Name: job.Name,
-      Description: job.Description,
+      Description: null,
       Tags: job.Tags,
       TimeoutSeconds: job.TimeoutSeconds,
       Retry: new RetryHttpResponse(
@@ -190,6 +191,7 @@ public sealed record JobHttpResponse(
 
   public static JobHttpResponse WithAttempts(JobState job) => FromDomain(job) with
   {
+    Description = job.Description,
     Attempts = [.. job.Attempts.OrderBy(attempt => attempt.Attempt).Select(JobAttemptHttpResponse.FromDomain)],
   };
 }

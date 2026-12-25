@@ -110,7 +110,6 @@ public sealed class RequestFingerprintTests
     AssertDifferent(Request(), Request() with { StartAt = StartAtUtc.AddTicks(1) });
   }
 
-  // Version 2 is stored for requests with name, description or tags: never update this value either.
   [Fact]
   public void CanonicalFormWithMetadataIsStable()
   {

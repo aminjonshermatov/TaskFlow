@@ -692,7 +692,6 @@
           "id",
           "command",
           "name",
-          "description",
           "tags",
           "timeoutSeconds",
           "retry",

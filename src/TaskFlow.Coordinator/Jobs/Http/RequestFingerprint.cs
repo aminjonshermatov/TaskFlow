@@ -10,8 +10,6 @@ public static class RequestFingerprint
   {
     ArgumentNullException.ThrowIfNull(request);
 
-    // Fields added in v1.30 enter the canonical form only when present, so a request without them hashes
-    // exactly as in version 1 and replays of keys stored before v1.30 still match (spec §5.3).
     var hasMetadata = request.Name is not null || request.Description is not null || request.Tags is not null;
     var canonical = new Fingerprint(
         Version: hasMetadata ? 2 : 1,

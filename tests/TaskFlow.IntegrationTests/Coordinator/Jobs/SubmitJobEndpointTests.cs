@@ -365,13 +365,13 @@ public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : ICl
     Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     var job = await ReadJobAsync(created);
     Assert.Equal("Nightly backup", job.Name);
-    Assert.Equal("line 1\nline 2", job.Description);
+    Assert.Null(job.Description);
     Assert.Equal(["nightly", "backup"], job.Tags);
 
     var fetched = await Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{job.Id}", Ct);
     Assert.NotNull(fetched);
     Assert.Equal(job.Name, fetched.Name);
-    Assert.Equal(job.Description, fetched.Description);
+    Assert.Equal("line 1\nline 2", fetched.Description);
     Assert.Equal(job.Tags, fetched.Tags);
 
     using var reordered = await PostAsync(Body.Replace("""["nightly","backup"]""", """["backup","nightly"]""", StringComparison.Ordinal), key);
