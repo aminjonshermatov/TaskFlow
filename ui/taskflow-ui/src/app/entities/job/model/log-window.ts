@@ -1,5 +1,6 @@
 import type { JobLogEventHttpResponse } from '@core/api/generated/models/job-log-event-http-response';
 import type { JobLogLineHttpResponse } from '@core/api/generated/models/job-log-line-http-response';
+import { type AnsiSegment, hasEscapes, parseAnsi, stripAnsi } from '@shared/ansi/ansi';
 
 export type LogLine = JobLogLineHttpResponse;
 export type LogKey = Pick<LogLine, 'attempt' | 'seq'>;
@@ -216,14 +217,30 @@ export function applyCatchUp(
 }
 
 export type LogRow =
-  | { readonly kind: 'line'; readonly key: string; readonly line: LogLine; readonly text: string }
+  | {
+      readonly kind: 'line';
+      readonly key: string;
+      readonly line: LogLine;
+      readonly text: string;
+      readonly segments: readonly AnsiSegment[] | null;
+      readonly title: string | null;
+    }
   | { readonly kind: 'end'; readonly key: string; readonly status: string };
 
-export function displayText(text: string): string {
+function visiblePart(text: string): string {
   const withoutNewline = text.endsWith('\n') ? text.slice(0, -1) : text;
   const lastReturn = withoutNewline.lastIndexOf('\r');
-  const visible = lastReturn === -1 ? withoutNewline : withoutNewline.slice(lastReturn + 1);
+  return lastReturn === -1 ? withoutNewline : withoutNewline.slice(lastReturn + 1);
+}
+
+export function displayText(text: string): string {
+  const visible = stripAnsi(visiblePart(text));
   return visible.length > MAX_RENDERED_CHARS ? `${visible.slice(0, MAX_RENDERED_CHARS)}…` : visible;
+}
+
+export function displaySegments(text: string): readonly AnsiSegment[] | null {
+  const visible = visiblePart(text);
+  return hasEscapes(visible) ? parseAnsi(visible, MAX_RENDERED_CHARS) : null;
 }
 
 const lineRows = new WeakMap<LogLine, LogRow>();
@@ -231,11 +248,14 @@ const lineRows = new WeakMap<LogLine, LogRow>();
 function lineRow(line: LogLine): LogRow {
   let row = lineRows.get(line);
   if (row === undefined) {
+    const plain = stripAnsi(line.text);
     row = {
       kind: 'line',
       key: `${String(line.attempt)}:${String(line.seq)}`,
       line,
       text: displayText(line.text),
+      segments: displaySegments(line.text),
+      title: plain.length > MAX_RENDERED_CHARS ? plain : null,
     };
     lineRows.set(line, row);
   }

@@ -4,12 +4,13 @@ import { JobsStore } from '@entities/job/data/jobs.store';
 import type { JobStatus } from '@entities/job/model/job';
 import { JobStatusChip } from '@entities/job/ui/job-status-chip';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
+import { TimeTitlePipe } from '@shared/format/time-title.pipe';
 import { matchesFilter } from './job-list-query';
 import { NumberPipe } from '@shared/format/number.pipe';
 
 @Component({
   selector: 'tf-job-row',
-  imports: [DateTimePipe, JobStatusChip, NumberPipe, RouterLink],
+  imports: [DateTimePipe, JobStatusChip, NumberPipe, RouterLink, TimeTitlePipe],
   host: {
     role: 'row',
     class: 'tf-job-row',
@@ -26,9 +27,13 @@ import { NumberPipe } from '@shared/format/number.pipe';
       <div role="cell" class="tf-job-row__number">
         {{ job.currentAttempt | tfNumber }} / {{ job.retry.maxAttempts | tfNumber }}
       </div>
-      <div role="cell" class="tf-job-row__number">{{ job.createdAt | dateTime }}</div>
-      <div role="cell" class="tf-job-row__number">{{ job.startAt | dateTime }}</div>
-      <div role="cell" class="tf-job-row__number">
+      <div role="cell" class="tf-job-row__number" [title]="job.createdAt | timeTitle">
+        {{ job.createdAt | dateTime }}
+      </div>
+      <div role="cell" class="tf-job-row__number" [title]="job.startAt | timeTitle">
+        {{ job.startAt | dateTime }}
+      </div>
+      <div role="cell" class="tf-job-row__number" [title]="job.finishedAt | timeTitle">
         @if (job.finishedAt) {
           {{ job.finishedAt | dateTime }}
         } @else {

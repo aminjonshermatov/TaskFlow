@@ -42,7 +42,7 @@
 
     <ng-container matColumnDef="lastSeenAt">
       <th mat-header-cell *matHeaderCellDef i18n="@@workers.column.lastSeen">На связи</th>
-      <td mat-cell *matCellDef="let worker" [attr.title]="worker.lastSeenAt">
+      <td mat-cell *matCellDef="let worker" [attr.title]="worker.lastSeenAt | timeTitle">
         {{ worker.lastSeenAt | relativeTime: now() }}
       </td>
     </ng-container>

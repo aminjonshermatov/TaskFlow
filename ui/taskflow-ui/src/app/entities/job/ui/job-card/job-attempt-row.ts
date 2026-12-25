@@ -2,6 +2,7 @@ import { Component, computed, input } from '@angular/core';
 import { MatIcon } from '@angular/material/icon';
 import { MatTooltip } from '@angular/material/tooltip';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
+import { TimeTitlePipe } from '@shared/format/time-title.pipe';
 import { Elapsed } from '@core/time/elapsed';
 import type { JobStatus } from '../../model/job';
 import type { JobAttempt } from '../../model/job-attempt';
@@ -9,7 +10,7 @@ import { JOB_STATUS_VIEWS, JobStatusChip } from '../job-status-chip';
 
 @Component({
   selector: 'tf-job-attempt-row',
-  imports: [DateTimePipe, Elapsed, JobStatusChip, MatIcon, MatTooltip],
+  imports: [DateTimePipe, Elapsed, JobStatusChip, MatIcon, MatTooltip, TimeTitlePipe],
   host: { role: 'row', class: 'tf-job-attempt-row' },
   template: `
     <div role="cell" class="tf-job-attempt-row__number">{{ attempt().attempt }}</div>
@@ -61,6 +62,7 @@ import { JOB_STATUS_VIEWS, JobStatusChip } from '../job-status-chip';
       class="tf-job-attempt-row__number tf-job-attempt-row__detail"
       i18n-data-label="@@jobCard.attempt.startedAt"
       data-label="Начало"
+      [title]="attempt().startedAt | timeTitle"
     >
       {{ (attempt().startedAt | dateTime) || '—' }}
     </div>
@@ -69,6 +71,7 @@ import { JOB_STATUS_VIEWS, JobStatusChip } from '../job-status-chip';
       class="tf-job-attempt-row__number tf-job-attempt-row__detail"
       i18n-data-label="@@jobCard.attempt.finishedAt"
       data-label="Конец"
+      [title]="attempt().finishedAt | timeTitle"
     >
       {{ (attempt().finishedAt | dateTime) || '—' }}
     </div>

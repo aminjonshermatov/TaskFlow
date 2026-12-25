@@ -56,9 +56,9 @@ export interface JobSpecDraft {
   backoffSeconds: number;
 }
 
-export function defaultJobSpecDraft(): JobSpecDraft {
+export function defaultJobSpecDraft(command = ''): JobSpecDraft {
   return {
-    command: '',
+    command,
     startMode: 'now',
     startAt: '',
     timeoutSeconds: 60,
