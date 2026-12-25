@@ -130,7 +130,7 @@ export const JobListStore = signalStore(
         return api.invoke(
           listJobs,
           {
-            status: query.status ?? undefined,
+            status: query.status === null ? undefined : [query.status],
             limit: query.limit,
             after: query.after ?? undefined,
           },

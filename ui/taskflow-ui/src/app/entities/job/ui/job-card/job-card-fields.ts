@@ -10,7 +10,10 @@ import { NumberPipe } from '@shared/format/number.pipe';
 
 export const COPIED_FEEDBACK_MS = 1_500;
 
-export type JobCardFieldsView = Omit<Job, 'status' | 'currentAttempt' | 'attempts'> & {
+export type JobCardFieldsView = Omit<
+  Job,
+  'status' | 'currentAttempt' | 'attempts' | 'name' | 'description' | 'tags'
+> & {
   readonly firstStartedAt: string | null;
 };
 
