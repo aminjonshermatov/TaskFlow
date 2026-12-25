@@ -20,6 +20,10 @@ public static class JobEndpointRouteBuilderExtensions
   private const int MaxPageSize = 200;
   private const int DefaultLogPageSize = 200;
   private const int MaxLogPageSize = 1000;
+  private const int MaxSearchLength = 200;
+  private const int DefaultTagSuggestions = 20;
+  private const int MaxTagSuggestions = 100;
+  private const int TagSuggestionWindow = 5000;
 
   public static IEndpointRouteBuilder MapJobEndpoints(
       this IEndpointRouteBuilder endpoints)
@@ -35,6 +39,9 @@ public static class JobEndpointRouteBuilderExtensions
 
     group.MapGet("", ListAsync)
         .WithName("ListJobs");
+
+    group.MapGet("/tags", ListTagsAsync)
+        .WithName("ListJobTags");
 
     group.MapGet("/{jobId:guid}", GetByIdAsync)
         .WithName(GetJobRouteName)
@@ -124,17 +131,41 @@ public static class JobEndpointRouteBuilderExtensions
     });
 
   private static async Task<Results<Ok<JobPageHttpResponse>, ValidationProblem>> ListAsync(
-      string? status,
+      [FromQuery] string[]? status,
+      string? q,
+      [FromQuery] string[]? tag,
+      DateTimeOffset? createdFrom,
+      DateTimeOffset? createdTo,
       int? limit,
       Guid? after,
       TaskFlowDbContext dbContext,
       CancellationToken ct)
   {
     var errors = new Dictionary<string, string[]>();
-    var statusFilter = string.IsNullOrEmpty(status) ? null : status;
-    if (statusFilter is not null && !JobStatus.All.Contains(statusFilter))
+    string[] statuses = [.. (status ?? []).Where(value => !string.IsNullOrEmpty(value)).Distinct(StringComparer.Ordinal)];
+    if (statuses.FirstOrDefault(value => !JobStatus.All.Contains(value)) is { } unknown)
     {
-      errors["status"] = [$"Unknown status '{statusFilter}'. Allowed: {string.Join(", ", JobStatus.All.Order(StringComparer.Ordinal))}."];
+      errors["status"] = [$"Unknown status '{unknown}'. Allowed: {string.Join(", ", JobStatus.All.Order(StringComparer.Ordinal))}."];
+    }
+
+    var search = string.IsNullOrEmpty(q) ? null : q;
+    if (search is { Length: > MaxSearchLength })
+    {
+      errors["q"] = [$"Search text must be at most {MaxSearchLength} characters."];
+    }
+
+    string[] tags = [.. (tag ?? [])
+      .Where(value => !string.IsNullOrEmpty(value))
+      .Select(value => value.ToLowerInvariant())
+      .Distinct(StringComparer.Ordinal)];
+    if (JobTags.Validate(tags) is { } tagsError)
+    {
+      errors["tag"] = [tagsError];
+    }
+
+    if (createdFrom is { } from && createdTo is { } to && from >= to)
+    {
+      errors["createdFrom"] = ["createdFrom must be earlier than createdTo."];
     }
 
     var pageSize = limit ?? DefaultPageSize;
@@ -149,9 +180,36 @@ public static class JobEndpointRouteBuilderExtensions
     }
 
     var query = dbContext.Jobs.AsNoTracking();
-    if (statusFilter is not null)
+    if (statuses.Length == 1)
     {
-      query = query.Where(job => job.CurrentState == statusFilter);
+      var only = statuses[0];
+      query = query.Where(job => job.CurrentState == only);
+    }
+    else if (statuses.Length > 1)
+    {
+      query = query.Where(job => statuses.Contains(job.CurrentState));
+    }
+    if (search is not null)
+    {
+      var pattern = $"%{EscapeLike(search)}%";
+      query = query.Where(job =>
+        EF.Functions.ILike(job.Command, pattern, @"\") || (job.Name != null && EF.Functions.ILike(job.Name, pattern, @"\")));
+    }
+    if (tags.Length > 0)
+    {
+      query = query.Where(job => tags.All(required => job.Tags.Contains(required)));
+    }
+    if (createdFrom is { } lower)
+    {
+      var lowerId = JobIdBounds.SmallestAt(lower);
+      var lowerUtc = lower.ToUniversalTime();
+      query = query.Where(job => job.CorrelationId.CompareTo(lowerId) >= 0 && job.CreatedAt >= lowerUtc);
+    }
+    if (createdTo is { } upper)
+    {
+      var upperId = JobIdBounds.SmallestAfter(upper);
+      var upperUtc = upper.ToUniversalTime();
+      query = query.Where(job => job.CorrelationId.CompareTo(upperId) < 0 && job.CreatedAt < upperUtc);
     }
     if (after is { } cursor)
     {
@@ -171,6 +229,50 @@ public static class JobEndpointRouteBuilderExtensions
 
     items.RemoveAt(pageSize);
     return TypedResults.Ok(new JobPageHttpResponse(items, NextAfter: items[^1].Id));
+  }
+
+  private static string EscapeLike(string value) =>
+    value.Replace(@"\", @"\\", StringComparison.Ordinal)
+      .Replace("%", @"\%", StringComparison.Ordinal)
+      .Replace("_", @"\_", StringComparison.Ordinal);
+
+  private static async Task<Results<Ok<IReadOnlyList<JobTagHttpResponse>>, ValidationProblem>> ListTagsAsync(
+      string? q,
+      int? limit,
+      TaskFlowDbContext dbContext,
+      CancellationToken ct)
+  {
+    var errors = new Dictionary<string, string[]>();
+    var fragment = string.IsNullOrEmpty(q) ? "" : q.ToLowerInvariant();
+    if (fragment.Length > 0 && !JobTags.IsValidFragment(fragment))
+    {
+      errors["q"] = [$"Invalid tag search '{q}': {JobTags.FragmentDescription}."];
+    }
+
+    var count = limit ?? DefaultTagSuggestions;
+    if (count is < 1 or > MaxTagSuggestions)
+    {
+      errors["limit"] = [$"Limit must be between 1 and {MaxTagSuggestions}."];
+    }
+
+    if (errors.Count > 0)
+    {
+      return TypedResults.ValidationProblem(errors);
+    }
+
+    var suggestions = await dbContext.Database
+      .SqlQuery<JobTagHttpResponse>($"""
+        select t.tag as tag, count(*)::int as count
+        from (select tags from jobs order by correlation_id desc limit {TagSuggestionWindow}) recent
+        cross join lateral unnest(recent.tags) as t(tag)
+        where strpos(t.tag, {fragment}) > 0
+        group by t.tag
+        order by strpos(t.tag, {fragment}) = 1 desc, count(*) desc, t.tag collate "C"
+        limit {count}
+        """)
+      .ToListAsync(ct);
+
+    return TypedResults.Ok<IReadOnlyList<JobTagHttpResponse>>(suggestions);
   }
 
   private static async Task<Results<Ok<JobHttpResponse>, NotFound>> GetByIdAsync(

@@ -177,6 +177,82 @@ public sealed class SubmitJobHttpRequestTests
     Assert.Equivalent(expectedKeys, errors.Keys);
   }
 
+  [Fact]
+  public void MetadataIsPassedThroughVerbatim()
+  {
+    var request = ValidRequest() with { Name = " Nightly ", Description = "line 1\nline 2\ttab", Tags = ["nightly", "a.b_c-1"] };
+
+    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out var command, out _));
+    Assert.Equal(" Nightly ", command.Name);
+    Assert.Equal("line 1\nline 2\ttab", command.Description);
+    Assert.Equal(["nightly", "a.b_c-1"], command.Tags ?? []);
+  }
+
+  [Fact]
+  public void MetadataAtBoundaryIsAccepted()
+  {
+    var request = ValidRequest() with
+    {
+      Name = new string('n', JobLimits.NameMaxLength),
+      Description = new string('d', JobLimits.DescriptionMaxLength),
+      Tags = [.. Enumerable.Range(0, JobLimits.MaxTags).Select(i => $"t{i}"),],
+    };
+
+    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out _, out _));
+    Assert.True(SubmitJobHttpRequest.TryToCommand(ValidRequest() with { Tags = [new string('a', JobLimits.TagMaxLength)] }, out _, out _));
+  }
+
+  [Theory]
+  [InlineData("")]
+  [InlineData("  ")]
+  [InlineData("two\nlines")]
+  [InlineData("bell\a")]
+  public void InvalidNameIsRejected(string name)
+  {
+    AssertSingleError(ValidRequest() with { Name = name }, "Name");
+  }
+
+  [Fact]
+  public void TooLongNameIsRejected()
+  {
+    AssertSingleError(ValidRequest() with { Name = new string('n', JobLimits.NameMaxLength + 1) }, "Name");
+  }
+
+  [Theory]
+  [InlineData("")]
+  [InlineData("\n\n")]
+  [InlineData("nul\0")]
+  public void InvalidDescriptionIsRejected(string description)
+  {
+    AssertSingleError(ValidRequest() with { Description = description }, "Description");
+  }
+
+  [Fact]
+  public void TooLongDescriptionIsRejected()
+  {
+    AssertSingleError(ValidRequest() with { Description = new string('d', JobLimits.DescriptionMaxLength + 1) }, "Description");
+  }
+
+  public static TheoryData<string[]> InvalidTags => new()
+  {
+    { ["Backup"] },
+    { [""] },
+    { ["-leading"] },
+    { [".leading"] },
+    { ["with space"] },
+    { ["кириллица"] },
+    { [new string('a', JobLimits.TagMaxLength + 1)] },
+    { ["dup", "dup"] },
+    { [.. Enumerable.Range(0, JobLimits.MaxTags + 1).Select(i => $"t{i}")] },
+  };
+
+  [Theory]
+  [MemberData(nameof(InvalidTags))]
+  public void InvalidTagsAreRejected(string[] tags)
+  {
+    AssertSingleError(ValidRequest() with { Tags = tags }, "Tags");
+  }
+
   private static void AssertSingleError(SubmitJobHttpRequest request, string expectedKey)
   {
     Assert.False(SubmitJobHttpRequest.TryToCommand(request, out var command, out var errors));

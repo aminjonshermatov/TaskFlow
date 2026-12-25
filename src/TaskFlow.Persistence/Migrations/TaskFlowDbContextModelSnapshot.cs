@@ -20,6 +20,7 @@ namespace TaskFlow.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("MassTransit.EntityFrameworkCoreIntegration.InboxState", b =>
@@ -358,6 +359,11 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("current_state");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description");
+
                     b.Property<DateTimeOffset?>("DueAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("due_at");
@@ -374,6 +380,11 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("max_attempts");
 
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
                     b.Property<byte[]>("RequestHash")
                         .HasColumnType("bytea")
                         .HasColumnName("request_hash");
@@ -385,6 +396,13 @@ namespace TaskFlow.Persistence.Migrations
                     b.Property<DateTimeOffset>("StartAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("start_at");
+
+                    b.PrimitiveCollection<string[]>("Tags")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("tags")
+                        .HasDefaultValueSql("'{}'::text[]");
 
                     b.Property<int>("TimeoutSeconds")
                         .HasColumnType("integer")
@@ -401,6 +419,12 @@ namespace TaskFlow.Persistence.Migrations
                     b.HasKey("CorrelationId")
                         .HasName("pk_jobs");
 
+                    b.HasIndex("Command")
+                        .HasDatabaseName("ix_jobs_command");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Command"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Command"), new[] { "gin_trgm_ops" });
+
                     b.HasIndex("DueAt")
                         .HasDatabaseName("ix_jobs_due_at")
                         .HasFilter("due_at is not null");
@@ -409,6 +433,17 @@ namespace TaskFlow.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_jobs_idempotency_key")
                         .HasFilter("idempotency_key is not null");
+
+                    b.HasIndex("Name")
+                        .HasDatabaseName("ix_jobs_name");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Name"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Name"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("Tags")
+                        .HasDatabaseName("ix_jobs_tags");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Tags"), "gin");
 
                     b.HasIndex("CurrentState", "CorrelationId")
                         .IsDescending(false, true)

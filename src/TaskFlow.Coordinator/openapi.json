@@ -124,18 +124,54 @@
             "name": "status",
             "in": "query",
             "schema": {
-              "enum": [
-                "canceled",
-                "failed",
-                "lost",
-                "queued",
-                "retrying",
-                "running",
-                "scheduled",
-                "succeeded",
-                "timed_out"
-              ],
+              "type": "array",
+              "items": {
+                "enum": [
+                  "canceled",
+                  "failed",
+                  "lost",
+                  "queued",
+                  "retrying",
+                  "running",
+                  "scheduled",
+                  "succeeded",
+                  "timed_out"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "createdFrom",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "createdTo",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
             }
           },
           {
@@ -172,6 +208,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JobPageHttpResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/tags": {
+      "get": {
+        "tags": [
+          "Jobs"
+        ],
+        "operationId": "ListJobTags",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobTagHttpResponse"
+                  }
                 }
               }
             }
@@ -595,6 +691,8 @@
         "required": [
           "id",
           "command",
+          "name",
+          "tags",
           "timeoutSeconds",
           "retry",
           "currentAttempt",
@@ -612,6 +710,24 @@
           },
           "command": {
             "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "timeoutSeconds": {
             "type": "integer",
@@ -840,6 +956,22 @@
           }
         }
       },
+      "JobTagHttpResponse": {
+        "required": [
+          "tag",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "JobUpdatedHttpResponse": {
         "required": [
           "jobId",
@@ -1009,6 +1141,30 @@
                 "$ref": "#/components/schemas/RetryHttpRequest"
               }
             ]
+          },
+          "name": {
+            "maxLength": 100,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "maxLength": 2000,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tags": {
+            "maxItems": 7,
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

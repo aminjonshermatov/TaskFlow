@@ -352,4 +352,61 @@ public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : ICl
     Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     Assert.Equal(0, await CountJobsAsync(key));
   }
+
+  [Fact]
+  public async Task Metadata_IsStoredAndReturned_ReplayMatchesOnlyTheSameMetadata()
+  {
+    var key = Guid.CreateVersion7().ToString();
+    const string Body = """
+      {"command":"echo hi","timeoutSeconds":10,"name":"Nightly backup","description":"line 1\nline 2","tags":["nightly","backup"]}
+      """;
+
+    using var created = await PostAsync(Body, key);
+    Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    var job = await ReadJobAsync(created);
+    Assert.Equal("Nightly backup", job.Name);
+    Assert.Null(job.Description);
+    Assert.Equal(["nightly", "backup"], job.Tags);
+
+    var fetched = await Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{job.Id}", Ct);
+    Assert.NotNull(fetched);
+    Assert.Equal(job.Name, fetched.Name);
+    Assert.Equal("line 1\nline 2", fetched.Description);
+    Assert.Equal(job.Tags, fetched.Tags);
+
+    using var reordered = await PostAsync(Body.Replace("""["nightly","backup"]""", """["backup","nightly"]""", StringComparison.Ordinal), key);
+    Assert.Equal(HttpStatusCode.OK, reordered.StatusCode);
+
+    using var otherTags = await PostAsync(Body.Replace("""["nightly","backup"]""", """["nightly"]""", StringComparison.Ordinal), key);
+    Assert.Equal(HttpStatusCode.UnprocessableEntity, otherTags.StatusCode);
+    Assert.Equal(1, await CountJobsAsync(key));
+  }
+
+  [Fact]
+  public async Task WithoutMetadata_NameIsNullAndTagsAreEmpty()
+  {
+    using var created = await PostAsync(ValidBody);
+
+    var job = await ReadJobAsync(created);
+    Assert.Null(job.Name);
+    Assert.Null(job.Description);
+    Assert.Empty(job.Tags);
+  }
+
+  [Theory]
+  [InlineData("""{"command":"echo hi","timeoutSeconds":10,"name":"  "}""", "Name")]
+  [InlineData("""{"command":"echo hi","timeoutSeconds":10,"description":""}""", "Description")]
+  [InlineData("""{"command":"echo hi","timeoutSeconds":10,"tags":["Backup"]}""", "Tags")]
+  [InlineData("""{"command":"echo hi","timeoutSeconds":10,"tags":["a","b","c","d","e","f","g","h"]}""", "Tags")]
+  public async Task InvalidMetadata_Is400WithFieldKey(string body, string expectedKey)
+  {
+    var key = Guid.CreateVersion7().ToString();
+
+    using var response = await PostAsync(body, key);
+
+    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    var problem = await ReadValidationProblemAsync(response);
+    Assert.Equal(expectedKey, Assert.Single(problem.Errors).Key);
+    Assert.Equal(0, await CountJobsAsync(key));
+  }
 }

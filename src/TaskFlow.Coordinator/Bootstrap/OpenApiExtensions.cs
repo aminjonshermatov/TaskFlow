@@ -38,7 +38,8 @@ internal static class OpenApiExtensions
           {
             if (parameter is { In: ParameterLocation.Query, Name: StatusName, Schema: OpenApiSchema schema })
             {
-              schema.Enum = OpenApiEnums.Nodes(JobStatus.All, nullable: false);
+              var values = schema.Items as OpenApiSchema ?? schema;
+              values.Enum = OpenApiEnums.Nodes(JobStatus.All, nullable: false);
             }
           }
 

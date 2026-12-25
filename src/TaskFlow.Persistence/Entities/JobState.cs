@@ -20,6 +20,13 @@ internal sealed class JobStateConfiguration : IEntityTypeConfiguration<JobState>
     builder.HasIndex(jobState => jobState.DueAt).HasFilter("due_at is not null");
     builder.HasIndex(jobState => jobState.IdempotencyKey).IsUnique().HasFilter("idempotency_key is not null");
     builder.HasIndex(jobState => new { jobState.CurrentState, jobState.CorrelationId }).IsDescending(false, true);
+
+    builder.Property(jobState => jobState.Name).HasMaxLength(JobLimits.NameMaxLength);
+    builder.Property(jobState => jobState.Description).HasMaxLength(JobLimits.DescriptionMaxLength);
+    builder.Property(jobState => jobState.Tags).HasDefaultValueSql("'{}'::text[]");
+    builder.HasIndex(jobState => jobState.Tags).HasMethod("gin");
+    builder.HasIndex(jobState => jobState.Name).HasMethod("gin").HasOperators("gin_trgm_ops");
+    builder.HasIndex(jobState => jobState.Command).HasMethod("gin").HasOperators("gin_trgm_ops");
   }
 }
 
@@ -29,6 +36,9 @@ public sealed class JobState : SagaStateMachineInstance
   public string CurrentState { get; set; } = null!;
 
   public string Command { get; set; } = null!;
+  public string? Name { get; set; }
+  public string? Description { get; set; }
+  public string[] Tags { get; set; } = [];
   public DateTimeOffset StartAt { get; set; }
   public int TimeoutSeconds { get; set; }
   public int MaxAttempts { get; set; } = 1;
