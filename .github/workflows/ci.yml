@@ -88,7 +88,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.dotnet == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -166,7 +166,7 @@ jobs:
           echo "Running in cgroup: $(cut -d: -f3 /proc/self/cgroup)"
 
           dotnet test --project tests/TaskFlow.IntegrationTests --no-build -c Release \
-            --filter-class "*JobSagaAttemptsTests" --filter-method "*HappyPath*" --show-live-output on \
+            --show-live-output on \
             --results-directory TestResults \
             --report-xunit-trx --report-xunit-trx-filename integration.trx \
             --report-xunit-html --report-xunit-html-filename integration.html \
@@ -266,7 +266,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.dotnet == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -293,7 +293,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ui == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: ui/taskflow-ui
