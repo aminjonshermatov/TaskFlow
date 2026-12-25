@@ -109,7 +109,6 @@ export default class NewJobPage {
 
   private readonly editorSettings = inject(EditorSettings);
 
-  // The template is read once: editing it in the settings must not reset a form being filled in.
   private readonly initialDraft = computed(() => {
     const clone = this.clone();
     return clone.kind === 'ready'
