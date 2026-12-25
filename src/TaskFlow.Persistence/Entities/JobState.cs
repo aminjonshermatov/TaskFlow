@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Runs;
 
 namespace TaskFlow.Persistence.Entities;
 
@@ -27,6 +28,11 @@ internal sealed class JobStateConfiguration : IEntityTypeConfiguration<JobState>
     builder.HasIndex(jobState => jobState.Tags).HasMethod("gin");
     builder.HasIndex(jobState => jobState.Name).HasMethod("gin").HasOperators("gin_trgm_ops");
     builder.HasIndex(jobState => jobState.Command).HasMethod("gin").HasOperators("gin_trgm_ops");
+
+    builder.HasOne<RunState>().WithMany().HasForeignKey(jobState => jobState.RunId);
+    builder.HasIndex(jobState => new { jobState.RunId, jobState.TaskKey }).IsUnique().HasFilter("run_id is not null");
+    builder.HasIndex(jobState => jobState.CorrelationId).IsDescending().HasFilter("run_id is null").HasDatabaseName("ix_jobs_standalone");
+    builder.Property(jobState => jobState.TaskKey).HasMaxLength(RunLimits.TaskKeyMaxLength);
   }
 }
 
@@ -52,6 +58,10 @@ public sealed class JobState : SagaStateMachineInstance
   public string? IdempotencyKey { get; set; }
   public byte[]? RequestHash { get; set; }
   public string? TraceParent { get; set; }
+
+  public Guid? RunId { get; set; }
+  public string? TaskKey { get; set; }
+  public TriggerRule? TriggerRule { get; set; }
 
   public DateTimeOffset CreatedAt { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }

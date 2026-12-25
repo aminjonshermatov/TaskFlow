@@ -1,0 +1,42 @@
+using MassTransit;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+using TaskFlow.Contracts.Jobs;
+
+namespace TaskFlow.Persistence.Entities;
+
+internal sealed class RunStateConfiguration : IEntityTypeConfiguration<RunState>
+{
+  public void Configure(EntityTypeBuilder<RunState> builder)
+  {
+    builder.ToTable("runs");
+
+    builder.HasKey(run => run.CorrelationId);
+    builder.HasIndex(run => run.IdempotencyKey).IsUnique().HasFilter("idempotency_key is not null");
+    builder.HasIndex(run => new { run.CurrentState, run.CorrelationId }).IsDescending(false, true);
+
+    builder.Property(run => run.Name).HasMaxLength(JobLimits.NameMaxLength);
+  }
+}
+
+public sealed class RunState : SagaStateMachineInstance
+{
+  public Guid CorrelationId { get; set; }
+  public string CurrentState { get; set; } = null!;
+
+  public string? Name { get; set; }
+
+  public string? IdempotencyKey { get; set; }
+  public byte[]? RequestHash { get; set; }
+  public string? TraceParent { get; set; }
+
+  public DateTimeOffset? CancelRequestedAt { get; set; }
+  public DateTimeOffset CreatedAt { get; set; }
+  public DateTimeOffset? FinishedAt { get; set; }
+  public DateTimeOffset UpdatedAt { get; set; }
+
+  public List<RunTask> Tasks { get; set; } = [];
+  public List<JobEdge> Edges { get; set; } = [];
+}
