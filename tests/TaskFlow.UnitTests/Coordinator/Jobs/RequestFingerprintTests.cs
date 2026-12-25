@@ -109,4 +109,41 @@ public sealed class RequestFingerprintTests
   {
     AssertDifferent(Request(), Request() with { StartAt = StartAtUtc.AddTicks(1) });
   }
+
+  // Version 2 is stored for requests with name, description or tags: never update this value either.
+  [Fact]
+  public void CanonicalFormWithMetadataIsStable()
+  {
+    var hash = RequestFingerprint.Compute(
+        Request(Retry("lost", "failed")) with { Name = "Nightly backup", Description = "Copies /data.", Tags = ["nightly", "backup"] });
+
+    Assert.Equal(
+        "00315C7EE40D795A94E40320495646DC6F9BBB1D838370AFDBCEA62F18D9F65A",
+        Convert.ToHexString(hash));
+  }
+
+  [Fact]
+  public void EachMetadataFieldAffectsFingerprint()
+  {
+    var baseline = Request() with { Name = "a", Description = "b", Tags = ["c"] };
+
+    AssertDifferent(Request(), Request() with { Name = "a" });
+    AssertDifferent(Request(), Request() with { Description = "b" });
+    AssertDifferent(Request(), Request() with { Tags = ["c"] });
+    AssertDifferent(baseline, baseline with { Name = "A" });
+    AssertDifferent(baseline, baseline with { Description = "b " });
+    AssertDifferent(baseline, baseline with { Tags = ["c", "d"] });
+  }
+
+  [Fact]
+  public void TagOrderDoesNotMatter()
+  {
+    AssertSame(Request() with { Tags = ["backup", "nightly"] }, Request() with { Tags = ["nightly", "backup"] });
+  }
+
+  [Fact]
+  public void MissingTagsDifferFromEmptyTags()
+  {
+    AssertDifferent(Request(), Request() with { Tags = [] });
+  }
 }

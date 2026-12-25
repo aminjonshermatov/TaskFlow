@@ -34,6 +34,9 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
       CorrelationId = Guid.CreateVersion7(now),
       CurrentState = JobStatus.Scheduled,
       Command = command.Command,
+      Name = command.Name,
+      Description = command.Description,
+      Tags = command.Tags ?? [],
       TimeoutSeconds = command.TimeoutSeconds,
       BackoffSeconds = command.BackoffSeconds,
       MaxAttempts = command.MaxAttempts,
@@ -73,11 +76,12 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
     var inserted = await dbContext.Database
       .SqlQuery<Guid>($"""
         insert into jobs (
-          correlation_id, current_state, command, start_at, due_at,
+          correlation_id, current_state, command, name, description, tags, start_at, due_at,
           timeout_seconds, max_attempts, retry_on, backoff_seconds, current_attempt,
           idempotency_key, request_hash, trace_parent, created_at, updated_at)
         values (
-          {job.CorrelationId}, {job.CurrentState}, {job.Command}, {job.StartAt}, {job.DueAt},
+          {job.CorrelationId}, {job.CurrentState}, {job.Command}, {job.Name}, {job.Description}, {job.Tags},
+          {job.StartAt}, {job.DueAt},
           {job.TimeoutSeconds}, {job.MaxAttempts}, {(int)job.RetryOn}, {job.BackoffSeconds}, {job.CurrentAttempt},
           {job.IdempotencyKey}, {job.RequestHash}, {job.TraceParent}, {job.CreatedAt}, {job.UpdatedAt})
         on conflict do nothing

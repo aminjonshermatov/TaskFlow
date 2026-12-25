@@ -45,8 +45,16 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
     var parameters = list.GetProperty("parameters").EnumerateArray()
       .ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("schema"));
     Assert.Equal("integer", parameters["limit"].GetProperty("type").GetString());
-    Assert.Contains("timed_out", EnumValues(parameters["status"]));
+    Assert.Equal("array", parameters["status"].GetProperty("type").GetString());
+    Assert.Contains("timed_out", EnumValues(parameters["status"].GetProperty("items")));
+    Assert.Equal("array", parameters["tag"].GetProperty("type").GetString());
+    Assert.Equal("date-time", parameters["createdFrom"].GetProperty("format").GetString());
     Assert.True(list.GetProperty("responses").TryGetProperty("503", out _));
+
+    var tags = root.GetProperty("paths").GetProperty("/api/jobs/tags").GetProperty("get");
+    Assert.Contains(tags.GetProperty("parameters").EnumerateArray(), p => p.GetProperty("name").GetString() == "q");
+    var request = root.GetProperty("components").GetProperty("schemas").GetProperty("SubmitJobHttpRequest").GetProperty("properties");
+    Assert.Equal(7, request.GetProperty("tags").GetProperty("maxItems").GetInt32());
   }
 
   [Fact]

@@ -8,4 +8,7 @@ public sealed record SubmitJobCommand(
   int TimeoutSeconds,
   int MaxAttempts,
   RetryOn RetryOn,
-  int BackoffSeconds);
+  int BackoffSeconds,
+  string? Name = null,
+  string? Description = null,
+  string[]? Tags = null);

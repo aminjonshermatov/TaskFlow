@@ -34,6 +34,7 @@ public sealed class TaskFlowDbContext(DbContextOptions<TaskFlowDbContext> option
   protected override void OnModelCreating(ModelBuilder modelBuilder)
   {
     base.OnModelCreating(modelBuilder);
+    modelBuilder.HasPostgresExtension("pg_trgm");
     modelBuilder.ApplyConfigurationsFromAssembly(typeof(TaskFlowDbContext).Assembly);
     modelBuilder.AddInboxStateEntity();
     modelBuilder.AddOutboxStateEntity();

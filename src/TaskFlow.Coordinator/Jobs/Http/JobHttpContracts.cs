@@ -20,7 +20,13 @@ public sealed record SubmitJobHttpRequest(
   [property: Range(JobLimits.TimeoutSecondsMin, JobLimits.TimeoutSecondsMax)]
   int TimeoutSeconds,
   DateTimeOffset? StartAt = null,
-  RetryHttpRequest? Retry = null)
+  RetryHttpRequest? Retry = null,
+  [property: MaxLength(JobLimits.NameMaxLength)]
+  string? Name = null,
+  [property: MaxLength(JobLimits.DescriptionMaxLength)]
+  string? Description = null,
+  [property: MaxLength(JobLimits.MaxTags)]
+  string[]? Tags = null)
 {
   public static bool TryToCommand(
     SubmitJobHttpRequest request,
@@ -36,6 +42,21 @@ public sealed record SubmitJobHttpRequest(
     if (request.TimeoutSeconds is < JobLimits.TimeoutSecondsMin or > JobLimits.TimeoutSecondsMax)
     {
       errors["TimeoutSeconds"] = [OutOfRange("Timeout", JobLimits.TimeoutSecondsMin, JobLimits.TimeoutSecondsMax)];
+    }
+
+    if (TextError("Name", request.Name, JobLimits.NameMaxLength, allowLineBreaks: false) is { } nameError)
+    {
+      errors["Name"] = [nameError];
+    }
+
+    if (TextError("Description", request.Description, JobLimits.DescriptionMaxLength, allowLineBreaks: true) is { } descriptionError)
+    {
+      errors["Description"] = [descriptionError];
+    }
+
+    if (request.Tags is not null && JobTags.Validate(request.Tags) is { } tagsError)
+    {
+      errors["Tags"] = [tagsError];
     }
 
     RetryOn? retryOn = null;
@@ -84,12 +105,41 @@ public sealed record SubmitJobHttpRequest(
       TimeoutSeconds: request.TimeoutSeconds,
       MaxAttempts: request.Retry?.MaxAttempts ?? 1,
       RetryOn: retryOn ?? RetryOn.Lost,
-      BackoffSeconds: request.Retry?.BackoffSeconds ?? 0);
+      BackoffSeconds: request.Retry?.BackoffSeconds ?? 0,
+      Name: request.Name,
+      Description: request.Description,
+      Tags: request.Tags);
     return true;
   }
 
   private static string OutOfRange(string field, int min, int max) =>
     $"{field} must be between {min} and {max}.";
+
+  private static string? TextError(string field, string? value, int maxLength, bool allowLineBreaks)
+  {
+    if (value is null)
+    {
+      return null;
+    }
+    if (string.IsNullOrWhiteSpace(value))
+    {
+      return $"{field} must not be empty or whitespace; omit it instead.";
+    }
+    if (value.Length > maxLength)
+    {
+      return $"{field} must be at most {maxLength} characters.";
+    }
+    foreach (var c in value)
+    {
+      if (char.IsControl(c) && !(allowLineBreaks && c is '\n' or '\r' or '\t'))
+      {
+        return allowLineBreaks
+          ? $"{field} must not contain control characters other than line breaks and tabs."
+          : $"{field} must not contain control characters or line breaks.";
+      }
+    }
+    return null;
+  }
 }
 
 public sealed record RetryHttpResponse(
@@ -100,6 +150,9 @@ public sealed record RetryHttpResponse(
 public sealed record JobHttpResponse(
     Guid Id,
     string Command,
+    string? Name,
+    string? Description,
+    IReadOnlyList<string> Tags,
     int TimeoutSeconds,
     RetryHttpResponse Retry,
     int CurrentAttempt,
@@ -115,6 +168,9 @@ public sealed record JobHttpResponse(
     job => new(
       Id: job.CorrelationId,
       Command: job.Command,
+      Name: job.Name,
+      Description: job.Description,
+      Tags: job.Tags,
       TimeoutSeconds: job.TimeoutSeconds,
       Retry: new RetryHttpResponse(
         MaxAttempts: job.MaxAttempts,
@@ -166,6 +222,10 @@ public sealed record JobAttemptHttpResponse(
     _ => throw new ArgumentOutOfRangeException(nameof(result), result, null),
   };
 }
+
+public sealed record JobTagHttpResponse(
+  string Tag,
+  int Count);
 
 public sealed record JobPageHttpResponse(
   IReadOnlyList<JobHttpResponse> Items,
