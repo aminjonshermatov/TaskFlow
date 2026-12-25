@@ -47,6 +47,7 @@
       </button>
     }
     <span class="tf-log-terminal__spacer"></span>
+    <tf-log-export [jobId]="jobId()" [attempt]="store.attempt()" [withTime]="showTime()" />
     <span class="tf-visually-hidden" role="status">
       @if (store.endStatus(); as status) {
         <span i18n="@@logTerminal.endAnnounce">Поток логов закрыт: {{ statusLabel(status) }}</span>
@@ -88,12 +89,28 @@
             @switch (row.kind) {
               @case ('line') {
                 <span class="tf-log-terminal__time">{{ time(row.line.ts) }}</span>
-                <span
-                  class="tf-log-terminal__text"
-                  [class.tf-log-terminal__text--stderr]="row.line.stream === 'stderr'"
-                  [attr.title]="row.line.text.length > maxChars ? row.line.text : null"
-                  >{{ row.text }}</span
-                >
+                @if (row.segments; as segments) {
+                  <span
+                    class="tf-log-terminal__text"
+                    [class.tf-log-terminal__text--stderr]="row.line.stream === 'stderr'"
+                    [attr.title]="row.title"
+                  >
+                    @for (segment of segments; track $index) {
+                      <span
+                        [class]="segment.className"
+                        [attr.style]="segment.style"
+                        [textContent]="segment.text"
+                      ></span>
+                    }
+                  </span>
+                } @else {
+                  <span
+                    class="tf-log-terminal__text"
+                    [class.tf-log-terminal__text--stderr]="row.line.stream === 'stderr'"
+                    [attr.title]="row.title"
+                    [textContent]="row.text"
+                  ></span>
+                }
               }
               @case ('end') {
                 <span i18n="@@logTerminal.end"

@@ -12,13 +12,18 @@ export interface EditorSettingsValue {
   readonly indentWithTabs: boolean;
   readonly keymap: EditorKeymap;
   readonly autocomplete: boolean;
+  readonly template: string;
 }
+
+export const DEFAULT_COMMAND_TEMPLATE =
+  'set -euo pipefail\nexport PATH="$HOME/.local/bin:$PATH"\n\n';
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettingsValue = {
   tabSize: 4,
   indentWithTabs: true,
   keymap: 'default',
   autocomplete: true,
+  template: DEFAULT_COMMAND_TEMPLATE,
 };
 
 export const EDITOR_SETTINGS_KEY = 'tf.editor-settings';
@@ -68,6 +73,8 @@ export function parseEditorSettings(raw: string | null): EditorSettingsValue {
       typeof stored.autocomplete === 'boolean'
         ? stored.autocomplete
         : DEFAULT_EDITOR_SETTINGS.autocomplete,
+    template:
+      typeof stored.template === 'string' ? stored.template : DEFAULT_EDITOR_SETTINGS.template,
   };
 }
 

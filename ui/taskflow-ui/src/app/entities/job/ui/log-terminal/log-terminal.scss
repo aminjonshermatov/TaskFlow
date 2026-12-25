@@ -1,8 +1,48 @@
+@use 'font';
+
 :host {
+  --tf-log-background: #1b1d23;
+  --tf-log-stdout: #d4d7dd;
+  --tf-log-stderr: #ff8a80;
+  --tf-log-muted: #7d838f;
+  --tf-log-border: #30343c;
+  --tf-ansi-0: #1b1d23;
+  --tf-ansi-1: #e5534b;
+  --tf-ansi-2: #57ab5a;
+  --tf-ansi-3: #c69026;
+  --tf-ansi-4: #539bf5;
+  --tf-ansi-5: #b083f0;
+  --tf-ansi-6: #39c5cf;
+  --tf-ansi-7: #c5cad3;
+  --tf-ansi-8: #636e7b;
+  --tf-ansi-9: #ff938a;
+  --tf-ansi-10: #6bc46d;
+  --tf-ansi-11: #daaa3f;
+  --tf-ansi-12: #6cb6ff;
+  --tf-ansi-13: #dcbdfb;
+  --tf-ansi-14: #56d4dd;
+  --tf-ansi-15: #f0f3f6;
+
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+
+.tf-ansi--bold {
+  font-weight: 700;
+}
+
+.tf-ansi--dim {
+  opacity: 0.6;
+}
+
+.tf-ansi--italic {
+  font-style: italic;
+}
+
+.tf-ansi--underline {
+  text-decoration: underline;
 }
 
 .tf-log-terminal__tabs {
@@ -81,12 +121,25 @@
 
 .tf-log-terminal__viewport {
   height: 28rem;
-  border: 1px solid var(--mat-sys-outline-variant);
+  padding-block: 0.5rem;
+  border: 1px solid var(--tf-log-border);
   border-radius: var(--mat-sys-corner-small);
   background: var(--tf-log-background);
   color: var(--tf-log-stdout);
-  font-family: var(--tf-font-mono);
+  color-scheme: dark;
+  font-family: 'JetBrains Mono Variable', var(--tf-font-mono);
   font-size: 0.8125rem;
+  font-variant-ligatures: none;
+  scrollbar-color: var(--tf-log-muted) transparent;
+}
+
+.tf-log-terminal__viewport ::selection {
+  background: rgb(108 182 255 / 35%);
+}
+
+.tf-log-terminal__viewport:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: 2px;
 }
 
 .tf-log-terminal__viewport {
@@ -117,14 +170,14 @@
 
 .tf-log-terminal__row--meta {
   justify-content: center;
-  color: var(--mat-sys-on-surface-variant);
+  color: var(--tf-log-muted);
 }
 
 .tf-log-terminal__time {
   flex: none;
   margin-inline-end: 2ch;
   font-variant-numeric: tabular-nums;
-  color: var(--mat-sys-on-surface-variant);
+  color: var(--tf-log-muted);
   user-select: none;
 }
 
@@ -140,7 +193,7 @@
   position: absolute;
   inset: 3.5rem 0 auto;
   margin: 0;
-  color: var(--mat-sys-on-surface-variant);
+  color: var(--tf-log-muted);
   font: var(--mat-sys-body-medium);
   text-align: center;
   pointer-events: none;

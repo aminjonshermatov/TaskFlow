@@ -17,6 +17,7 @@ import contentCopy from '@material-symbols/svg-400/outlined/content_copy.svg';
 import controlPointDuplicate from '@material-symbols/svg-400/outlined/control_point_duplicate.svg';
 import darkMode from '@material-symbols/svg-400/outlined/dark_mode.svg';
 import dns from '@material-symbols/svg-400/outlined/dns.svg';
+import download from '@material-symbols/svg-400/outlined/download.svg';
 import error from '@material-symbols/svg-400/outlined/error.svg';
 import hourglassTop from '@material-symbols/svg-400/outlined/hourglass_top.svg';
 import info from '@material-symbols/svg-400/outlined/info.svg';
@@ -43,6 +44,7 @@ const ICONS: Readonly<Record<string, string>> = {
   control_point_duplicate: controlPointDuplicate,
   dark_mode: darkMode,
   dns,
+  download,
   error,
   hourglass_top: hourglassTop,
   info,

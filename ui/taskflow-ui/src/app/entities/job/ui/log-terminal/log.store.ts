@@ -30,6 +30,7 @@ import {
   reattach,
   sortLines,
 } from '../../model/log-window';
+import { EXPORT_PAGE_SIZE, archivedLines, withLoaded } from '../../model/log-export';
 
 export const LOG_PAGE_SIZE = 500;
 export const MAX_CATCH_UP_PAGES = Math.ceil(MAX_LOG_LINES / LOG_PAGE_SIZE);
@@ -314,6 +315,35 @@ export const LogStore = signalStore(
           ),
         ),
         loadOlder,
+        async exportLines(attempt?: number): Promise<readonly LogLine[]> {
+          const id = store.jobId();
+          if (id === null) {
+            return [];
+          }
+          const archived = await archivedLines(
+            (before) =>
+              firstValueFrom(
+                api.invoke(
+                  getJobLogs,
+                  {
+                    jobId: id,
+                    limit: EXPORT_PAGE_SIZE,
+                    ...(before === undefined
+                      ? {}
+                      : { beforeAttempt: before.attempt, beforeSeq: before.seq }),
+                  },
+                  SHOWS_OWN_ERRORS,
+                ),
+              ),
+            attempt,
+          );
+          const window = store.window();
+          return withLoaded(
+            archived,
+            [...window.lines, ...window.tail, ...store._recent()],
+            attempt,
+          );
+        },
         selectAttempt(attempt: number): void {
           const id = store.jobId();
           if (attempt === store.attempt()) {
