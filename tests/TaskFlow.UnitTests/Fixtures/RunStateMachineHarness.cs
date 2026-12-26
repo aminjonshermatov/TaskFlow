@@ -2,6 +2,8 @@ using MassTransit;
 using MassTransit.Testing;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 
 using TaskFlow.Contracts.Runs;
@@ -34,6 +36,8 @@ public sealed class RunStateMachineHarness : IAsyncDisposable
 
   public FakeTimeProvider Time { get; }
 
+  public FakeLogCollector Logs => _provider.GetRequiredService<FakeLogger<RunStateMachine>>().Collector;
+
   public static async Task<RunStateMachineHarness> StartAsync()
   {
     var time = new FakeTimeProvider();
@@ -46,6 +50,8 @@ public sealed class RunStateMachineHarness : IAsyncDisposable
         cfg.AddSagaStateMachine<RunStateMachine, RunState>().InMemoryRepository();
       })
       .AddSingleton<TimeProvider>(time)
+      .AddSingleton<FakeLogger<RunStateMachine>>()
+      .AddSingleton<ILogger<RunStateMachine>>(sp => sp.GetRequiredService<FakeLogger<RunStateMachine>>())
       .AddMetrics()
       .AddJobMetrics()
       .BuildServiceProvider(validateScopes: true);

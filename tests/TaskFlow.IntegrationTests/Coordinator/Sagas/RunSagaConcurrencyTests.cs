@@ -73,8 +73,12 @@ public sealed class RunSagaConcurrencyTests(InfraFixture infra)
     {
       runs.Add(await SeedAsync(first.Services));
     }
+    var firstCompleted = new CompletedCounter();
+    var secondCompleted = new CompletedCounter();
     first.Services.GetRequiredService<IBus>().ConnectConsumeObserver(unblocks);
     second.Services.GetRequiredService<IBus>().ConnectConsumeObserver(unblocks);
+    first.Services.GetRequiredService<IBus>().ConnectConsumeObserver(firstCompleted);
+    second.Services.GetRequiredService<IBus>().ConnectConsumeObserver(secondCompleted);
 
     await Task.WhenAll(first.StartAsync(Ct), second.StartAsync(Ct));
     try
@@ -98,6 +102,8 @@ public sealed class RunSagaConcurrencyTests(InfraFixture infra)
       Assert.Equal(2 * Runs, completed);
       await Task.Delay(TimeSpan.FromSeconds(1), Ct);
       Assert.All(children, child => Assert.Equal(1, unblocks.For(child)));
+      Assert.SkipWhen(firstCompleted.Count == 0 || secondCompleted.Count == 0,
+        $"JobCompleted went to one coordinator only ({firstCompleted.Count} / {secondCompleted.Count}), so the cross-coordinator race was not exercised");
     }
     finally
     {
@@ -136,6 +142,26 @@ file sealed class UnblockCounter : IConsumeObserver
     if (context.Message is UnblockJob unblock)
     {
       _byJob.AddOrUpdate(unblock.JobId, 1, (_, n) => n + 1);
+    }
+    return Task.CompletedTask;
+  }
+
+  public Task ConsumeFault<T>(ConsumeContext<T> context, Exception exception) where T : class => Task.CompletedTask;
+}
+
+file sealed class CompletedCounter : IConsumeObserver
+{
+  private int _count;
+
+  public int Count => Volatile.Read(ref _count);
+
+  public Task PreConsume<T>(ConsumeContext<T> context) where T : class => Task.CompletedTask;
+
+  public Task PostConsume<T>(ConsumeContext<T> context) where T : class
+  {
+    if (context.Message is JobCompleted)
+    {
+      Interlocked.Increment(ref _count);
     }
     return Task.CompletedTask;
   }

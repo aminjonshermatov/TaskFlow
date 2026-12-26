@@ -49,7 +49,7 @@ internal static class ServiceCollectionExtensions
 
   extension(IBusRegistrationConfigurator configurator)
   {
-    public IBusRegistrationConfigurator AddJobSaga()
+    public IBusRegistrationConfigurator AddSagas()
     {
       configurator.AddJobMetrics();
       configurator

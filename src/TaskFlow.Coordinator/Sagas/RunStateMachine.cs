@@ -8,7 +8,7 @@ using TaskFlow.Persistence.Entities;
 
 namespace TaskFlow.Coordinator.Sagas;
 
-public sealed class RunStateMachine : MassTransitStateMachine<RunState>
+public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
 {
   private readonly State _running; public State Running => _running;
   private readonly State _succeeded; public State Succeeded => _succeeded;
@@ -18,7 +18,7 @@ public sealed class RunStateMachine : MassTransitStateMachine<RunState>
   public Event<JobCompleted> JobCompleted { get; private set; } = null!;
   public Event<CancelRunRequested> CancelRunRequested { get; private set; } = null!;
 
-  public RunStateMachine(TimeProvider timeProvider)
+  public RunStateMachine(TimeProvider timeProvider, ILogger<RunStateMachine> logger)
   {
     _running = State(RunStatus.Running);
     _succeeded = State(RunStatus.Succeeded);
@@ -42,7 +42,7 @@ public sealed class RunStateMachine : MassTransitStateMachine<RunState>
 
     During(Running,
       When(JobCompleted)
-        .ThenAsync(ctx => RecordAsync(ctx, timeProvider.GetUtcNow()))
+        .ThenAsync(ctx => RecordAsync(ctx, timeProvider.GetUtcNow(), logger))
         .If(ctx => IsComplete(ctx.Saga), finished => finished
           .Then(ctx => Complete(ctx.Saga, timeProvider.GetUtcNow()))
           .IfElse(ctx => ctx.Saga.CancelRequestedAt is not null,
@@ -56,11 +56,17 @@ public sealed class RunStateMachine : MassTransitStateMachine<RunState>
     During(Succeeded, Failed, Canceled, Ignore(JobCompleted), Ignore(CancelRunRequested));
   }
 
-  private static async Task RecordAsync(BehaviorContext<RunState, JobCompleted> ctx, DateTimeOffset now)
+  private static async Task RecordAsync(BehaviorContext<RunState, JobCompleted> ctx, DateTimeOffset now, ILogger logger)
   {
     var run = ctx.Saga;
     var completed = run.Tasks.Find(task => task.JobId == ctx.Message.JobId);
-    if (completed is null || completed.Status is not null)
+    if (completed is null)
+    {
+      LogUnknownTask(logger, run.CorrelationId, ctx.Message.JobId);
+      return;
+    }
+
+    if (completed.Status is not null)
     {
       return;
     }
@@ -69,15 +75,17 @@ public sealed class RunStateMachine : MassTransitStateMachine<RunState>
     run.UpdatedAt = now;
 
     var tasks = run.Tasks.ToDictionary(task => task.JobId);
-    foreach (var childId in run.Edges.Where(edge => edge.ParentId == completed.JobId).Select(edge => edge.ChildId))
+    var childrenOf = run.Edges.ToLookup(edge => edge.ParentId, edge => edge.ChildId);
+    var parentsOf = run.Edges.ToLookup(edge => edge.ChildId, edge => edge.ParentId);
+    foreach (var childId in childrenOf[completed.JobId])
     {
-      var child = tasks[childId];
+      var child = TaskOf(tasks, run, childId);
       if (child.Released || child.Status is not null)
       {
         continue;
       }
 
-      var parents = run.Edges.Where(edge => edge.ChildId == childId).Select(edge => tasks[edge.ParentId].Status).ToList();
+      var parents = parentsOf[childId].Select(parentId => TaskOf(tasks, run, parentId).Status).ToList();
       var decision = TriggerRules.Decide(child.TriggerRule, parents);
       if (decision == TriggerDecision.Wait)
       {
@@ -92,11 +100,11 @@ public sealed class RunStateMachine : MassTransitStateMachine<RunState>
 
       if (decision == TriggerDecision.Start)
       {
-        await ctx.Publish(new UnblockJob(childId));
+        await ctx.Publish(new UnblockJob(childId), ctx.CancellationToken);
       }
       else
       {
-        await ctx.Publish(new SkipJob(childId));
+        await ctx.Publish(new SkipJob(childId), ctx.CancellationToken);
       }
     }
   }
@@ -112,9 +120,17 @@ public sealed class RunStateMachine : MassTransitStateMachine<RunState>
 
     foreach (var task in run.Tasks.Where(task => task.Status is null))
     {
-      await ctx.Publish(new CancelJobRequested(task.JobId));
+      await ctx.Publish(new CancelJobRequested(task.JobId), ctx.CancellationToken);
     }
   }
+
+  private static RunTask TaskOf(Dictionary<Guid, RunTask> tasks, RunState run, Guid jobId) =>
+    tasks.TryGetValue(jobId, out var task)
+      ? task
+      : throw new InvalidOperationException($"Run {run.CorrelationId} has an edge to job {jobId}, which is not one of its tasks.");
+
+  [LoggerMessage(1, LogLevel.Warning, "JobCompleted for job {JobId}, which is not a task of run {RunId}; ignored.")]
+  private static partial void LogUnknownTask(ILogger logger, Guid runId, Guid jobId);
 
   private static bool IsComplete(RunState run) => run.Tasks.TrueForAll(task => task.Status is not null);
 

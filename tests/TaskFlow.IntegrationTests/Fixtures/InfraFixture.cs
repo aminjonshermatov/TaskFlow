@@ -104,7 +104,7 @@ public sealed class InfraFixture : IAsyncLifetime
 
     builder.AddServiceDefaults();
     builder.AddPostgres();
-    builder.AddMessaging(c => c.AddJobSaga());
+    builder.AddMessaging(c => c.AddSagas());
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddOptions<MassTransitHostOptions>().Configure(ops => ops.WaitUntilStarted = true);
     configureServices?.Invoke(builder.Services);

@@ -27,7 +27,6 @@ public sealed class RunStateMachineTests
     Assert.True(await h.Harness.Consumed.Any<JobCompleted>(x => x.Context.MessageId == messageId, Ct));
   }
 
-  private static Task SettleAsync() => System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(500), Ct);
 
   private static async Task CancelRunAsync(RunStateMachineHarness h, SeededRun run)
   {
@@ -48,7 +47,7 @@ public sealed class RunStateMachineTests
 
   private static async Task AssertStillBlockedAsync(RunStateMachineHarness h, SeededRun run, string key)
   {
-    await SettleAsync();
+    Assert.False(Run(h, run).Tasks.Single(t => t.TaskKey == key).Released);
     Assert.Equal(run[key], await h.Jobs.Exists(run[key], m => m.Blocked));
   }
 
@@ -127,7 +126,6 @@ public sealed class RunStateMachineTests
     Assert.Equal(run["use"], await h.Jobs.Exists(run["use"], m => m.Scheduled));
 
     await CompleteAsync(h, run, "mirror1", "failed");
-    await SettleAsync();
 
     Assert.Equal(1, Published<UnblockJob>(h, m => m.JobId == run["use"]));
     Assert.Equal(0, Published<SkipJob>(h, m => m.JobId == run["use"]));
@@ -156,7 +154,6 @@ public sealed class RunStateMachineTests
 
     Assert.Equal(run["alert"], await h.Jobs.Exists(run["alert"], m => m.Scheduled));
     await CompleteAsync(h, run, "slow", "succeeded");
-    await SettleAsync();
     Assert.Equal(1, Published<UnblockJob>(h, m => m.JobId == run["alert"]));
   }
 
@@ -168,7 +165,6 @@ public sealed class RunStateMachineTests
 
     await CompleteAsync(h, run, "fetch", "succeeded");
     await CompleteAsync(h, run, "fetch", "succeeded");
-    await SettleAsync();
 
     Assert.Equal(1, Published<UnblockJob>(h, m => m.JobId == run["build"]));
   }
@@ -218,7 +214,6 @@ public sealed class RunStateMachineTests
     Assert.Equal(run["build"], await h.Jobs.Exists(run["build"], m => m.Canceled));
 
     await CompleteAsync(h, run, "fetch", "succeeded");
-    await SettleAsync();
 
     Assert.Equal(0, Published<UnblockJob>(h, _ => true));
     Assert.Equal(run.RunId, await h.Runs.Exists(run.RunId, m => m.Canceled));
@@ -234,10 +229,25 @@ public sealed class RunStateMachineTests
 
     await CompleteAsync(h, run, "only", "failed");
     await CancelRunAsync(h, run);
-    await SettleAsync();
 
     Assert.Equal("succeeded", Run(h, run).CurrentState);
     Assert.Empty(h.Harness.Published.Select<Fault<JobCompleted>>(Ct));
     Assert.Empty(h.Harness.Published.Select<Fault<CancelRunRequested>>(Ct));
+  }
+
+  [Fact]
+  public async Task JobCompleted_for_a_job_outside_the_run_is_logged_and_ignored()
+  {
+    await using var h = await RunStateMachineHarness.StartAsync();
+    var run = h.SeedRun(Task("fetch"), Task("build", AllSuccess, "fetch"));
+    var stranger = Guid.CreateVersion7();
+
+    await h.Harness.Bus.Publish(new JobCompleted(run.RunId, stranger, "succeeded"), Ct);
+    Assert.True(await h.Harness.Consumed.Any<JobCompleted>(x => x.Context.Message.JobId == stranger, Ct));
+
+    Assert.All(Run(h, run).Tasks, t => Assert.Null(t.Status));
+    var warning = Assert.Single(h.Logs.GetSnapshot(), r => r.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+      && r.Message.Contains(stranger.ToString(), StringComparison.Ordinal));
+    Assert.Contains(run.RunId.ToString(), warning.Message, StringComparison.Ordinal);
   }
 }

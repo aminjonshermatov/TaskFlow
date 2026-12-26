@@ -18,7 +18,7 @@ internal sealed class RunStateSagaDefinition : SagaDefinition<RunState>
     {
       rabbit.SetQuorumQueue();
     }
-    endpointConfigurator.UseMessageRetry(JobStateRetryPolicy.Configure);
+    endpointConfigurator.UseMessageRetry(SagaRetryPolicy.Configure);
     endpointConfigurator.UsePartitioner(RunPartitions, context => context.CorrelationId ?? Guid.Empty);
     endpointConfigurator.UseEntityFrameworkOutbox<TaskFlowDbContext>(ctx);
   }
