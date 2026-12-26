@@ -13,12 +13,18 @@ internal static class JobStatus
   public const string Lost = "lost";
   public const string Retrying = "retrying";
   public const string Canceled = "canceled";
+  public const string Blocked = "blocked";
+  public const string UpstreamFailed = "upstream_failed";
 
   public static readonly FrozenSet<string> All = FrozenSet.Create(
     StringComparer.Ordinal,
-    Scheduled, Queued, Running, Succeeded, Failed, TimedOut, Lost, Retrying, Canceled);
+    Blocked, Scheduled, Queued, Running, Succeeded, Failed, TimedOut, Lost, Retrying, Canceled, UpstreamFailed);
 
   public static readonly FrozenSet<string> Terminal = FrozenSet.Create(
+    StringComparer.Ordinal,
+    Succeeded, Failed, TimedOut, Lost, Canceled, UpstreamFailed);
+
+  public static readonly FrozenSet<string> AttemptResults = FrozenSet.Create(
     StringComparer.Ordinal,
     Succeeded, Failed, TimedOut, Lost, Canceled);
 }

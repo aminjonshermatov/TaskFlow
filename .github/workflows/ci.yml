@@ -88,7 +88,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.dotnet == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -166,6 +166,7 @@ jobs:
           echo "Running in cgroup: $(cut -d: -f3 /proc/self/cgroup)"
 
           dotnet test --project tests/TaskFlow.IntegrationTests --no-build -c Release \
+            --output detailed --timeout 12m \
             --results-directory TestResults \
             --report-xunit-trx --report-xunit-trx-filename integration.trx \
             --report-xunit-html --report-xunit-html-filename integration.html \

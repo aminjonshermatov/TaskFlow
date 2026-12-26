@@ -17,7 +17,7 @@ internal static class OpenApiEnums
   public static IReadOnlyDictionary<Type, EnumProperty[]> Properties { get; } = new Dictionary<Type, EnumProperty[]>
   {
     [typeof(JobHttpResponse)] = [new(nameof(JobHttpResponse.Status), JobStatus.All)],
-    [typeof(JobAttemptHttpResponse)] = [new(nameof(JobAttemptHttpResponse.Result), JobStatus.Terminal)],
+    [typeof(JobAttemptHttpResponse)] = [new(nameof(JobAttemptHttpResponse.Result), JobStatus.AttemptResults)],
     [typeof(JobUpdatedHttpResponse)] = [new(nameof(JobUpdatedHttpResponse.Status), JobStatus.All)],
     [typeof(JobLogEndHttpResponse)] =
     [
