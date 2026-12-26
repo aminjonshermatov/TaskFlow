@@ -1,5 +1,7 @@
 using System.Globalization;
 
+using DotNet.Testcontainers.Containers;
+
 using MassTransit;
 
 using Microsoft.Extensions.Configuration;
@@ -12,8 +14,6 @@ using TaskFlow.Coordinator.Bootstrap;
 using TaskFlow.Persistence;
 using TaskFlow.ServiceDefaults;
 using TaskFlow.ServiceDefaults.Options;
-
-using DotNet.Testcontainers.Containers;
 
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
