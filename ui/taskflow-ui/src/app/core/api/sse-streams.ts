@@ -4,6 +4,7 @@ import { streamJobLogs } from './generated/fn/jobs/stream-job-logs';
 import type { JobLogEndHttpResponse } from './generated/models/job-log-end-http-response';
 import type { JobLogEventHttpResponse } from './generated/models/job-log-event-http-response';
 import type { JobUpdatedHttpResponse } from './generated/models/job-updated-http-response';
+import type { RunUpdatedHttpResponse } from './generated/models/run-updated-http-response';
 
 export interface SseStreamSpec<M> {
   readonly path: string;
@@ -13,6 +14,7 @@ export interface SseStreamSpec<M> {
 
 export interface EventStreamMessages {
   readonly 'job-updated': JobUpdatedHttpResponse;
+  readonly 'run-updated': RunUpdatedHttpResponse;
 }
 
 export interface JobLogStreamMessages {
@@ -22,7 +24,7 @@ export interface JobLogStreamMessages {
 
 export const EVENT_STREAM: SseStreamSpec<EventStreamMessages> = {
   path: streamEvents.PATH,
-  events: ['job-updated'],
+  events: ['job-updated', 'run-updated'],
 };
 
 export function jobLogStream(jobId: string): SseStreamSpec<JobLogStreamMessages> {

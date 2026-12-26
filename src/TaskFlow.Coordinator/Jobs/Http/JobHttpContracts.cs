@@ -115,7 +115,7 @@ public sealed record SubmitJobHttpRequest(
   private static string OutOfRange(string field, int min, int max) =>
     $"{field} must be between {min} and {max}.";
 
-  private static string? TextError(string field, string? value, int maxLength, bool allowLineBreaks)
+  internal static string? TextError(string field, string? value, int maxLength, bool allowLineBreaks)
   {
     if (value is null)
     {
@@ -162,6 +162,8 @@ public sealed record JobHttpResponse(
     DateTimeOffset StartAt,
     DateTimeOffset? DueAt,
     DateTimeOffset? FinishedAt,
+    Guid? RunId,
+    string? TaskKey,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<JobAttemptHttpResponse>? Attempts)
 {
@@ -183,6 +185,8 @@ public sealed record JobHttpResponse(
       StartAt: job.StartAt,
       DueAt: job.DueAt,
       FinishedAt: job.FinishedAt,
+      RunId: job.RunId,
+      TaskKey: job.TaskKey,
       Attempts: null);
 
   private static readonly Lazy<Func<JobState, JobHttpResponse>> Compiled = new(() => Projection.Compile());

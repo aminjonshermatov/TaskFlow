@@ -105,15 +105,17 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
     Assert.Equal("Events", Assert.Single(get.GetProperty("tags").EnumerateArray()).GetString());
     var events = get.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("text/event-stream").GetProperty("schema").GetProperty("oneOf");
     Assert.Equal(
-      ["#/components/schemas/JobUpdatedHttpResponse", "#/components/schemas/SsePingHttpResponse"],
+      ["#/components/schemas/JobUpdatedHttpResponse", "#/components/schemas/RunUpdatedHttpResponse", "#/components/schemas/SsePingHttpResponse"],
       events.EnumerateArray().Select(e => e.GetProperty("$ref").GetString()));
 
     Assert.Equal(
-      [("job-updated", "JobUpdatedHttpResponse"), ("ping", "SsePingHttpResponse")],
+      [("job-updated", "JobUpdatedHttpResponse"), ("run-updated", "RunUpdatedHttpResponse"), ("ping", "SsePingHttpResponse")],
       SseEventNames(get.GetProperty("responses").GetProperty("200")));
 
     var update = root.GetProperty("components").GetProperty("schemas").GetProperty("JobUpdatedHttpResponse").GetProperty("properties");
-    Assert.Equal(["jobId", "status", "attempt"], update.EnumerateObject().Select(p => p.Name));
+    Assert.Equal(["jobId", "status", "attempt", "runId"], update.EnumerateObject().Select(p => p.Name));
+    var runUpdate = root.GetProperty("components").GetProperty("schemas").GetProperty("RunUpdatedHttpResponse").GetProperty("properties");
+    Assert.Equal(["runId", "status"], runUpdate.EnumerateObject().Select(p => p.Name));
   }
 
   [Fact]

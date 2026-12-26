@@ -171,9 +171,12 @@ internal static partial class JobLogStreamEndpoint
   {
     try
     {
-      await foreach (var change in subscription.Reader.ReadAllAsync(ct))
+      await foreach (var update in subscription.Reader.ReadAllAsync(ct))
       {
-        await signals.WriteAsync(change, ct);
+        if (update is JobStatusUpdate job)
+        {
+          await signals.WriteAsync(job.Change, ct);
+        }
       }
       if (subscription.End == SubscriptionEnd.Reset)
       {
