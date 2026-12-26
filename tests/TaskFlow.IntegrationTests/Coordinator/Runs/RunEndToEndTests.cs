@@ -2,13 +2,11 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 
-
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Coordinator.Runs.Http;
 using TaskFlow.IntegrationTests.Coordinator.Jobs;
 using TaskFlow.IntegrationTests.Fixtures;
 using TaskFlow.Worker.Execution;
-using TaskFlow.Worker.Logs;
 
 namespace TaskFlow.IntegrationTests.Coordinator.Runs;
 
