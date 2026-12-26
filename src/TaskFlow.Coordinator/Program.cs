@@ -24,7 +24,7 @@ builder.AddServiceDefaults();
 builder.AddPostgres();
 builder.AddMessaging(c =>
 {
-  c.AddJobSaga();
+  c.AddSagas();
   c.AddJobStatusEvents();
   c.AddWorkerHeartbeats();
 });

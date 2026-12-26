@@ -8,7 +8,7 @@ using TaskFlow.Persistence;
 
 namespace TaskFlow.Coordinator.Sagas;
 
-internal static class JobStateRetryPolicy
+internal static class SagaRetryPolicy
 {
   public static void Configure(IRetryConfigurator retry)
   {

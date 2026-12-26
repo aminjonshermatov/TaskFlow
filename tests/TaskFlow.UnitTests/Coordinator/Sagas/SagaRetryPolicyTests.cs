@@ -11,7 +11,7 @@ using TaskFlow.Persistence;
 
 namespace TaskFlow.UnitTests.Coordinator.Sagas;
 
-public sealed class JobStateRetryPolicyTests
+public sealed class SagaRetryPolicyTests
 {
   private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -58,7 +58,7 @@ public sealed class JobStateRetryPolicyTests
       .AddMassTransitTestHarness(cfg =>
       {
         cfg.DisableUsageTelemetry();
-        cfg.AddConsumer<FailOnceConsumer>(c => c.UseMessageRetry(JobStateRetryPolicy.Configure));
+        cfg.AddConsumer<FailOnceConsumer>(c => c.UseMessageRetry(SagaRetryPolicy.Configure));
       })
       .BuildServiceProvider(validateScopes: true);
     var harness = await provider.StartTestHarness();
