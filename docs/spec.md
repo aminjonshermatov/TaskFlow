@@ -1827,7 +1827,7 @@ Idempotency-Key: …            (один ключ на весь run)
 ```
 
 - **Задача** — тело `POST /api/jobs` (§7: `command`, `timeoutSeconds`, `retry`, `startAt`, `name`, `description`, `tags` с теми же границами) плюс `key`, `dependsOn` и `triggerRule` (`all_success` по умолчанию, `all_done`, `any_success`, `any_done`; §15.5). `name` задачи по умолчанию — её `key`.
-- **Валидация до вставки** (→ `400` ProblemDetails с путём поля, например `tasks[3].dependsOn[0]`):
+- **Валидация до вставки** (→ `400` ProblemDetails с путём поля, например `Tasks[3].DependsOn[0]` — PascalCase, как ключи ошибок `POST /api/jobs`):
   - `key` — 1–64 символа `[a-z0-9_-]`, уникален в run-е;
   - `dependsOn` ссылается только на ключи этого run-а, без повторов и без ссылки на себя;
   - **циклов нет** — сортировка Кана: если в порядок попали не все задачи, оставшиеся образуют цикл, их ключи — в ответе;
