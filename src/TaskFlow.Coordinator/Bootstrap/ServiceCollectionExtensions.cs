@@ -62,6 +62,15 @@ internal static class ServiceCollectionExtensions
           r.CustomizeQuery(query => query.Include(job => job.Attempts));
         });
       configurator
+        .AddSagaStateMachine<RunStateMachine, RunState, RunStateSagaDefinition>()
+        .EntityFrameworkRepository(r =>
+        {
+          r.ConcurrencyMode = ConcurrencyMode.Pessimistic;
+          r.ExistingDbContext<TaskFlowDbContext>();
+          r.UsePostgres();
+          r.CustomizeQuery(query => query.Include(run => run.Tasks).Include(run => run.Edges).AsSplitQuery());
+        });
+      configurator
         .AddEntityFrameworkOutbox<TaskFlowDbContext>(options =>
         {
           options.UsePostgres();
