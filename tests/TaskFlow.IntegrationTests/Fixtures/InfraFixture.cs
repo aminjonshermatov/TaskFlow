@@ -13,6 +13,8 @@ using TaskFlow.Persistence;
 using TaskFlow.ServiceDefaults;
 using TaskFlow.ServiceDefaults.Options;
 
+using DotNet.Testcontainers.Containers;
+
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
 
@@ -60,10 +62,45 @@ public sealed class InfraFixture : IAsyncLifetime
 
   public async ValueTask DisposeAsync()
   {
+    await SaveContainerLogsAsync();
     await Task.WhenAll(
       Postgres.DisposeAsync().AsTask(),
       RabbitMq.DisposeAsync().AsTask()
     );
+  }
+
+  private async Task SaveContainerLogsAsync()
+  {
+    if (ResultsDirectory() is not { } directory)
+    {
+      return;
+    }
+
+    try
+    {
+      Directory.CreateDirectory(directory);
+      foreach (var (name, container) in new (string, IContainer)[] { ("rabbitmq", RabbitMq), ("postgres", Postgres) })
+      {
+        var (stdout, stderr) = await container.GetLogsAsync(ct: CancellationToken.None);
+        await File.WriteAllTextAsync(Path.Combine(directory, $"integration-{name}.log"), stdout + stderr);
+      }
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException or Docker.DotNet.DockerApiException)
+    {
+      await Console.Error.WriteLineAsync($"Container logs were not saved: {error.Message}");
+    }
+  }
+
+  private static string? ResultsDirectory()
+  {
+    for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+    {
+      if (File.Exists(Path.Combine(directory.FullName, "TaskFlow.slnx")))
+      {
+        return Path.Combine(directory.FullName, "TestResults");
+      }
+    }
+    return null;
   }
 
   public async Task<string> CreateDatabaseAsync(CancellationToken ct)
