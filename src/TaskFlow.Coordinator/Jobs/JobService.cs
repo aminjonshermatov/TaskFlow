@@ -26,8 +26,8 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
     ArgumentException.ThrowIfNullOrWhiteSpace(command.Command);
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(command.TimeoutSeconds);
 
-    var now = TruncateToMicroseconds(timeProvider.GetUtcNow());
-    var startAt = TruncateToMicroseconds(command.StartAt >= now ? command.StartAt.Value : now).ToUniversalTime();
+    var now = PostgresTime.TruncateToMicroseconds(timeProvider.GetUtcNow());
+    var startAt = PostgresTime.StartAt(command.StartAt, now);
 
     var job = new JobState
     {
@@ -120,7 +120,4 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
       ? new SubmitJobResult.Replayed(existing)
       : new SubmitJobResult.FingerprintMismatch();
   }
-
-  private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value) =>
-    value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMicrosecond));
 }

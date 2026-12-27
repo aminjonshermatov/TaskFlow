@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Threading.Channels;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Runs;
 
 namespace TaskFlow.Coordinator.Events;
 
@@ -51,17 +52,25 @@ internal sealed class JobStatusHub(EventStreamMetrics metrics)
       _byJob.TryGetValue(change.JobId, out byJob);
     }
 
+    var update = new JobStatusUpdate(change);
     if (!byJob.IsDefault)
     {
       foreach (var subscription in byJob)
       {
-        subscription.Deliver(change);
+        subscription.Deliver(update);
       }
     }
 
+    DeliverToAll(update);
+  }
+
+  public void Publish(RunStatusChanged change) => DeliverToAll(new RunStatusUpdate(change));
+
+  private void DeliverToAll(StatusUpdate update)
+  {
     foreach (var subscription in Volatile.Read(ref _all))
     {
-      if (!subscription.Deliver(change) && subscription.Close(SubscriptionEnd.TooSlow))
+      if (!subscription.Deliver(update) && subscription.Close(SubscriptionEnd.TooSlow))
       {
         metrics.SlowDisconnect();
       }
@@ -103,6 +112,12 @@ internal sealed class JobStatusHub(EventStreamMetrics metrics)
   }
 }
 
+internal abstract record StatusUpdate;
+
+internal sealed record JobStatusUpdate(JobStatusChanged Change) : StatusUpdate;
+
+internal sealed record RunStatusUpdate(RunStatusChanged Change) : StatusUpdate;
+
 internal enum SubscriptionEnd
 {
   None,
@@ -114,14 +129,14 @@ internal enum SubscriptionEnd
 internal sealed class JobStatusSubscription : IDisposable
 {
   private readonly JobStatusHub _hub;
-  private readonly Channel<JobStatusChanged> _channel;
+  private readonly Channel<StatusUpdate> _channel;
   private int _end;
 
   internal JobStatusSubscription(JobStatusHub hub, Guid? jobId, int capacity, bool closeWhenFull)
   {
     _hub = hub;
     JobId = jobId;
-    _channel = Channel.CreateBounded<JobStatusChanged>(new BoundedChannelOptions(capacity)
+    _channel = Channel.CreateBounded<StatusUpdate>(new BoundedChannelOptions(capacity)
     {
       FullMode = closeWhenFull ? BoundedChannelFullMode.Wait : BoundedChannelFullMode.DropOldest,
       SingleReader = true,
@@ -130,11 +145,11 @@ internal sealed class JobStatusSubscription : IDisposable
 
   public Guid? JobId { get; }
 
-  public ChannelReader<JobStatusChanged> Reader => _channel.Reader;
+  public ChannelReader<StatusUpdate> Reader => _channel.Reader;
 
   public SubscriptionEnd End => (SubscriptionEnd)Volatile.Read(ref _end);
 
-  internal bool Deliver(JobStatusChanged change) => _channel.Writer.TryWrite(change);
+  internal bool Deliver(StatusUpdate update) => _channel.Writer.TryWrite(update);
 
   internal bool Close(SubscriptionEnd reason)
   {

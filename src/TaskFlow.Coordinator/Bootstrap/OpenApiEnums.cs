@@ -7,6 +7,8 @@ using Microsoft.OpenApi;
 using TaskFlow.Coordinator.Events.Http;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
+using TaskFlow.Coordinator.Runs;
+using TaskFlow.Coordinator.Runs.Http;
 
 namespace TaskFlow.Coordinator.Bootstrap;
 
@@ -28,6 +30,15 @@ internal static class OpenApiEnums
     [typeof(JobLogStreamLineHttpResponse)] = [new(nameof(JobLogStreamLineHttpResponse.Stream), LogStreamNames.All)],
     [typeof(RetryHttpRequest)] = [new(nameof(RetryHttpRequest.RetryOn), RetryOnNames.All)],
     [typeof(RetryHttpResponse)] = [new(nameof(RetryHttpResponse.RetryOn), RetryOnNames.All)],
+    [typeof(SubmitRunTaskHttpRequest)] = [new(nameof(SubmitRunTaskHttpRequest.TriggerRule), TriggerRuleNames.All)],
+    [typeof(RunTaskHttpResponse)] =
+    [
+      new(nameof(RunTaskHttpResponse.Status), JobStatus.All),
+      new(nameof(RunTaskHttpResponse.TriggerRule), TriggerRuleNames.All),
+    ],
+    [typeof(RunHttpResponse)] = [new(nameof(RunHttpResponse.Status), RunStatus.All)],
+    [typeof(RunSummaryHttpResponse)] = [new(nameof(RunSummaryHttpResponse.Status), RunStatus.All)],
+    [typeof(RunUpdatedHttpResponse)] = [new(nameof(RunUpdatedHttpResponse.Status), RunStatus.All)],
   };
 
   public static void Describe(OpenApiSchema schema, JsonTypeInfo typeInfo, IReadOnlyDictionary<Type, EnumProperty[]> table)

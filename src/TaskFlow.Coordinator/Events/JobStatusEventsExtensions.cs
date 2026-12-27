@@ -27,7 +27,7 @@ internal static class JobStatusEventsExtensions
   {
     public IBusRegistrationConfigurator AddJobStatusEvents()
     {
-      configurator.AddConsumer<JobStatusChangedConsumer, JobStatusChangedConsumerDefinition>();
+      configurator.AddConsumer<StatusChangedConsumer, StatusChangedConsumerDefinition>();
       configurator.AddReceiveEndpointObserver<StatusEventsEndpointObserver>();
       return configurator;
     }
