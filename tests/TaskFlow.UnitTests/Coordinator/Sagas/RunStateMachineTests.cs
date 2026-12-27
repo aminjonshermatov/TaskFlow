@@ -1,9 +1,13 @@
 using MassTransit;
 using MassTransit.Testing;
 
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Runs;
+using TaskFlow.Coordinator.Runs;
 using TaskFlow.Persistence.Entities;
+using TaskFlow.ServiceDefaults;
 using TaskFlow.UnitTests.Fixtures;
 
 namespace TaskFlow.UnitTests.Coordinator.Sagas;
@@ -249,5 +253,25 @@ public sealed class RunStateMachineTests
     var warning = Assert.Single(h.Logs.GetSnapshot(), r => r.Level == Microsoft.Extensions.Logging.LogLevel.Warning
       && r.Message.Contains(stranger.ToString(), StringComparison.Ordinal));
     Assert.Contains(run.RunId.ToString(), warning.Message, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task Finished_run_is_counted_by_status_with_its_duration()
+  {
+    await using var h = await RunStateMachineHarness.StartAsync();
+    using var finished = new MetricCollector<long>(
+      h.Meters, OtelConstants.TaskFlow, RunMetrics.FinishedName);
+    using var duration = new MetricCollector<double>(
+      h.Meters, OtelConstants.TaskFlow, RunMetrics.DurationName);
+    var run = h.SeedRun(Task("only"));
+    h.Time.Advance(TimeSpan.FromSeconds(90));
+
+    await CompleteAsync(h, run, "only", "failed");
+    Assert.Equal(run.RunId, await h.Runs.Exists(run.RunId, m => m.Failed));
+
+    var count = Assert.Single(finished.GetMeasurementSnapshot());
+    Assert.Equal(("failed", 1L), ((string)count.Tags[RunMetrics.StatusTag]!, count.Value));
+    var seconds = Assert.Single(duration.GetMeasurementSnapshot());
+    Assert.Equal((90d, "failed"), (seconds.Value, (string)seconds.Tags[RunMetrics.StatusTag]!));
   }
 }

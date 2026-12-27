@@ -137,6 +137,17 @@ panel("timeseries", "Log pipeline", 8, 7, [
     t(f"sum(increase(taskflow_sse_slow_disconnects_total{{{ENV}}}[{RI}])) or vector(0)", "SSE slow disconnects"),
 ], options=TS, overrides=[unit_override("archive lag", "s")])
 
+# --- Runs (DAG) ---------------------------------------------------------------------------------
+row("Runs")
+panel("timeseries", "Run throughput", 12, 8, [
+    t(f"sum(rate(taskflow_runs_submitted_total{{{ENV}}}[{RI}])) or vector(0)", "submitted"),
+    t(f"sum by (status) (rate(taskflow_runs_finished_total{{{ENV}}}[{RI}]))", "finished {{status}}"),
+], unit="ops", options=TS, desc="A run is failed when any of its tasks did not succeed, even if an all_done task ran (spec §15.6).")
+panel("timeseries", "Run duration", 12, 8, [
+    t(f"histogram_quantile(0.5, sum by (le) (rate(taskflow_run_duration_seconds_bucket{{{ENV}}}[{RI}])))", "p50"),
+    t(f"histogram_quantile(0.95, sum by (le) (rate(taskflow_run_duration_seconds_bucket{{{ENV}}}[{RI}])))", "p95"),
+], unit="s", options=TS, desc="From the creation of a run to its last task.")
+
 # --- HTTP API -----------------------------------------------------------------------------------
 row("HTTP API (per handler)")
 HTTP = f"{SVC}"

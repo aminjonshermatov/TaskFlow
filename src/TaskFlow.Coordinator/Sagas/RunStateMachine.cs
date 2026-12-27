@@ -18,7 +18,7 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
   public Event<JobCompleted> JobCompleted { get; private set; } = null!;
   public Event<CancelRunRequested> CancelRunRequested { get; private set; } = null!;
 
-  public RunStateMachine(TimeProvider timeProvider, ILogger<RunStateMachine> logger)
+  public RunStateMachine(TimeProvider timeProvider, RunMetrics metrics, ILogger<RunStateMachine> logger)
   {
     _running = State(RunStatus.Running);
     _succeeded = State(RunStatus.Succeeded);
@@ -39,6 +39,11 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
     });
 
     WhenEnterAny(x => x.Publish(ctx => new RunStatusChanged(ctx.Saga.CorrelationId, ctx.Saga.CurrentState)));
+
+    foreach (var state in RunStatus.Terminal.Select(GetState))
+    {
+      WhenEnter(state, x => x.Then(ctx => metrics.Finished(ctx.Saga.CurrentState, Duration(ctx.Saga))));
+    }
 
     During(Running,
       When(JobCompleted)
@@ -131,6 +136,11 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
 
   [LoggerMessage(1, LogLevel.Warning, "JobCompleted for job {JobId}, which is not a task of run {RunId}; ignored.")]
   private static partial void LogUnknownTask(ILogger logger, Guid runId, Guid jobId);
+
+  private static TimeSpan Duration(RunState run) =>
+    run.FinishedAt is { } finishedAt
+      ? finishedAt - run.CreatedAt
+      : throw new InvalidOperationException($"Run {run.CorrelationId} entered {run.CurrentState} without FinishedAt.");
 
   private static bool IsComplete(RunState run) => run.Tasks.TrueForAll(task => task.Status is not null);
 

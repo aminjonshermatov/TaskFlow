@@ -50,6 +50,7 @@ public static class RunEndpointRouteBuilderExtensions
     [FromHeader(Name = IdempotencyHeaders.Key)] string? rawIdempotencyKey,
     SubmitRunHttpRequest request,
     RunService runService,
+    RunMetrics metrics,
     TaskFlowDbContext dbContext,
     HttpContext httpContext,
     CancellationToken ct)
@@ -69,6 +70,7 @@ public static class RunEndpointRouteBuilderExtensions
     {
       case SubmitRunResult.Created created:
         TagRun(created.RunId);
+        metrics.Submitted();
         var body = created.Snapshot is { } snapshot
           ? FromSnapshot(snapshot)
           : await LoadAsync(dbContext, created.RunId, ct) ?? throw new UnreachableException($"Run {created.RunId} was just created.");

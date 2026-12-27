@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using TaskFlow.Coordinator.Dispatching;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Options;
+using TaskFlow.Coordinator.Runs;
 using TaskFlow.Coordinator.Sagas;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
@@ -52,6 +53,7 @@ internal static class ServiceCollectionExtensions
     public IBusRegistrationConfigurator AddSagas()
     {
       configurator.AddJobMetrics();
+      configurator.AddRunMetrics();
       configurator
         .AddSagaStateMachine<JobStateMachine, JobState, JobStateSagaDefinition>()
         .EntityFrameworkRepository(r =>
