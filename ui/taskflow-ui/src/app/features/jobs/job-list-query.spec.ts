@@ -32,6 +32,7 @@ describe('job list query', () => {
       tags: ['nightly', 'db'],
       createdFrom: '2026-12-01T00:00:00.000Z',
       createdTo: '2026-12-01T21:00:00.000Z',
+      withTasks: false,
       limit: 25,
       after: 'c1',
     });
@@ -113,5 +114,18 @@ describe('job list query', () => {
 
   it('uses the default page size for an unknown one', () => {
     expect(parseJobListQuery(convertToParamMap({ limit: '7' })).limit).toBe(DEFAULT_PAGE_SIZE);
+  });
+
+  it('hides tasks of runs unless asked and keeps the choice in the URL', () => {
+    const task = jobFixture({ runId: 'run-1', taskKey: 'build' });
+    const standalone = jobFixture();
+
+    expect(matchesJob(NO_FILTER, task)).toBe(false);
+    expect(matchesJob(NO_FILTER, standalone)).toBe(true);
+    expect(matchesJob({ ...NO_FILTER, withTasks: true }, task)).toBe(true);
+    expect(toQueryParams({ ...DEFAULT_QUERY, withTasks: true })).toMatchObject({ tasks: 1 });
+    expect(toQueryParams(DEFAULT_QUERY)['tasks']).toBeUndefined();
+    expect(parseJobListQuery(convertToParamMap({ tasks: '1' })).withTasks).toBe(true);
+    expect(parseJobListQuery(convertToParamMap({})).withTasks).toBe(false);
   });
 });

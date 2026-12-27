@@ -6,6 +6,15 @@
       <tf-job-status-chip [status]="status" />
     }
     <span class="tf-job-card__id tf-mono">{{ fields.id }}</span>
+    @if (runId(); as runId) {
+      <a
+        class="tf-job-card__run"
+        [routerLink]="['/runs', runId]"
+        [queryParams]="{ task: fields.id }"
+        i18n="@@jobCard.openRun"
+        >Run</a
+      >
+    }
     <span class="tf-job-card__spacer"></span>
     @if (store.cancelPending() || store.cancelState() === 'requesting') {
       <span

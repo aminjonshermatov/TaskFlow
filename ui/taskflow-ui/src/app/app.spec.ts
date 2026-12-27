@@ -15,6 +15,8 @@ describe('App shell', () => {
           { path: 'jobs/new', component: EmptyPage },
           { path: 'jobs/:id', component: EmptyPage },
           { path: 'jobs', component: EmptyPage },
+          { path: 'runs/:id', component: EmptyPage },
+          { path: 'runs', component: EmptyPage },
           { path: 'workers', component: EmptyPage },
         ]),
         provideIcons(),
@@ -40,7 +42,7 @@ describe('App shell', () => {
     const hrefs = Array.from(element.querySelectorAll('mat-nav-list a'), (link) =>
       link.getAttribute('href'),
     );
-    expect(hrefs).toEqual(['/jobs', '/jobs/new', '/workers']);
+    expect(hrefs).toEqual(['/jobs', '/jobs/new', '/runs', '/workers']);
   });
 
   it.each([
@@ -48,6 +50,8 @@ describe('App shell', () => {
     ['/jobs?status=running&after=0194f3a2', ['/jobs']],
     ['/jobs/0194f3a2-7c1e-7b55-9a0e-2b7f0c9d4e11', ['/jobs']],
     ['/jobs/new', ['/jobs/new']],
+    ['/runs', ['/runs']],
+    ['/runs/0194f3a2-7c1e-7b55-9a0e-2b7f0c9d4e11', ['/runs']],
     ['/workers', ['/workers']],
   ])('highlights the right menu item at %s', async (url, expected) => {
     expect(await activeNavItemsAt(url)).toEqual(expected);

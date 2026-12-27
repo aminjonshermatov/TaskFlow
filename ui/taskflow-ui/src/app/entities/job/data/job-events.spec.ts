@@ -142,6 +142,24 @@ describe('JobEvents', () => {
     subscription.unsubscribe();
   });
 
+  it('passes run events to their own stream in the same frame batch', () => {
+    const runs: unknown[] = [];
+    const subscription = events.runUpdates$.subscribe((updates) => runs.push(updates));
+
+    lastSource().emit('run-updated', { runId: 'run-1', status: 'running' });
+    lastSource().emit('job-updated', { jobId: id, status: 'running', attempt: 1, runId: 'run-1' });
+    lastSource().emit('run-updated', { runId: 'run-1', status: 'failed' });
+    nextFrame();
+
+    expect(runs).toEqual([
+      [
+        { runId: 'run-1', status: 'running' },
+        { runId: 'run-1', status: 'failed' },
+      ],
+    ]);
+    subscription.unsubscribe();
+  });
+
   it('does not take a run event for a job update', () => {
     store.upsert([jobFixture()]);
     const batches: unknown[] = [];

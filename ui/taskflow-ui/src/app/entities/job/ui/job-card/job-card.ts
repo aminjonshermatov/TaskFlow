@@ -32,6 +32,7 @@ let nextId = 0;
 })
 export class JobCard {
   readonly jobId = input.required<string>();
+  readonly linkToRun = input(true);
 
   protected readonly id = `tf-job-card-${String(nextId++)}`;
   protected readonly store = inject(JobCardStore);
@@ -42,6 +43,9 @@ export class JobCard {
     return error === null ? null : toUserError(error);
   });
   protected readonly status = computed(() => this.store.job()?.status ?? null);
+  protected readonly runId = computed(() =>
+    this.linkToRun() ? (this.store.job()?.runId ?? null) : null,
+  );
   protected readonly tags = computed((): readonly string[] => this.store.job()?.tags ?? [], {
     equal: (a, b) => a.length === b.length && a.every((tag, index) => tag === b[index]),
   });

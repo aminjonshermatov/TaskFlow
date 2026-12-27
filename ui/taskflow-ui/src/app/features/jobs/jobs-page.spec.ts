@@ -268,7 +268,7 @@ describe('JobsPage', () => {
     store.resetFilter();
     await settle();
     const reset = backend.expectOne(listRequest(null));
-    expect(reset.request.params.keys()).toEqual(['limit']);
+    expect(reset.request.params.keys()).toEqual(['standalone', 'limit']);
     reset.flush(page([], null));
   });
 

@@ -19,6 +19,11 @@
   font-size: 0.875rem;
 }
 
+.tf-job-card__run {
+  color: var(--mat-sys-tertiary);
+  font: var(--mat-sys-label-large);
+}
+
 .tf-job-card__spacer {
   flex: 1;
 }

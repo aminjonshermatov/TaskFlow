@@ -16,6 +16,7 @@ export interface JobListFilter {
   readonly tags: readonly string[];
   readonly createdFrom: string | null;
   readonly createdTo: string | null;
+  readonly withTasks: boolean;
 }
 
 export interface JobListQuery extends JobListFilter {
@@ -33,6 +34,7 @@ export const NO_FILTER: JobListFilter = {
   tags: [],
   createdFrom: null,
   createdTo: null,
+  withTasks: false,
 };
 
 export const DEFAULT_QUERY: JobListQuery = { ...NO_FILTER, limit: DEFAULT_PAGE_SIZE, after: null };
@@ -42,6 +44,9 @@ export function matchesFilter(statuses: readonly JobStatus[], status: JobStatus)
 }
 
 export function matchesJob(filter: JobListFilter, job: Job): boolean {
+  if (!filter.withTasks && job.runId !== null) {
+    return false;
+  }
   if (!matchesFilter(filter.statuses, job.status)) {
     return false;
   }
@@ -111,6 +116,7 @@ export function parseJobListQuery(params: ParamMap): JobListQuery {
     tags: tags.slice(0, MAX_TAGS),
     createdFrom,
     createdTo,
+    withTasks: params.get('tasks') === '1',
     limit: isPageSize(limit) ? limit : DEFAULT_PAGE_SIZE,
     after: after === null || after === '' ? null : after,
   };
@@ -123,6 +129,7 @@ export function toQueryParams(query: JobListQuery): Params {
     tag: query.tags.length === 0 ? undefined : [...query.tags],
     createdFrom: query.createdFrom ?? undefined,
     createdTo: query.createdTo ?? undefined,
+    tasks: query.withTasks ? 1 : undefined,
     limit: query.limit === DEFAULT_PAGE_SIZE ? undefined : query.limit,
     after: query.after ?? undefined,
   };
@@ -138,7 +145,8 @@ export function sameFilter(a: JobListFilter, b: JobListFilter): boolean {
     a.q === b.q &&
     sameList(a.tags, b.tags) &&
     a.createdFrom === b.createdFrom &&
-    a.createdTo === b.createdTo
+    a.createdTo === b.createdTo &&
+    a.withTasks === b.withTasks
   );
 }
 

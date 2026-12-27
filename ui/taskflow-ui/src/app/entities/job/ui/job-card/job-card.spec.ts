@@ -83,6 +83,21 @@ describe('JobCard', () => {
     expect(TestBed.inject(JobsStore).byId(ID)).not.toHaveProperty('description');
   });
 
+  it('links a run task to its run unless the card is already inside that run', async () => {
+    const { fixture, element } = await render({
+      ...jobFixture({ id: ID, runId: 'run-1', taskKey: 'build' }),
+      attempts: [],
+    });
+    const link = () => element.querySelector('.tf-job-card__run');
+
+    expect(link()?.getAttribute('href')).toBe(`/runs/run-1?task=${ID}`);
+
+    fixture.componentRef.setInput('linkToRun', false);
+    await fixture.whenStable();
+
+    expect(link()).toBeNull();
+  });
+
   it('shows no tags or description block for a job without them', async () => {
     const { element } = await render({ ...jobFixture({ id: ID }), attempts: [] });
 

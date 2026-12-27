@@ -46,6 +46,17 @@ import { NumberPipe } from '@shared/format/number.pipe';
             job.name
           }}</a>
         }
+        @if (job.runId; as runId) {
+          <a
+            class="tf-job-row__run"
+            [routerLink]="['/runs', runId]"
+            [queryParams]="{ task: job.id }"
+            i18n-title="@@jobs.openRun"
+            title="Открыть run этой задачи"
+            i18n="@@jobs.runTask"
+            >run · {{ job.taskKey }}</a
+          >
+        }
         @if (job.tags.length > 0) {
           <span class="tf-job-row__tags">
             @for (tag of job.tags; track tag) {
@@ -134,6 +145,12 @@ import { NumberPipe } from '@shared/format/number.pipe';
       font: var(--mat-sys-title-small);
       white-space: nowrap;
       text-overflow: ellipsis;
+    }
+
+    .tf-job-row__run {
+      color: var(--mat-sys-tertiary);
+      font: var(--mat-sys-label-medium);
+      white-space: nowrap;
     }
 
     .tf-job-row__tags {

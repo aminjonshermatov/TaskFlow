@@ -65,6 +65,15 @@
         {{ views[status].label }}
       </button>
     }
+    <button
+      type="button"
+      class="tf-jobs__chip tf-jobs__chip--tasks"
+      [attr.aria-pressed]="store.query().withTasks"
+      (click)="store.toggleTasks()"
+      i18n="@@jobs.filter.withTasks"
+    >
+      и задачи run-ов
+    </button>
   </div>
 </search>
 

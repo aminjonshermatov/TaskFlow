@@ -28,8 +28,14 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "elk-worker.min.js",
+                "input": "node_modules/elkjs/lib",
+                "output": "elk"
               }
             ],
+            "allowedCommonJsDependencies": ["elkjs"],
             "styles": ["src/styles.scss"],
             "polyfills": ["@angular/localize/init"],
             "loader": {
