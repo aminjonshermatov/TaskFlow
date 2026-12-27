@@ -14,10 +14,12 @@ export function jobFixture(overrides: Partial<Job> = {}): Job {
     startAt: '2026-12-22T10:00:00Z',
     dueAt: null,
     finishedAt: null,
+    runId: null,
+    taskKey: null,
     ...overrides,
   };
 }
 
 export function updateFixture(jobId: string, status: JobStatus, attempt: number): JobUpdate {
-  return { jobId, status, attempt };
+  return { jobId, status, attempt, runId: null };
 }

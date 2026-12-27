@@ -13,7 +13,7 @@
         "operationId": "StreamEvents",
         "responses": {
           "200": {
-            "description": "Server-sent events. `job-updated` → JobUpdatedHttpResponse (a job changed its status; order across coordinators is not guaranteed, reload the job list on every (re)connect); `ping` → SsePingHttpResponse (keep-alive, no data to show).",
+            "description": "Server-sent events. `job-updated` → JobUpdatedHttpResponse (a job changed its status; order across coordinators is not guaranteed, reload the job list on every (re)connect); `run-updated` → RunUpdatedHttpResponse (a run changed its status; reload the run on every (re)connect); `ping` → SsePingHttpResponse (keep-alive, no data to show).",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -22,12 +22,16 @@
                       "$ref": "#/components/schemas/JobUpdatedHttpResponse"
                     },
                     {
+                      "$ref": "#/components/schemas/RunUpdatedHttpResponse"
+                    },
+                    {
                       "$ref": "#/components/schemas/SsePingHttpResponse"
                     }
                   ]
                 },
                 "x-sse-events": {
                   "job-updated": "JobUpdatedHttpResponse",
+                  "run-updated": "RunUpdatedHttpResponse",
                   "ping": "SsePingHttpResponse"
                 }
               }
@@ -174,6 +178,21 @@
             "schema": {
               "type": "string",
               "format": "date-time"
+            }
+          },
+          {
+            "name": "runId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "standalone",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -543,6 +562,269 @@
         }
       }
     },
+    "/api/runs": {
+      "post": {
+        "tags": [
+          "Runs"
+        ],
+        "operationId": "SubmitRun",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitRunHttpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunHttpResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunHttpResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Runs"
+        ],
+        "operationId": "ListRuns",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "blocked",
+                  "canceled",
+                  "failed",
+                  "lost",
+                  "queued",
+                  "retrying",
+                  "running",
+                  "scheduled",
+                  "succeeded",
+                  "timed_out",
+                  "upstream_failed"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPageHttpResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{runId}": {
+      "get": {
+        "tags": [
+          "Runs"
+        ],
+        "operationId": "GetRun",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunHttpResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{runId}/cancel": {
+      "post": {
+        "tags": [
+          "Runs"
+        ],
+        "operationId": "CancelRun",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/workers": {
       "get": {
         "tags": [
@@ -702,7 +984,9 @@
           "createdAt",
           "startAt",
           "dueAt",
-          "finishedAt"
+          "finishedAt",
+          "runId",
+          "taskKey"
         ],
         "type": "object",
         "properties": {
@@ -779,6 +1063,19 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "runId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "taskKey": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "attempts": {
             "type": [
@@ -981,7 +1278,8 @@
         "required": [
           "jobId",
           "status",
-          "attempt"
+          "attempt",
+          "runId"
         ],
         "type": "object",
         "properties": {
@@ -1008,6 +1306,13 @@
           "attempt": {
             "type": "integer",
             "format": "int32"
+          },
+          "runId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -1113,6 +1418,219 @@
           }
         }
       },
+      "RunHttpResponse": {
+        "required": [
+          "id",
+          "name",
+          "status",
+          "createdAt",
+          "finishedAt",
+          "tasks",
+          "edges"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "enum": [
+              "canceled",
+              "failed",
+              "running",
+              "succeeded"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunTaskHttpResponse"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "RunPageHttpResponse": {
+        "required": [
+          "items",
+          "nextAfter"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunSummaryHttpResponse"
+            }
+          },
+          "nextAfter": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "RunSummaryHttpResponse": {
+        "required": [
+          "id",
+          "name",
+          "status",
+          "createdAt",
+          "finishedAt",
+          "taskCount",
+          "taskStatusCounts"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "enum": [
+              "canceled",
+              "failed",
+              "running",
+              "succeeded"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "taskCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "taskStatusCounts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "RunTaskHttpResponse": {
+        "required": [
+          "jobId",
+          "key",
+          "name",
+          "status",
+          "triggerRule",
+          "currentAttempt"
+        ],
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "enum": [
+              "blocked",
+              "canceled",
+              "failed",
+              "lost",
+              "queued",
+              "retrying",
+              "running",
+              "scheduled",
+              "succeeded",
+              "timed_out",
+              "upstream_failed"
+            ],
+            "type": "string"
+          },
+          "triggerRule": {
+            "enum": [
+              "all_done",
+              "all_success",
+              "any_done",
+              "any_success"
+            ],
+            "type": "string"
+          },
+          "currentAttempt": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "RunUpdatedHttpResponse": {
+        "required": [
+          "runId",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "canceled",
+              "failed",
+              "running",
+              "succeeded"
+            ],
+            "type": "string"
+          }
+        }
+      },
       "SsePingHttpResponse": {
         "type": "object"
       },
@@ -1175,6 +1693,115 @@
           }
         }
       },
+      "SubmitRunHttpRequest": {
+        "required": [
+          "name",
+          "tasks"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tasks": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubmitRunTaskHttpRequest"
+            }
+          }
+        }
+      },
+      "SubmitRunTaskHttpRequest": {
+        "required": [
+          "key",
+          "command",
+          "timeoutSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "maximum": 86400,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "startAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "retry": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RetryHttpRequest"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 100,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "maxLength": 2000,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tags": {
+            "maxItems": 7,
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "dependsOn": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "triggerRule": {
+            "enum": [
+              "all_done",
+              "all_success",
+              "any_done",
+              "any_success",
+              null
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "WorkerHttpResponse": {
         "required": [
           "id",
@@ -1214,6 +1841,9 @@
     },
     {
       "name": "Jobs"
+    },
+    {
+      "name": "Runs"
     }
   ]
 }

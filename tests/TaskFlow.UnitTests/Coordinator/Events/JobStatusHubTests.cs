@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Events;
 using TaskFlow.ServiceDefaults;
 
@@ -31,9 +32,9 @@ public sealed class JobStatusHubTests : IDisposable
   private static List<JobStatusChanged> Drain(JobStatusSubscription subscription)
   {
     List<JobStatusChanged> changes = [];
-    while (subscription.Reader.TryRead(out var change))
+    while (subscription.Reader.TryRead(out var update))
     {
-      changes.Add(change);
+      changes.Add(Assert.IsType<JobStatusUpdate>(update).Change);
     }
     return changes;
   }
@@ -195,5 +196,20 @@ public sealed class JobStatusHubTests : IDisposable
 
     Assert.Equal(0, _hub.AllSubscriberCount);
     Assert.Equal(0, _hub.SubscriberCount(jobId));
+  }
+
+  [Fact]
+  public void Run_status_reaches_only_subscribers_of_all_events()
+  {
+    var jobId = Guid.CreateVersion7();
+    using var mine = _hub.Subscribe(jobId);
+    using var all = _hub.SubscribeAll(capacity: 8);
+    var change = new RunStatusChanged(Guid.CreateVersion7(), "running");
+
+    _hub.Publish(change);
+
+    Assert.False(mine.Reader.TryRead(out _));
+    Assert.True(all.Reader.TryRead(out var update));
+    Assert.Equal(change, Assert.IsType<RunStatusUpdate>(update).Change);
   }
 }

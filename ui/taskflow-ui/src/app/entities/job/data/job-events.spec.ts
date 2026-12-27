@@ -3,7 +3,7 @@ import { APP_CONFIG } from '@core/config/app-config';
 import { FRAME_SCHEDULER } from '@core/rx/buffer-per-frame';
 import { EVENT_SOURCE, type EventSourceLike } from '@core/sse/sse-client';
 import { watchState } from '@ngrx/signals';
-import { merge } from 'rxjs';
+import { map, merge } from 'rxjs';
 import { jobFixture } from '../testing/job-fixtures';
 import {
   EVENT_STREAM_CLOSE_DELAY_MS,
@@ -139,6 +139,24 @@ describe('JobEvents', () => {
     expect(batches).toHaveLength(1);
     expect(store.byId(id)?.status).toBe('succeeded');
     expect(store.byId('other')?.status).toBe('running');
+    subscription.unsubscribe();
+  });
+
+  it('does not take a run event for a job update', () => {
+    store.upsert([jobFixture()]);
+    const batches: unknown[] = [];
+    const unknown: unknown[] = [];
+    const subscription = merge(
+      events.updates$.pipe(map((updates) => batches.push(updates))),
+      events.unknownJobs$.pipe(map((jobs) => unknown.push(jobs))),
+    ).subscribe();
+
+    lastSource().emit('run-updated', { runId: 'run-1', status: 'running' });
+    nextFrame();
+
+    expect(batches).toHaveLength(0);
+    expect(unknown).toHaveLength(0);
+    expect(store.byId(id)?.status).toBe('queued');
     subscription.unsubscribe();
   });
 

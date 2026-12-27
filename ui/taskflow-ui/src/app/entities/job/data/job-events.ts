@@ -79,7 +79,9 @@ export class JobEvents {
       }
     }
     const updates = notifications.flatMap((notification) =>
-      notification.type === 'message' ? [notification.data] : [],
+      notification.type === 'message' && notification.event === 'job-updated'
+        ? [notification.data]
+        : [],
     );
     return {
       opened: notifications.some((notification) => notification.type === 'open'),

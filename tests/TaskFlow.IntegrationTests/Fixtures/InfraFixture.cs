@@ -52,21 +52,68 @@ public sealed class InfraFixture : IAsyncLifetime
     };
   }
 
+  private static readonly TimeSpan DiagnosticsInterval = TimeSpan.FromSeconds(15);
+
+  private readonly CancellationTokenSource _stopDiagnostics = new();
+  private Task _diagnostics = Task.CompletedTask;
+
   public async ValueTask InitializeAsync()
   {
     await Task.WhenAll(
       Postgres.StartAsync(),
       RabbitMq.StartAsync()
     );
+    _diagnostics = SaveDiagnosticsPeriodicallyAsync(_stopDiagnostics.Token);
   }
 
   public async ValueTask DisposeAsync()
   {
+    await _stopDiagnostics.CancelAsync();
+    await _diagnostics;
+    _stopDiagnostics.Dispose();
     await SaveContainerLogsAsync();
     await Task.WhenAll(
       Postgres.DisposeAsync().AsTask(),
       RabbitMq.DisposeAsync().AsTask()
     );
+  }
+
+  private async Task SaveDiagnosticsPeriodicallyAsync(CancellationToken ct)
+  {
+    using var timer = new PeriodicTimer(DiagnosticsInterval);
+    try
+    {
+      while (await timer.WaitForNextTickAsync(ct))
+      {
+        await SaveBrokerStateAsync();
+        await SaveContainerLogsAsync();
+      }
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+    }
+  }
+
+  private async Task SaveBrokerStateAsync()
+  {
+    if (ResultsDirectory() is not { } directory)
+    {
+      return;
+    }
+
+    try
+    {
+      var queues = await RabbitMq.ExecAsync(["rabbitmqctl", "-q", "list_queues", "name", "messages", "messages_unacknowledged", "consumers"]);
+      var consumers = await RabbitMq.ExecAsync(["rabbitmqctl", "-q", "list_consumers", "queue_name", "channel_pid", "consumer_tag", "prefetch_count", "active"]);
+      Directory.CreateDirectory(directory);
+      await File.AppendAllTextAsync(
+        Path.Combine(directory, "integration-rabbitmq-state.log"),
+        $"=== {TimeProvider.System.GetUtcNow():O}\n--- queues\n{queues.Stdout}{queues.Stderr}--- consumers\n{consumers.Stdout}{consumers.Stderr}\n");
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException or Docker.DotNet.DockerApiException)
+    {
+      await Console.Error.WriteLineAsync($"Broker state was not saved: {error.Message}");
+    }
   }
 
   private async Task SaveContainerLogsAsync()

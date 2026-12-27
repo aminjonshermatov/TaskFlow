@@ -121,6 +121,8 @@ internal static class OpenApiExtensions
     [
       new(EventStreamEndpoint.JobUpdatedEvent, typeof(JobUpdatedHttpResponse),
         "a job changed its status; order across coordinators is not guaranteed, reload the job list on every (re)connect"),
+      new(EventStreamEndpoint.RunUpdatedEvent, typeof(RunUpdatedHttpResponse),
+        "a run changed its status; reload the run on every (re)connect"),
       new(SseStream.PingEvent, typeof(SsePingHttpResponse), "keep-alive, no data to show"),
     ],
   };
