@@ -8,12 +8,15 @@ using TaskFlow.Coordinator.Sse;
 
 namespace TaskFlow.Coordinator.Events.Http;
 
-public sealed record JobUpdatedHttpResponse(Guid JobId, string Status, int Attempt);
+public sealed record JobUpdatedHttpResponse(Guid JobId, string Status, int Attempt, Guid? RunId);
+
+public sealed record RunUpdatedHttpResponse(Guid RunId, string Status);
 
 internal static partial class EventStreamEndpoint
 {
   public const string OperationId = "StreamEvents";
   public const string JobUpdatedEvent = "job-updated";
+  public const string RunUpdatedEvent = "run-updated";
 
   public static IEndpointRouteBuilder MapEventEndpoints(this IEndpointRouteBuilder endpoints)
   {
@@ -67,9 +70,16 @@ internal static partial class EventStreamEndpoint
         switch (ready)
         {
           case SseWait.Ready:
-            while (subscription.End == SubscriptionEnd.None && subscription.Reader.TryRead(out var change))
+            while (subscription.End == SubscriptionEnd.None && subscription.Reader.TryRead(out var update))
             {
-              yield return new SseItem<object>(new JobUpdatedHttpResponse(change.JobId, change.Status, change.Attempt), JobUpdatedEvent);
+              yield return update switch
+              {
+                JobStatusUpdate { Change: var job } =>
+                  new SseItem<object>(new JobUpdatedHttpResponse(job.JobId, job.Status, job.Attempt, job.RunId), JobUpdatedEvent),
+                RunStatusUpdate { Change: var run } =>
+                  new SseItem<object>(new RunUpdatedHttpResponse(run.RunId, run.Status), RunUpdatedEvent),
+                _ => throw new InvalidOperationException($"Unknown status update {update}."),
+              };
               lastSent = timeProvider.GetTimestamp();
             }
             break;

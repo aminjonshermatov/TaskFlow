@@ -9,7 +9,7 @@ internal sealed partial class StatusEventsEndpointObserver(
 
   public Task Ready(ReceiveEndpointReady ready)
   {
-    if (ready.InputAddress.Segments[^1].TrimEnd('/') == JobStatusChangedConsumerDefinition.QueueName(instance.Id)
+    if (ready.InputAddress.Segments[^1].TrimEnd('/') == StatusChangedConsumerDefinition.QueueName(instance.Id)
         && Interlocked.Increment(ref _readyCount) > 1)
     {
       LogReset(logger, hub.CloseAll());

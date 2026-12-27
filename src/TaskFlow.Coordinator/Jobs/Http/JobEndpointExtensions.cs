@@ -71,18 +71,9 @@ public static class JobEndpointRouteBuilderExtensions
     HttpContext httpContext,
     CancellationToken ct)
   {
-    IdempotencyKey? idempotencyKey = null;
-    if (rawIdempotencyKey is not null)
+    if (!IdempotencyRequest.TryRead(rawIdempotencyKey, httpContext, out var idempotencyKey, out var keyProblem))
     {
-      if (httpContext.Request.Headers[IdempotencyHeaders.Key].Count > 1)
-      {
-        return IdempotencyKeyProblem("Idempotency-Key must be sent exactly once.");
-      }
-      if (!IdempotencyKey.TryParse(rawIdempotencyKey, out var parsedKey, out var keyError))
-      {
-        return IdempotencyKeyProblem(keyError);
-      }
-      idempotencyKey = parsedKey;
+      return keyProblem;
     }
 
     if (!SubmitJobHttpRequest.TryToCommand(request, out var command, out var errors))
@@ -124,18 +115,14 @@ public static class JobEndpointRouteBuilderExtensions
   private static void TagJob(Guid jobId) =>
     Activity.Current?.SetTag(OtelConstants.JobIdTag, jobId.ToString());
 
-  private static ValidationProblem IdempotencyKeyProblem(string error) =>
-    TypedResults.ValidationProblem(new Dictionary<string, string[]>
-    {
-      [IdempotencyHeaders.Key] = [error],
-    });
-
   private static async Task<Results<Ok<JobPageHttpResponse>, ValidationProblem>> ListAsync(
       [FromQuery] string[]? status,
       string? q,
       [FromQuery] string[]? tag,
       DateTimeOffset? createdFrom,
       DateTimeOffset? createdTo,
+      Guid? runId,
+      bool? standalone,
       int? limit,
       Guid? after,
       TaskFlowDbContext dbContext,
@@ -174,12 +161,25 @@ public static class JobEndpointRouteBuilderExtensions
       errors["limit"] = [$"Limit must be between 1 and {MaxPageSize}."];
     }
 
+    if (runId is not null && standalone is true)
+    {
+      errors["standalone"] = ["standalone=true lists jobs without a run; it cannot be combined with runId."];
+    }
+
     if (errors.Count > 0)
     {
       return TypedResults.ValidationProblem(errors);
     }
 
     var query = dbContext.Jobs.AsNoTracking();
+    if (runId is { } run)
+    {
+      query = query.Where(job => job.RunId == run);
+    }
+    else if (standalone is true)
+    {
+      query = query.Where(job => job.RunId == null);
+    }
     if (statuses.Length == 1)
     {
       var only = statuses[0];

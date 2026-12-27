@@ -286,8 +286,10 @@ public sealed class RunJobConsumerTests
 
     await harness.Bus.Publish(new RunJob(jobId, Attempt, Command, TimeoutSeconds), ctx => ctx.MessageId = runJobId, Ct);
     await started.Task.WaitAsync(Ct);
-    await harness.Bus.Publish(new StopAttempt(jobId, Attempt), Ct);
+    var stopId = NewId.NextGuid();
+    await harness.Bus.Publish(new StopAttempt(jobId, Attempt), ctx => ctx.MessageId = stopId, Ct);
     Assert.True(await harness.GetConsumerHarness<RunJobConsumer>().Consumed.Any<RunJob>(x => x.Context.MessageId == runJobId, Ct));
+    Assert.True(await harness.GetConsumerHarness<StopAttemptConsumer>().Consumed.Any<StopAttempt>(x => x.Context.MessageId == stopId, Ct));
 
     Assert.True(Assert.Single(runner.Kills).IsCancellationRequested);
     Assert.Equal([(jobId, Attempt)], provider.GetRequiredService<FakeAttemptKiller>().Killed);
@@ -782,11 +784,11 @@ public sealed class RunJobConsumerTests
 
   private sealed class FakeAttemptKiller : IAttemptKiller
   {
-    public List<(Guid JobId, int Attempt)> Killed { get; } = [];
+    public System.Collections.Concurrent.ConcurrentQueue<(Guid JobId, int Attempt)> Killed { get; } = new();
 
     public Task<bool> KillAsync(Guid jobId, int attempt, CancellationToken ct)
     {
-      Killed.Add((jobId, attempt));
+      Killed.Enqueue((jobId, attempt));
       return Task.FromResult(true);
     }
   }

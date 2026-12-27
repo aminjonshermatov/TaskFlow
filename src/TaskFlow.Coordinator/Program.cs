@@ -9,6 +9,8 @@ using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Coordinator.Logs;
 using TaskFlow.Coordinator.Monitoring;
+using TaskFlow.Coordinator.Runs;
+using TaskFlow.Coordinator.Runs.Http;
 using TaskFlow.Coordinator.Workers;
 using TaskFlow.Persistence;
 using TaskFlow.ServiceDefaults;
@@ -24,13 +26,14 @@ builder.AddServiceDefaults();
 builder.AddPostgres();
 builder.AddMessaging(c =>
 {
-  c.AddJobSaga();
+  c.AddSagas();
   c.AddJobStatusEvents();
   c.AddWorkerHeartbeats();
 });
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<JobService>();
+builder.Services.AddScoped<RunService>();
 builder.Services.AddJobMetrics();
 
 builder.Services.AddJobDispatcher();
@@ -64,6 +67,7 @@ app.UseStatusCodePages();
 
 app.MapDefaultEndpoints();
 app.MapJobEndpoints();
+app.MapRunEndpoints();
 app.MapEventEndpoints();
 app.MapWorkerEndpoints();
 
