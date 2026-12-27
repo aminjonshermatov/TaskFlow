@@ -1,3 +1,5 @@
+using System.Diagnostics.Metrics;
+
 using MassTransit;
 using MassTransit.Testing;
 
@@ -8,6 +10,7 @@ using Microsoft.Extensions.Time.Testing;
 
 using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Jobs;
+using TaskFlow.Coordinator.Runs;
 using TaskFlow.Coordinator.Sagas;
 using TaskFlow.Persistence.Entities;
 
@@ -36,6 +39,8 @@ public sealed class RunStateMachineHarness : IAsyncDisposable
 
   public FakeTimeProvider Time { get; }
 
+  public IMeterFactory Meters => _provider.GetRequiredService<IMeterFactory>();
+
   public FakeLogCollector Logs => _provider.GetRequiredService<FakeLogger<RunStateMachine>>().Collector;
 
   public static async Task<RunStateMachineHarness> StartAsync()
@@ -54,6 +59,7 @@ public sealed class RunStateMachineHarness : IAsyncDisposable
       .AddSingleton<ILogger<RunStateMachine>>(sp => sp.GetRequiredService<FakeLogger<RunStateMachine>>())
       .AddMetrics()
       .AddJobMetrics()
+      .AddRunMetrics()
       .BuildServiceProvider(validateScopes: true);
 
     try

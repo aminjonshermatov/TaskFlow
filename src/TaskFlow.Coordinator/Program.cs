@@ -35,6 +35,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<JobService>();
 builder.Services.AddScoped<RunService>();
 builder.Services.AddJobMetrics();
+builder.Services.AddRunMetrics();
 
 builder.Services.AddJobDispatcher();
 builder.Services.AddLogArchive();
