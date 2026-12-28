@@ -6,6 +6,7 @@ using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Monitoring;
+using TaskFlow.Coordinator.Resources;
 using TaskFlow.Persistence.Entities;
 
 namespace TaskFlow.Coordinator.Sagas;
@@ -164,6 +165,8 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     During(Scheduled, Retrying,
       When(JobDue)
         .Then(ctx => IssueNextAttempt(ctx.Saga, timeProvider.GetUtcNow()))
+        .If(ctx => ctx.Saga.Outputs.Count > 0, expire => expire
+          .ThenAsync(ctx => ResourcesOf(ctx).ExpireEarlierOutputsAsync(ctx.Saga, ctx.CancellationToken)))
         .Send(RunJobUri,
           ctx => new RunJob(ctx.Saga.CorrelationId, ctx.Saga.CurrentAttempt, ctx.Saga.Command, ctx.Saga.TimeoutSeconds))
         .TransitionTo(Queued)
@@ -171,8 +174,19 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 
     DuringAny(
       When(AttemptStarting)
-        .ThenAsync(ctx => ctx.RespondAsync(new AttemptStartDecision(
-          ctx.Message.JobId, ctx.Message.Attempt, DecideStart(ctx.Saga, ctx.Message, Queued)))));
+        .ThenAsync(async ctx =>
+        {
+          var verdict = DecideStart(ctx.Saga, ctx.Message, Queued);
+          var resources = verdict == AttemptStartVerdict.Start && HasResources(ctx.Saga)
+            ? await ResourcesOf(ctx).PrepareAttemptAsync(ctx.Saga, ctx.CancellationToken)
+            : AttemptResources.None;
+          await ctx.RespondAsync(new AttemptStartDecision(
+            ctx.Message.JobId,
+            ctx.Message.Attempt,
+            verdict,
+            resources.Inputs.Count > 0 ? resources.Inputs : null,
+            resources.Outputs.Count > 0 ? resources.Outputs : null));
+        }));
 
     During(Scheduled, Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue));
 
@@ -248,7 +262,9 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 
     EventActivityBinder<JobState, JobFinished> FinishedWith(JobResult result) =>
       When(JobFinished, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt) && ctx.Message.Result == result)
-        .Then(ctx => RecordFinish(CurrentAttempt(ctx.Saga), ctx.Message));
+        .Then(ctx => RecordFinish(CurrentAttempt(ctx.Saga), ctx.Message))
+        .If(ctx => ctx.Saga.Outputs.Count > 0, outputs => outputs
+          .ThenAsync(ctx => ResourcesOf(ctx).CompleteOutputsAsync(ctx.Saga, ctx.Message, ctx.CancellationToken)));
 
     EventActivityBinder<JobState, T> RetryOrComplete<T>(EventActivityBinder<JobState, T> binder, RetryOn reason, State terminalState)
       where T : class =>
@@ -266,6 +282,10 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   }
 
   private static bool IsCurrent(JobState job, int attempt) => job.CurrentAttempt == attempt;
+
+  private static bool HasResources(JobState job) => job.Inputs.Count > 0 || job.Outputs.Count > 0;
+
+  private static IJobResources ResourcesOf(ConsumeContext context) => context.GetServiceOrCreateInstance<IJobResources>();
 
   private static AttemptStartVerdict DecideStart(JobState job, AttemptStarting request, State queued)
   {

@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Logs;
+using TaskFlow.Coordinator.Resources;
 using TaskFlow.Coordinator.Runs;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
@@ -114,6 +115,12 @@ public static class JobEndpointRouteBuilderExtensions
           statusCode: StatusCodes.Status422UnprocessableEntity,
           title: "Idempotency-Key was already used for a different request.",
           detail: "Retry with the original request body, or use a new Idempotency-Key.");
+
+      case SubmitJobResult.InputsNotReady notReady:
+        return TypedResults.Problem(
+          statusCode: StatusCodes.Status422UnprocessableEntity,
+          title: "An input resource cannot be used.",
+          detail: notReady.Reason);
 
       default:
         throw new InvalidOperationException($"Unexpected submit result: {result}");
@@ -291,11 +298,23 @@ public static class JobEndpointRouteBuilderExtensions
     var job = await dbContext.Jobs
       .AsNoTracking()
       .Include(job => job.Attempts)
+      .Include(job => job.Inputs)
+      .AsSplitQuery()
       .FirstOrDefaultAsync(job => job.CorrelationId == jobId, ct);
+    if (job is null)
+    {
+      return TypedResults.NotFound();
+    }
 
-    return job is null
-        ? TypedResults.NotFound()
-        : TypedResults.Ok(JobHttpResponse.WithAttempts(job));
+    var outputs = job.Outputs.Count == 0
+      ? []
+      : await dbContext.Resources
+        .AsNoTracking()
+        .Where(resource => resource.CreatedByKind == ResourceCreator.Job
+          && resource.CreatedByJobId == jobId
+          && resource.CreatedByAttempt == job.CurrentAttempt)
+        .ToListAsync(ct);
+    return TypedResults.Ok(JobHttpResponse.WithAttempts(job, outputs));
   }
 
   private static async Task<Results<AcceptedAtRoute, NotFound, ProblemHttpResult>> CancelAsync(

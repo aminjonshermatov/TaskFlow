@@ -26,7 +26,7 @@ public sealed class ResourceCleanupTests(InfraFixture infra)
     {
       Id = Guid.CreateVersion7(),
       Name = "file",
-      Kind = ResourceKind.File,
+      Kind = ResourceKindNames.File,
       Status = status,
       Size = size,
       Sha256 = new string('0', 64),
@@ -40,7 +40,7 @@ public sealed class ResourceCleanupTests(InfraFixture infra)
     {
       Id = Guid.CreateVersion7(),
       Name = "dist",
-      Kind = ResourceKind.Directory,
+      Kind = ResourceKindNames.Directory,
       Status = ResourceStatus.Ready,
       Size = size,
       CreatedByKind = ResourceCreator.Job,

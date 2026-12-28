@@ -54,7 +54,8 @@ public static partial class ResourceEndpointRouteBuilderExtensions
 
     group.MapDelete("/{resourceId:guid}", DeleteAsync)
       .WithName("DeleteResource")
-      .ProducesProblem(StatusCodes.Status404NotFound);
+      .ProducesProblem(StatusCodes.Status404NotFound)
+      .ProducesProblem(StatusCodes.Status409Conflict);
 
     return endpoints;
   }
@@ -250,7 +251,7 @@ public static partial class ResourceEndpointRouteBuilderExtensions
         detail: $"Resource {resourceId} is '{resource.Status}'.");
     }
 
-    var name = resource.Kind == ResourceKind.Directory ? $"{resource.Name}.tar" : resource.Name;
+    var name = resource.Kind == ResourceKindNames.Directory ? $"{resource.Name}.tar" : resource.Name;
     var url = await storage.PresignAsync(
       ResourceObjects.KeyOf(resourceId),
       StorageAccess.Read,
@@ -259,7 +260,7 @@ public static partial class ResourceEndpointRouteBuilderExtensions
     return TypedResults.Redirect(url.ToString());
   }
 
-  private static async Task<Results<NoContent, NotFound>> DeleteAsync(
+  private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> DeleteAsync(
     Guid resourceId,
     TaskFlowDbContext dbContext,
     IObjectStorage storage,
@@ -267,6 +268,21 @@ public static partial class ResourceEndpointRouteBuilderExtensions
     CancellationToken ct)
   {
     TagResource(resourceId);
+    var neededBy = await dbContext.Set<JobInput>()
+      .AsNoTracking()
+      .Where(input => input.ResourceId == resourceId)
+      .Join(dbContext.Jobs, input => input.JobId, job => job.CorrelationId, (_, job) => job)
+      .Where(job => ResourceObjects.NotStartedJobStatuses.Contains(job.CurrentState))
+      .Select(job => (Guid?)job.CorrelationId)
+      .FirstOrDefaultAsync(ct);
+    if (neededBy is { } jobId)
+    {
+      return TypedResults.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Resource is still needed.",
+        detail: $"Resource {resourceId} is an input of job {jobId}, which has not started yet.");
+    }
+
     var deleted = await dbContext.Resources.Where(r => r.Id == resourceId).ExecuteDeleteAsync(ct);
     if (deleted == 0)
     {

@@ -310,6 +310,40 @@ namespace TaskFlow.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.JobInput", b =>
+                {
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("Path")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("path");
+
+                    b.Property<string>("OutputName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("output_name");
+
+                    b.Property<string>("ParentKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("parent_key");
+
+                    b.Property<Guid>("ResourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resource_id");
+
+                    b.HasKey("JobId", "Path")
+                        .HasName("pk_job_inputs");
+
+                    b.HasIndex("ResourceId")
+                        .HasDatabaseName("ix_job_inputs_resource_id");
+
+                    b.ToTable("job_inputs", (string)null);
+                });
+
             modelBuilder.Entity("TaskFlow.Persistence.Entities.JobLogBatch", b =>
                 {
                     b.Property<Guid>("JobId")
@@ -582,8 +616,10 @@ namespace TaskFlow.Persistence.Migrations
                     b.HasIndex("ExpiresAt")
                         .HasDatabaseName("ix_resources_expires_at");
 
-                    b.HasIndex("CreatedByJobId", "CreatedByAttempt")
-                        .HasDatabaseName("ix_resources_created_by_job_id_created_by_attempt");
+                    b.HasIndex("CreatedByJobId", "CreatedByAttempt", "OutputName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_resources_job_output")
+                        .HasFilter("created_by_kind = 'job'");
 
                     b.ToTable("resources", null, t =>
                         {
@@ -770,12 +806,51 @@ namespace TaskFlow.Persistence.Migrations
                         .HasConstraintName("fk_job_edges_runs_run_id");
                 });
 
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.JobInput", b =>
+                {
+                    b.HasOne("TaskFlow.Persistence.Entities.JobState", null)
+                        .WithMany("Inputs")
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_job_inputs_jobs_job_id");
+                });
+
             modelBuilder.Entity("TaskFlow.Persistence.Entities.JobState", b =>
                 {
                     b.HasOne("TaskFlow.Persistence.Entities.RunState", null)
                         .WithMany()
                         .HasForeignKey("RunId")
                         .HasConstraintName("fk_jobs_runs_run_id");
+
+                    b.OwnsMany("TaskFlow.Persistence.Entities.JobOutput", "Outputs", b1 =>
+                        {
+                            b1.Property<Guid>("JobStateCorrelationId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<string>("Path")
+                                .IsRequired();
+
+                            b1.HasKey("JobStateCorrelationId", "__synthesizedOrdinal")
+                                .HasName("pk_jobs");
+
+                            b1.ToTable("jobs");
+
+                            b1
+                                .ToJson("outputs")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("JobStateCorrelationId")
+                                .HasConstraintName("fk_jobs_jobs_job_state_correlation_id");
+                        });
+
+                    b.Navigation("Outputs");
                 });
 
             modelBuilder.Entity("TaskFlow.Persistence.Entities.RunTask", b =>
@@ -798,6 +873,8 @@ namespace TaskFlow.Persistence.Migrations
             modelBuilder.Entity("TaskFlow.Persistence.Entities.JobState", b =>
                 {
                     b.Navigation("Attempts");
+
+                    b.Navigation("Inputs");
                 });
 
             modelBuilder.Entity("TaskFlow.Persistence.Entities.RunState", b =>

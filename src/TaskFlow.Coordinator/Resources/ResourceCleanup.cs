@@ -48,8 +48,11 @@ internal sealed partial class ResourceCleanup(
     return await dbContext.Database.SqlQuery<Guid>($"""
       delete from resources
       where id in (
-        select id from resources
+        select id from resources r
         where expires_at < {now}
+          and not exists (
+            select 1 from job_inputs i join jobs j on j.correlation_id = i.job_id
+            where i.resource_id = r.id and j.current_state = any({ResourceObjects.NotStartedJobStatuses}))
         order by expires_at
         limit {_options.CleanupChunk}
         for update skip locked)

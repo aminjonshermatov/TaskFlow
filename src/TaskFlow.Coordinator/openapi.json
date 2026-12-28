@@ -846,6 +846,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1608,6 +1618,72 @@
             "items": {
               "$ref": "#/components/schemas/JobAttemptHttpResponse"
             }
+          },
+          "inputs": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/JobInputHttpResponse"
+            }
+          },
+          "outputs": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/JobOutputHttpResponse"
+            }
+          }
+        }
+      },
+      "JobInputHttpRequest": {
+        "required": [
+          "resourceId"
+        ],
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "path": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "JobInputHttpResponse": {
+        "required": [
+          "resourceId",
+          "path",
+          "parentKey",
+          "output"
+        ],
+        "type": "object",
+        "properties": {
+          "resourceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "path": {
+            "type": "string"
+          },
+          "parentKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "output": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -1754,6 +1830,47 @@
               },
               {
                 "$ref": "#/components/schemas/JobLogCursorHttpResponse"
+              }
+            ]
+          }
+        }
+      },
+      "JobOutputHttpRequest": {
+        "required": [
+          "name",
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "JobOutputHttpResponse": {
+        "required": [
+          "name",
+          "path",
+          "resource"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "resource": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ResourceHttpResponse"
               }
             ]
           }
@@ -2401,6 +2518,26 @@
             ],
             "items": {
               "type": "string"
+            }
+          },
+          "inputs": {
+            "maxItems": 16,
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/JobInputHttpRequest"
+            }
+          },
+          "outputs": {
+            "maxItems": 8,
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/JobOutputHttpRequest"
             }
           }
         }

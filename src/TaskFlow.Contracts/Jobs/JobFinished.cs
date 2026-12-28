@@ -1,3 +1,5 @@
+using TaskFlow.Contracts.Resources;
+
 namespace TaskFlow.Contracts.Jobs;
 
 public sealed record JobFinished(
@@ -7,4 +9,5 @@ public sealed record JobFinished(
   JobResult Result,
   int? ExitCode,
   string? Error,
-  DateTimeOffset FinishedAt);
+  DateTimeOffset FinishedAt,
+  IReadOnlyList<UploadedOutput>? Outputs = null);
