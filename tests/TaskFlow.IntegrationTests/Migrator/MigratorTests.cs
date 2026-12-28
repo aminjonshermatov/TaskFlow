@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using MassTransit;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using TaskFlow.Contracts.Jobs;
@@ -10,12 +11,15 @@ using TaskFlow.Contracts.Logs;
 using TaskFlow.IntegrationTests.Fixtures;
 using TaskFlow.Migrator;
 using TaskFlow.Persistence;
+using TaskFlow.Persistence.Storage;
 
 namespace TaskFlow.IntegrationTests.Migrator;
 
 [Collection(InfraCollectionDefinition.Name)]
 public sealed class MigratorTests(InfraFixture infraFixture)
 {
+  private readonly string _bucket = $"migrator-{Guid.CreateVersion7():N}"[..30];
+
   private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
   [Fact]
@@ -67,10 +71,22 @@ public sealed class MigratorTests(InfraFixture infraFixture)
       TimeProvider.System,
       NullLogger.Instance,
       ct);
+    using var storageHost = infraFixture.CreateStorageHost(infraFixture.StorageSettings(_bucket));
+    await DatabaseAndMessagingInitializer.CreateStorageBucketAsync(
+      storageHost.Services.GetRequiredService<IObjectStorage>(),
+      backoffOptions,
+      TimeProvider.System,
+      NullLogger.Instance,
+      ct);
   }
 
   private async Task AssertMigrationAsync(TaskFlowDbContext dbContext, CancellationToken ct)
   {
+    using (var storageHost = infraFixture.CreateStorageHost(infraFixture.StorageSettings(_bucket)))
+    {
+      Assert.True(await storageHost.Services.GetRequiredService<IObjectStorage>().IsAvailableAsync(ct));
+    }
+
     Assert.Empty(await dbContext.Database.GetPendingMigrationsAsync(ct));
 
     var tablesQuery = dbContext.Database.SqlQuery<string>($"""select table_name as "Value" from information_schema.tables where table_schema = 'public'""");

@@ -1,3 +1,5 @@
+using Amazon.Runtime;
+
 using MassTransit;
 
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +11,7 @@ using RabbitMQ.Client.Exceptions;
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Logs;
 using TaskFlow.Persistence;
+using TaskFlow.Persistence.Storage;
 using TaskFlow.ServiceDefaults.Options;
 
 namespace TaskFlow.Migrator;
@@ -70,6 +73,29 @@ internal static class DatabaseAndMessagingInitializer
 
     await DeclareLogStreamAsync(connection, ct);
     await DeclareRunJobQueueAsync(connection, ct);
+  }
+
+  public static async Task CreateStorageBucketAsync(
+    IObjectStorage storage,
+    BackoffOptions backoffOptions,
+    TimeProvider timeProvider,
+    ILogger logger,
+    CancellationToken ct)
+  {
+    await RetryAsync(
+      async cancellationToken =>
+      {
+        await storage.EnsureBucketAsync(cancellationToken);
+        return true;
+      },
+      ex => ex is AmazonServiceException or HttpRequestException,
+      "Storage",
+      backoffOptions,
+      logger,
+      timeProvider,
+      ct
+    );
+    logger.StorageBucketReady();
   }
 
   private static async Task DeclareLogStreamAsync(IConnection connection, CancellationToken ct)

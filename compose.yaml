@@ -9,6 +9,11 @@
 x-postgres-env: &postgres-env
   Postgres__ConnectionString: Host=postgres;Port=5432;Database=taskflow;Username=taskflow;Password=${POSTGRES_PASSWORD}
 
+x-storage-env: &storage-env
+  Storage__Endpoint: http://storage:8333
+  Storage__AccessKey: ${S3_ACCESS_KEY}
+  Storage__SecretKey: ${S3_SECRET_KEY}
+
 services:
   rabbitmq:
     image: rabbitmq:4-management-alpine
@@ -99,6 +104,24 @@ services:
       timeout: 3s
       retries: 10
 
+  storage:
+    image: chrislusf/seaweedfs:4.59
+    command: ["server", "-s3", "-dir=/data", "-master.telemetry=false"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+    ports:
+      - "8333:8333"
+      - "127.0.0.1:9333:9333"
+      - "127.0.0.1:8888:8888"
+    volumes:
+      - storage_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   coordinator:
     profiles:
       - "full"
@@ -106,7 +129,7 @@ services:
       context: .
       dockerfile: src/TaskFlow.Coordinator/Dockerfile
     environment:
-      <<: [*rabbitmq-env, *postgres-env]
+      <<: [*rabbitmq-env, *postgres-env, *storage-env]
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       RabbitMq__StreamPort: "5552"
       RabbitMq__StreamAddressResolver: "true"
@@ -118,6 +141,8 @@ services:
       migrator:
         condition: service_completed_successfully
       rabbitmq:
+        condition: service_healthy
+      storage:
         condition: service_healthy
 
   gateway:
@@ -199,16 +224,19 @@ services:
       context: .
       dockerfile: src/TaskFlow.Migrator/Dockerfile
     environment:
-      <<: [*rabbitmq-env, *postgres-env]
+      <<: [*rabbitmq-env, *postgres-env, *storage-env]
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      storage:
+        condition: service_healthy
     restart: "no"
 
 volumes:
   postgres_data:
   rabbitmq_data:
+  storage_data:
   lgtm_data:

@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 
+using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 
 using MassTransit;
@@ -17,6 +18,7 @@ using Npgsql;
 
 using TaskFlow.Coordinator.Bootstrap;
 using TaskFlow.Persistence;
+using TaskFlow.Persistence.Storage;
 using TaskFlow.ServiceDefaults;
 using TaskFlow.ServiceDefaults.Options;
 
@@ -43,7 +45,37 @@ public sealed class InfraFixture : IAsyncLifetime
     .WithPortBinding(ManagementPort, assignRandomHostPort: true)
     .Build();
 
+  public IContainer Storage { get; } = new ContainerBuilder(Constants.Storage.DockerImage)
+    .WithCommand("server", "-s3", "-dir=/data", "-master.telemetry=false")
+    .WithEnvironment("AWS_ACCESS_KEY_ID", Constants.Storage.AccessKey)
+    .WithEnvironment("AWS_SECRET_ACCESS_KEY", Constants.Storage.SecretKey)
+    .WithPortBinding(Constants.Storage.S3Port, assignRandomHostPort: true)
+    .WithWaitStrategy(Wait.ForUnixContainer()
+      .UntilHttpRequestIsSucceeded(request => request.ForPort(Constants.Storage.S3Port).ForPath("/healthz")))
+    .Build();
+
   public const string RootVHost = "/";
+
+  public IReadOnlyDictionary<string, string?> StorageSettings(string bucket = Constants.Storage.Bucket) =>
+    new Dictionary<string, string?>
+    {
+      [$"{StorageOptions.SectionName}:{nameof(StorageOptions.Endpoint)}"] =
+        $"http://{Storage.Hostname}:{Storage.GetMappedPublicPort(Constants.Storage.S3Port)}",
+      [$"{StorageOptions.SectionName}:{nameof(StorageOptions.AccessKey)}"] = Constants.Storage.AccessKey,
+      [$"{StorageOptions.SectionName}:{nameof(StorageOptions.SecretKey)}"] = Constants.Storage.SecretKey,
+      [$"{StorageOptions.SectionName}:{nameof(StorageOptions.Bucket)}"] = bucket,
+    };
+
+  public IHost CreateStorageHost(
+    IReadOnlyDictionary<string, string?>? settings = null,
+    Action<IServiceCollection>? configureServices = null)
+  {
+    var builder = Host.CreateApplicationBuilder();
+    builder.Configuration.AddInMemoryCollection(settings ?? StorageSettings());
+    builder.AddObjectStorage();
+    configureServices?.Invoke(builder.Services);
+    return builder.Build();
+  }
 
   private const int StreamPort = 5552;
   private const int ManagementPort = 15672;
@@ -109,9 +141,14 @@ public sealed class InfraFixture : IAsyncLifetime
   {
     await Task.WhenAll(
       Postgres.StartAsync(),
-      RabbitMq.StartAsync()
+      RabbitMq.StartAsync(),
+      Storage.StartAsync()
     );
     _management = CreateManagementClient();
+    using (var storageHost = CreateStorageHost())
+    {
+      await storageHost.Services.GetRequiredService<IObjectStorage>().EnsureBucketAsync(CancellationToken.None);
+    }
     _diagnostics = SaveDiagnosticsPeriodicallyAsync(_stopDiagnostics.Token);
   }
 
@@ -124,7 +161,8 @@ public sealed class InfraFixture : IAsyncLifetime
     _management?.Dispose();
     await Task.WhenAll(
       Postgres.DisposeAsync().AsTask(),
-      RabbitMq.DisposeAsync().AsTask()
+      RabbitMq.DisposeAsync().AsTask(),
+      Storage.DisposeAsync().AsTask()
     );
   }
 
@@ -193,7 +231,7 @@ public sealed class InfraFixture : IAsyncLifetime
     try
     {
       Directory.CreateDirectory(directory);
-      foreach (var (name, container) in new (string, IContainer)[] { ("rabbitmq", RabbitMq), ("postgres", Postgres) })
+      foreach (var (name, container) in new (string, IContainer)[] { ("rabbitmq", RabbitMq), ("postgres", Postgres), ("storage", Storage) })
       {
         var (stdout, stderr) = await container.GetLogsAsync(ct: CancellationToken.None);
         await File.WriteAllTextAsync(Path.Combine(directory, $"integration-{name}.log"), stdout + stderr);

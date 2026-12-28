@@ -1,0 +1,28 @@
+namespace TaskFlow.Persistence.Storage;
+
+public enum StorageAccess
+{
+  Read = 1,
+  Write = 2,
+}
+
+public interface IObjectStorage
+{
+  Task EnsureBucketAsync(CancellationToken ct);
+
+  Task<bool> IsAvailableAsync(CancellationToken ct);
+
+  Task PutAsync(string key, Stream content, long length, CancellationToken ct);
+
+  Task<Stream> OpenReadAsync(string key, CancellationToken ct);
+
+  Task DeleteAsync(string key, CancellationToken ct);
+
+  Task<Uri> PresignAsync(string key, StorageAccess access, TimeSpan validFor);
+}
+
+public sealed class ObjectNotFoundException(string key, Exception inner)
+  : Exception($"Object '{key}' does not exist.", inner)
+{
+  public string Key { get; } = key;
+}
