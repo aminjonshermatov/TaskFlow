@@ -135,3 +135,77 @@ tests:
             exp_annotations:
               summary: The gauges computed from Postgres are missing.
               description: Postgres is unreachable or no coordinator is running, so job and worker state is not reported.
+
+  - name: storage disk with less than 20 percent free warns, with 10 percent or less it is critical
+    interval: 1m
+    input_series:
+      - series: 'SeaweedFS_volumeServer_resource{name="/data", type="all", instance="storage:9324", job="storage"}'
+        values: '1000x40'
+      - series: 'SeaweedFS_volumeServer_resource{name="/data", type="avail", instance="storage:9324", job="storage"}'
+        values: '500x5 150x15 80x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: StorageSpaceLow
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: StorageSpaceLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              name: /data
+            exp_annotations:
+              summary: "Less than 20% of the storage disk /data is free."
+              description: Resource uploads fail once the disk is full. Delete or shorten the TTL of large resources, or grow the volume.
+      - eval_time: 16m
+        alertname: StorageSpaceCritical
+        exp_alerts: []
+      - eval_time: 28m
+        alertname: StorageSpaceCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              name: /data
+            exp_annotations:
+              summary: "90% or more of the storage disk /data is used."
+              description: New outputs and uploads are about to fail. Free space now; jobs with outputs will lose them.
+      - eval_time: 28m
+        alertname: StorageSpaceLow
+        exp_alerts: []
+
+  - name: storage that stops reporting is critical
+    interval: 15s
+    input_series:
+      - series: 'SeaweedFS_volumeServer_resource{name="/data", type="all", instance="storage:9324", job="storage"}'
+        values: '1000x8 _x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: StorageMetricsMissing
+        exp_alerts: []
+      - eval_time: 5m30s
+        alertname: StorageMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              type: all
+            exp_annotations:
+              summary: The storage server reports no metrics.
+              description: SeaweedFS is down or the collector cannot scrape it, so resources cannot be uploaded or downloaded and coordinators are not ready.
+
+  - name: a storage disk error is critical after a minute
+    interval: 15s
+    input_series:
+      - series: 'SeaweedFS_volumeServer_disk_error_status{name="/data", type="error", instance="storage:9324", job="storage"}'
+        values: '0x4 1x10'
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: StorageDiskError
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: StorageDiskError
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              name: /data
+            exp_annotations:
+              summary: "The storage disk /data reports an error."
+              description: SeaweedFS cannot read or write its data directory. Check the volume and the container log.
