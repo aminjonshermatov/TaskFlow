@@ -30,6 +30,7 @@ internal static class OpenApiEnums
     [typeof(JobLogStreamLineHttpResponse)] = [new(nameof(JobLogStreamLineHttpResponse.Stream), LogStreamNames.All)],
     [typeof(RetryHttpRequest)] = [new(nameof(RetryHttpRequest.RetryOn), RetryOnNames.All)],
     [typeof(RetryHttpResponse)] = [new(nameof(RetryHttpResponse.RetryOn), RetryOnNames.All)],
+    [typeof(RetryJobHttpRequest)] = [new(nameof(RetryJobHttpRequest.Downstream), RetryDownstreamNames.Names)],
     [typeof(SubmitRunTaskHttpRequest)] = [new(nameof(SubmitRunTaskHttpRequest.TriggerRule), TriggerRuleNames.All)],
     [typeof(RunTaskHttpResponse)] =
     [

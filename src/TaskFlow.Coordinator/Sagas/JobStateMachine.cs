@@ -35,6 +35,8 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   public Event<CancelJobRequested> CancelJobRequested { get; private set; } = null!;
   public Event<UnblockJob> UnblockJob { get; private set; } = null!;
   public Event<SkipJob> SkipJob { get; private set; } = null!;
+  public Event<RetryJob> RetryJob { get; private set; } = null!;
+  public Event<ResetJob> ResetJob { get; private set; } = null!;
 
   public JobStateMachine(TimeProvider timeProvider, JobMetrics metrics, IOptions<StateGaugesOptions> stateGauges)
   {
@@ -100,11 +102,24 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       e.CorrelateById(m => m.Message.JobId);
       e.OnMissingInstance(m => m.Discard());
     });
+    Event(() => RetryJob, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.Discard());
+    });
+    Event(() => ResetJob, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.Discard());
+    });
 
     State[] terminal = [.. JobStatus.Terminal.Select(GetState)];
+    State[] retryable = [.. JobStatus.Retryable.Select(GetState)];
+    State[] notRetryable = [.. JobStatus.All.Except(JobStatus.Retryable).Select(GetState)];
+    State[] notTerminal = [.. JobStatus.All.Except(JobStatus.Terminal).Select(GetState)];
 
     WhenEnterAny(x => x.Publish(ctx =>
-      new JobStatusChanged(ctx.Saga.CorrelationId, ctx.Saga.CurrentState, ctx.Saga.CurrentAttempt, ctx.Saga.RunId)));
+      new JobStatusChanged(ctx.Saga.CorrelationId, ctx.Saga.CurrentState, ctx.Saga.CurrentAttempt, ctx.Saga.RunId, ctx.Saga.Reopens)));
 
     foreach (var state in terminal)
     {
@@ -127,6 +142,24 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       Ignore(JobDue), Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue));
 
     During([Scheduled, Queued, Running, Retrying, .. terminal], Ignore(UnblockJob), Ignore(SkipJob));
+
+    During(retryable,
+      When(RetryJob, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
+        .Then(ctx =>
+        {
+          metrics.ManualRetry(ctx.Saga.CurrentState);
+          Retry(ctx.Saga, timeProvider.GetUtcNow());
+        })
+        .TransitionTo(Retrying));
+    During(notRetryable, Ignore(RetryJob));
+
+    During(terminal,
+      When(ResetJob)
+        .Then(ctx => Reset(ctx.Saga, ctx.Message.Start, timeProvider.GetUtcNow()))
+        .IfElse(ctx => ctx.Message.Start,
+          start => start.TransitionTo(Scheduled),
+          block => block.TransitionTo(Blocked)));
+    During(notTerminal, Ignore(ResetJob));
 
     During(Scheduled, Retrying,
       When(JobDue)
@@ -262,7 +295,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     && startedAt + TimeSpan.FromSeconds(timeoutSeconds) + grace < now;
 
   private static bool CanRetry(JobState job, RetryOn reason) =>
-    job.RetryOn.HasFlag(reason) && job.CurrentAttempt < job.MaxAttempts;
+    job.RetryOn.HasFlag(reason) && job.CurrentAttempt < job.AttemptLimit;
 
   private static void IssueNextAttempt(JobState job, DateTimeOffset now)
   {
@@ -310,6 +343,25 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   private static void Unblock(JobState job, DateTimeOffset now)
   {
     job.DueAt = job.StartAt > now ? job.StartAt : now;
+    job.UpdatedAt = now;
+  }
+
+  private static void Retry(JobState job, DateTimeOffset now)
+  {
+    job.AttemptLimit = job.CurrentAttempt + 1;
+    job.Reopens += 1;
+    job.FinishedAt = null;
+    job.DueAt = now;
+    job.UpdatedAt = now;
+  }
+
+  private static void Reset(JobState job, bool start, DateTimeOffset now)
+  {
+    job.AttemptLimit = job.CurrentAttempt + job.MaxAttempts;
+    job.Reopens += 1;
+    job.FinishedAt = null;
+    job.CancelRequestedAt = null;
+    job.DueAt = start ? (job.StartAt > now ? job.StartAt : now) : null;
     job.UpdatedAt = now;
   }
 

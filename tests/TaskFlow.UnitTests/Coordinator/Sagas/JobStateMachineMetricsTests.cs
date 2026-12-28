@@ -47,6 +47,7 @@ public sealed class JobStateMachineMetricsTests
     var jobId = Seed(harness, m => m.Running, attempt: 1, job =>
     {
       job.MaxAttempts = 2;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = RetryOn.Failed;
     });
 

@@ -196,6 +196,7 @@ public sealed class JobStateMachineRunTaskTests
     var jobId = Seed(harness, m => m.Running, attempt: 1, configure: job =>
     {
       job.MaxAttempts = 2;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = RetryOn.Failed;
     });
 

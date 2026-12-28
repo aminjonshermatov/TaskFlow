@@ -7,8 +7,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Logs;
+using TaskFlow.Coordinator.Runs;
 using TaskFlow.Persistence;
+using TaskFlow.Persistence.Entities;
 using TaskFlow.ServiceDefaults;
 
 namespace TaskFlow.Coordinator.Jobs.Http;
@@ -57,6 +60,11 @@ public static class JobEndpointRouteBuilderExtensions
 
     group.MapPost("/{jobId:guid}/cancel", CancelAsync)
         .WithName("CancelJob")
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+    group.MapPost("/{jobId:guid}/retry", RetryAsync)
+        .WithName("RetryJob")
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict);
 
@@ -319,6 +327,94 @@ public static class JobEndpointRouteBuilderExtensions
     await publishEndpoint.Publish(new CancelJobRequested(jobId), CancellationToken.None);
     await dbContext.SaveChangesAsync(CancellationToken.None);
 
+    return TypedResults.AcceptedAtRoute(GetJobRouteName, new { jobId });
+  }
+
+  private static async Task<Results<AcceptedAtRoute, ValidationProblem, NotFound, ProblemHttpResult>> RetryAsync(
+      Guid jobId,
+      RetryJobHttpRequest request,
+      TaskFlowDbContext dbContext,
+      IPublishEndpoint publishEndpoint,
+      CancellationToken ct)
+  {
+    TagJob(jobId);
+    var errors = new Dictionary<string, string[]>();
+    if (request.Attempt is not >= 1)
+    {
+      errors["Attempt"] = ["Attempt is required and must be at least 1."];
+    }
+    var parsed = RetryDownstreamNames.Parse(request.Downstream);
+    if (parsed is null)
+    {
+      errors["Downstream"] = [$"Downstream must be one of: {string.Join(", ", RetryDownstreamNames.Names.Order(StringComparer.Ordinal))}."];
+    }
+    if (errors.Count > 0 || parsed is not { } downstream)
+    {
+      return TypedResults.ValidationProblem(errors);
+    }
+
+    var job = await dbContext.Jobs
+      .AsNoTracking()
+      .Where(job => job.CorrelationId == jobId)
+      .Select(job => new { job.CurrentState, job.CurrentAttempt, job.RunId })
+      .SingleOrDefaultAsync(ct);
+    if (job is null)
+    {
+      return TypedResults.NotFound();
+    }
+
+    if (!JobStatus.Retryable.Contains(job.CurrentState))
+    {
+      return TypedResults.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Job cannot be retried.",
+        detail: $"Job {jobId} is '{job.CurrentState}'; only a failed, timed out or lost job can be retried.");
+    }
+
+    if (job.CurrentAttempt != request.Attempt)
+    {
+      return TypedResults.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Job has changed.",
+        detail: $"Job {jobId} is at attempt {job.CurrentAttempt}, not {request.Attempt}.");
+    }
+
+    if (job.RunId is { } runId)
+    {
+      var run = await dbContext.Set<RunState>()
+        .AsNoTracking()
+        .Where(run => run.CorrelationId == runId)
+        .Select(run => new
+        {
+          run.CurrentState,
+          run.CancelRequestedAt,
+          TaskStatus = run.Tasks.Where(task => task.JobId == jobId).Select(task => task.Status).FirstOrDefault(),
+        })
+        .SingleAsync(ct);
+      if (run.CurrentState == RunStatus.Canceled || run.CancelRequestedAt is not null)
+      {
+        return TypedResults.Problem(
+          statusCode: StatusCodes.Status409Conflict,
+          title: "Run is canceled.",
+          detail: $"Run {runId} of job {jobId} is canceled; its tasks cannot be retried.");
+      }
+
+      if (run.TaskStatus is null || !JobStatus.Retryable.Contains(run.TaskStatus))
+      {
+        return TypedResults.Problem(
+          statusCode: StatusCodes.Status409Conflict,
+          title: "Run has not seen the result yet.",
+          detail: $"Run {runId} has not recorded that job {jobId} finished; retry in a moment.");
+      }
+
+      await publishEndpoint.Publish(new RetryRunTask(runId, jobId, job.CurrentAttempt, downstream), CancellationToken.None);
+    }
+    else
+    {
+      await publishEndpoint.Publish(new RetryJob(jobId, job.CurrentAttempt), CancellationToken.None);
+    }
+
+    await dbContext.SaveChangesAsync(CancellationToken.None);
     return TypedResults.AcceptedAtRoute(GetJobRouteName, new { jobId });
   }
 

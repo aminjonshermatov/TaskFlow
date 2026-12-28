@@ -52,6 +52,8 @@ public sealed class JobState : SagaStateMachineInstance
   public int BackoffSeconds { get; set; }
 
   public int CurrentAttempt { get; set; }
+  public int AttemptLimit { get; set; }
+  public int Reopens { get; set; }
   public DateTimeOffset? DueAt { get; set; }
   public DateTimeOffset? CancelRequestedAt { get; set; }
 

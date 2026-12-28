@@ -75,6 +75,7 @@ public sealed class JobStateMachineOverdueTests
     var jobId = SeedRunning(harness, PastDeadline, configure: job =>
     {
       job.MaxAttempts = 2;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = RetryOn.Lost;
       job.BackoffSeconds = 5;
     });
@@ -93,6 +94,7 @@ public sealed class JobStateMachineOverdueTests
     var jobId = SeedRunning(harness, PastDeadline, configure: job =>
     {
       job.MaxAttempts = 2;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = RetryOn.Lost;
       job.CancelRequestedAt = harness.Time.GetUtcNow();
     });

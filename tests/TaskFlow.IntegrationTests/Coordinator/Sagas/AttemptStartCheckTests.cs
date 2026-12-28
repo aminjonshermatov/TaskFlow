@@ -33,6 +33,7 @@ public sealed class AttemptStartCheckTests(CoordinatorFixture coordinator) : ICl
       Command = "echo hi",
       TimeoutSeconds = 10,
       MaxAttempts = 1,
+      AttemptLimit = 1,
       CurrentAttempt = 1,
       CancelRequestedAt = cancelRequestedAt,
       StartAt = now,

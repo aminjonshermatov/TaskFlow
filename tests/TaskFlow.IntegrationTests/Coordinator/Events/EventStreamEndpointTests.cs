@@ -42,14 +42,14 @@ public sealed class EventStreamEndpointTests(CoordinatorFixture coordinator, Inf
     var job = await submitted.Content.ReadFromJsonAsync<JobHttpResponse>(Ct);
     Assert.NotNull(job);
 
-    var scheduled = new JobUpdatedHttpResponse(job.Id, JobStatus.Scheduled, 0, null);
+    var scheduled = new JobUpdatedHttpResponse(job.Id, JobStatus.Scheduled, 0, null, 0);
     Assert.Equal(scheduled, await ReadJobUpdateAsync(first, job.Id));
     Assert.Equal(scheduled, await ReadJobUpdateAsync(other, job.Id));
 
     using var canceled = await secondClient.PostAsync($"/api/jobs/{job.Id}/cancel", null, Ct);
     canceled.EnsureSuccessStatusCode();
 
-    var cancel = new JobUpdatedHttpResponse(job.Id, JobStatus.Canceled, 0, null);
+    var cancel = new JobUpdatedHttpResponse(job.Id, JobStatus.Canceled, 0, null, 0);
     Assert.Equal(cancel, await ReadJobUpdateAsync(first, job.Id));
     Assert.Equal(cancel, await ReadJobUpdateAsync(other, job.Id));
   }
@@ -140,7 +140,7 @@ public sealed class EventStreamEndpointTests(CoordinatorFixture coordinator, Inf
     await WaitUntilAsync(() => hub.AllSubscriberCount == 1);
     using var canceled = await client.PostAsync($"/api/jobs/{job.Id}/cancel", null, Ct);
     canceled.EnsureSuccessStatusCode();
-    Assert.Equal(new JobUpdatedHttpResponse(job.Id, JobStatus.Canceled, 0, null), await ReadJobUpdateAsync(reconnected, job.Id));
+    Assert.Equal(new JobUpdatedHttpResponse(job.Id, JobStatus.Canceled, 0, null, 0), await ReadJobUpdateAsync(reconnected, job.Id));
   }
 
   private static async Task ReadUntilClosedAsync(SseTestStream stream)

@@ -14,7 +14,16 @@ export { COPIED_FEEDBACK_MS } from '@shared/ui/copied-feedback';
 
 export type JobCardFieldsView = Omit<
   Job,
-  'status' | 'currentAttempt' | 'attempts' | 'name' | 'description' | 'tags' | 'runId' | 'taskKey'
+  | 'status'
+  | 'currentAttempt'
+  | 'attemptLimit'
+  | 'reopens'
+  | 'attempts'
+  | 'name'
+  | 'description'
+  | 'tags'
+  | 'runId'
+  | 'taskKey'
 > & {
   readonly firstStartedAt: string | null;
 };

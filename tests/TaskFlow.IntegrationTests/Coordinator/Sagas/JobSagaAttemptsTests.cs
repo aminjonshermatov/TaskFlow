@@ -100,6 +100,7 @@ public sealed class JobSagaAttemptsTests(InfraFixture infra)
     using var host = await StartHostAsync(jobId, job =>
     {
       job.MaxAttempts = 2;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = RetryOn.Failed;
       job.BackoffSeconds = (int)backoffSeconds.TotalSeconds;
     }, services => services.AddJobDispatcher());
@@ -153,6 +154,7 @@ public sealed class JobSagaAttemptsTests(InfraFixture infra)
     using var host = await StartHostAsync(jobId, job =>
     {
       job.MaxAttempts = 2;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = RetryOn.Failed;
       job.BackoffSeconds = 0;
       job.DueAt = null;
@@ -201,6 +203,7 @@ public sealed class JobSagaAttemptsTests(InfraFixture infra)
       job.CurrentState = JobStatus.Retrying;
       job.CurrentAttempt = 1;
       job.MaxAttempts = 3;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = RetryOn.Failed;
       job.DueAt = job.CreatedAt.AddMinutes(10);
       job.Attempts.Add(new JobAttempt

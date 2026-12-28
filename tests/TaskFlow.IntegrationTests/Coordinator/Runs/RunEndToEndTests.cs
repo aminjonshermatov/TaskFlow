@@ -68,6 +68,51 @@ public sealed class RunEndToEndTests(CoordinatorFixture coordinator, InfraFixtur
     }
   }
 
+  [Fact]
+  public async Task Retried_failed_task_unblocks_its_skipped_child_and_the_run_succeeds()
+  {
+    await infra.PrepareRunJobQueueAsync(Ct);
+    var runner = new RecordingRunner(failing: "make test", failOnlyFirstAttempt: true);
+    using var worker = infra.BuildWorkerHost(runner);
+    await worker.StartAsync(Ct);
+    try
+    {
+      using var response = await coordinator.Client.PostAsJsonAsync("/api/runs", new
+      {
+        name = "retry",
+        tasks = new object[]
+        {
+          new { key = "test", command = "make test", timeoutSeconds = 60 },
+          new { key = "deploy", command = "./deploy.sh", timeoutSeconds = 60, dependsOn = On("test") },
+          new { key = "report", command = "./report.sh", timeoutSeconds = 60, dependsOn = On("test"), triggerRule = "all_done" },
+        },
+      }, Ct);
+      Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+      var run = (await response.Content.ReadFromJsonAsync<RunHttpResponse>(Ct))!;
+      var failed = await WaitForRunAsync(run.Id, r => r.Status == "failed");
+      var test = failed.Tasks.Single(t => t.Key == "test");
+      Assert.Equal(("failed", 1), (test.Status, test.CurrentAttempt));
+
+      using var retry = await coordinator.Client.PostAsJsonAsync($"/api/jobs/{test.JobId}/retry", new { attempt = 1 }, Ct);
+      Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
+
+      var finished = await WaitForRunAsync(run.Id, r => r.Status == "succeeded");
+      Assert.Equal(
+        new Dictionary<string, (string, int, int)>
+        {
+          ["deploy"] = ("succeeded", 1, 1),
+          ["report"] = ("succeeded", 1, 0),
+          ["test"] = ("succeeded", 2, 1),
+        },
+        finished.Tasks.ToDictionary(t => t.Key, t => (t.Status, t.CurrentAttempt, t.Reopens)));
+      Assert.Equal(1, runner.Runs["./report.sh"]);
+    }
+    finally
+    {
+      await worker.StopAsync(CancellationToken.None);
+    }
+  }
+
   private async Task<RunHttpResponse> WaitForRunAsync(Guid runId, Func<RunHttpResponse, bool> condition)
   {
     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -83,18 +128,21 @@ public sealed class RunEndToEndTests(CoordinatorFixture coordinator, InfraFixtur
     }
   }
 
-  private sealed class RecordingRunner(string failing) : IProcessRunner
+  private sealed class RecordingRunner(string failing, bool failOnlyFirstAttempt = false) : IProcessRunner
   {
     public ConcurrentDictionary<string, DateTimeOffset> Started { get; } = new();
 
     public ConcurrentDictionary<string, DateTimeOffset> Finished { get; } = new();
 
+    public ConcurrentDictionary<string, int> Runs { get; } = new();
+
     public async Task<ProcessRunResult> RunAsync(ProcessRunRequest request, IOutputSink output, CancellationToken ct, CancellationToken kill)
     {
       Started[request.Command] = TimeProvider.System.GetUtcNow();
+      Runs.AddOrUpdate(request.Command, 1, (_, count) => count + 1);
       await Task.Delay(TimeSpan.FromMilliseconds(50), ct);
       Finished[request.Command] = TimeProvider.System.GetUtcNow();
-      return request.Command == failing
+      return request.Command == failing && (!failOnlyFirstAttempt || request.Attempt == 1)
         ? new ProcessRunResult(JobResult.Failed, ExitCode: 1, Error: null)
         : new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null);
     }

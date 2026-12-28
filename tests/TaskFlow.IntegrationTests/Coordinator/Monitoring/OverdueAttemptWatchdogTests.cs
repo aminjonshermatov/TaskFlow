@@ -30,6 +30,7 @@ public sealed class OverdueAttemptWatchdogTests(CoordinatorFixture coordinator) 
       Command = "sleep 600",
       TimeoutSeconds = 10,
       MaxAttempts = maxAttempts,
+      AttemptLimit = maxAttempts,
       RetryOn = retryOn,
       CurrentAttempt = 1,
       StartAt = created,

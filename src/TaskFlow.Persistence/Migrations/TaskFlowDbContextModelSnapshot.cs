@@ -362,6 +362,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("correlation_id");
 
+                    b.Property<int>("AttemptLimit")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_limit");
+
                     b.Property<int>("BackoffSeconds")
                         .HasColumnType("integer")
                         .HasColumnName("backoff_seconds");
@@ -413,6 +417,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
+
+                    b.Property<int>("Reopens")
+                        .HasColumnType("integer")
+                        .HasColumnName("reopens");
 
                     b.Property<byte[]>("RequestHash")
                         .HasColumnType("bytea")

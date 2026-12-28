@@ -142,6 +142,8 @@ public sealed record SubmitJobHttpRequest(
   }
 }
 
+public sealed record RetryJobHttpRequest(int? Attempt, string? Downstream);
+
 public sealed record RetryHttpResponse(
   int MaxAttempts,
   string[] RetryOn,
@@ -157,6 +159,8 @@ public sealed record JobHttpResponse(
     int TimeoutSeconds,
     RetryHttpResponse Retry,
     int CurrentAttempt,
+    int AttemptLimit,
+    int Reopens,
     string Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset StartAt,
@@ -180,6 +184,8 @@ public sealed record JobHttpResponse(
         RetryOn: RetryOnNames.ToNames(job.RetryOn),
         BackoffSeconds: job.BackoffSeconds),
       CurrentAttempt: job.CurrentAttempt,
+      AttemptLimit: job.AttemptLimit,
+      Reopens: job.Reopens,
       Status: job.CurrentState,
       CreatedAt: job.CreatedAt,
       StartAt: job.StartAt,

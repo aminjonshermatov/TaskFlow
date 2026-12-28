@@ -24,6 +24,10 @@ internal static class JobStatus
     StringComparer.Ordinal,
     Succeeded, Failed, TimedOut, Lost, Canceled, UpstreamFailed);
 
+  public static readonly FrozenSet<string> Retryable = FrozenSet.Create(
+    StringComparer.Ordinal,
+    Failed, TimedOut, Lost);
+
   public static readonly FrozenSet<string> AttemptResults = FrozenSet.Create(
     StringComparer.Ordinal,
     Succeeded, Failed, TimedOut, Lost, Canceled);
