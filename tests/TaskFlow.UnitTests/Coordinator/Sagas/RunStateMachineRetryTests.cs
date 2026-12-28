@@ -38,6 +38,17 @@ public sealed class RunStateMachineRetryTests
     job.CurrentAttempt = 1;
     job.Attempts.Add(new JobAttempt { JobId = job.CorrelationId, Attempt = 1, Result = JobResult.Failed });
     await CompleteAsync(h, run, key, JobStatus.Failed);
+    await WaitForCopyAsync(h, run, key, JobStatus.Failed);
+  }
+
+  private static async Task WaitForCopyAsync(RunStateMachineHarness h, SeededRun run, string key, string status)
+  {
+    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+    timeout.CancelAfter(TimeSpan.FromSeconds(30));
+    while (Copy(h, run, key).Status != status)
+    {
+      await System.Threading.Tasks.Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
+    }
   }
 
   private static Task RetryAsync(RunStateMachineHarness h, SeededRun run, string key, RetryDownstream downstream) =>
