@@ -38,23 +38,24 @@ internal static class WorkerInfra
   extension(InfraFixture infra)
   {
     public Task EnsureMessagingTopologyAsync(CancellationToken ct) =>
+      infra.EnsureMessagingTopologyAsync(InfraFixture.RootVHost, ct);
+
+    public Task EnsureMessagingTopologyAsync(string vhost, CancellationToken ct) =>
       DatabaseAndMessagingInitializer.ConfigureRabbitMqAsync(
-        infra.CreateRabbitMqOptions(),
+        infra.CreateRabbitMqOptions(vhost),
         new BackoffOptions { MaxRetry = 2, InitialDelayInSeconds = 1 },
         TimeProvider.System,
         NullLogger.Instance,
         ct);
 
-    public async Task PrepareRunJobQueueAsync(CancellationToken ct)
+    public Task PrepareRunJobQueueAsync(CancellationToken ct) =>
+      infra.PrepareRunJobQueueAsync(InfraFixture.RootVHost, ct);
+
+    public async Task PrepareRunJobQueueAsync(string vhost, CancellationToken ct)
     {
-      await DatabaseAndMessagingInitializer.ConfigureRabbitMqAsync(
-        infra.CreateRabbitMqOptions(),
-        new BackoffOptions { MaxRetry = 2, InitialDelayInSeconds = 1 },
-        TimeProvider.System,
-        NullLogger.Instance,
-        ct);
+      await infra.EnsureMessagingTopologyAsync(vhost, ct);
 
-      await using var connection = await infra.CreateRabbitConnectionAsync(ct);
+      await using var connection = await infra.CreateRabbitConnectionAsync(vhost, ct);
       await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
       await channel.QueuePurgeAsync(RunJobQueueName, ct);
     }
@@ -82,9 +83,12 @@ internal static class WorkerInfra
       }
     }
 
-    public IBusControl CreateBus(Action<IRabbitMqBusFactoryConfigurator>? configure = null)
+    public IBusControl CreateBus(Action<IRabbitMqBusFactoryConfigurator>? configure = null) =>
+      infra.CreateBus(InfraFixture.RootVHost, configure);
+
+    public IBusControl CreateBus(string vhost, Action<IRabbitMqBusFactoryConfigurator>? configure = null)
     {
-      var rabbit = infra.CreateRabbitMqOptions();
+      var rabbit = infra.CreateRabbitMqOptions(vhost);
       return Bus.Factory.CreateUsingRabbitMq(cfg =>
       {
         cfg.Host(rabbit.Host, rabbit.Port, rabbit.VHost, "test-bus", h =>
@@ -96,9 +100,12 @@ internal static class WorkerInfra
       });
     }
 
-    public Task<IConnection> CreateRabbitConnectionAsync(CancellationToken ct)
+    public Task<IConnection> CreateRabbitConnectionAsync(CancellationToken ct) =>
+      infra.CreateRabbitConnectionAsync(InfraFixture.RootVHost, ct);
+
+    public Task<IConnection> CreateRabbitConnectionAsync(string vhost, CancellationToken ct)
     {
-      var rabbit = infra.CreateRabbitMqOptions();
+      var rabbit = infra.CreateRabbitMqOptions(vhost);
       var factory = new ConnectionFactory
       {
         HostName = rabbit.Host,
@@ -122,6 +129,7 @@ internal static class WorkerInfra
       {
         ["RabbitMq:Host"] = rabbit.Host,
         ["RabbitMq:Port"] = rabbit.Port.ToString(CultureInfo.InvariantCulture),
+        ["RabbitMq:VHost"] = rabbit.VHost,
         ["RabbitMq:Username"] = rabbit.Username,
         ["RabbitMq:Password"] = rabbit.Password,
         ["RabbitMq:StreamPort"] = rabbit.StreamPort.ToString(CultureInfo.InvariantCulture),

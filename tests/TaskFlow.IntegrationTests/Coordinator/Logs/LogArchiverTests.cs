@@ -37,7 +37,7 @@ public sealed class LogArchiverTests(InfraFixture infra)
         Batch(jobId, 1, 2, "c"),
         new LogBatch(jobId, 1, 3, [], IsLast: true),
       ];
-      await LogStreamTestProducer.PublishAsync(infra, batches, Ct);
+      await LogStreamTestProducer.PublishAsync(infra, VHostOf(settings), batches, Ct);
 
       var rows = await WaitForRowsAsync(host.Services, jobId, 3);
 
@@ -61,12 +61,12 @@ public sealed class LogArchiverTests(InfraFixture infra)
 
     using (var first = await StartArchiverAsync(settings))
     {
-      await LogStreamTestProducer.PublishAsync(infra, [Batch(jobId, 1, 0, "a"), Batch(jobId, 1, 1, "b")], Ct);
+      await LogStreamTestProducer.PublishAsync(infra, VHostOf(settings), [Batch(jobId, 1, 0, "a"), Batch(jobId, 1, 1, "b")], Ct);
       await WaitForRowsAsync(first.Services, jobId, 2);
       await first.StopAsync(CancellationToken.None);
     }
 
-    await LogStreamTestProducer.PublishAsync(infra, [Batch(jobId, 1, 2, "c"), Batch(jobId, 1, 3, "d")], Ct);
+    await LogStreamTestProducer.PublishAsync(infra, VHostOf(settings), [Batch(jobId, 1, 2, "c"), Batch(jobId, 1, 3, "d")], Ct);
     using var second = await BuildArchiverAsync(settings);
     using var archived = ArchivedCollector(second);
     await second.StartAsync(Ct);
@@ -96,7 +96,7 @@ public sealed class LogArchiverTests(InfraFixture infra)
     await b.StartAsync(Ct);
     try
     {
-      await LogStreamTestProducer.PublishAsync(infra, [Batch(jobId, 1, 0, "a"), Batch(jobId, 1, 1, "b"), Batch(jobId, 1, 2, "c")], Ct);
+      await LogStreamTestProducer.PublishAsync(infra, VHostOf(settings), [Batch(jobId, 1, 0, "a"), Batch(jobId, 1, 1, "b"), Batch(jobId, 1, 2, "c")], Ct);
       await WaitForRowsAsync(a.Services, jobId, 3);
 
       var aIsActive = Sum(archivedByA) > 0;
@@ -104,7 +104,7 @@ public sealed class LogArchiverTests(InfraFixture infra)
       Assert.Equal(0, Sum(archivedByPassive));
 
       await active.StopAsync(CancellationToken.None);
-      await LogStreamTestProducer.PublishAsync(infra, [Batch(jobId, 1, 3, "d"), Batch(jobId, 1, 4, "e")], Ct);
+      await LogStreamTestProducer.PublishAsync(infra, VHostOf(settings), [Batch(jobId, 1, 3, "d"), Batch(jobId, 1, 4, "e")], Ct);
 
       await WaitForRowsAsync(passive.Services, jobId, 5);
       Assert.Equal(2, await SettledSumAsync(archivedByPassive, expectedAtLeast: 2));
@@ -124,12 +124,12 @@ public sealed class LogArchiverTests(InfraFixture infra)
     using var host = await StartArchiverAsync(settings);
     try
     {
-      await LogStreamTestProducer.PublishRawAsync(infra,
+      await LogStreamTestProducer.PublishRawAsync(infra, VHostOf(settings),
       [
         (jobId.ToString(), Encoding.UTF8.GetBytes("not a log batch")),
         (jobId.ToString(), Encoding.UTF8.GetBytes($$"""{"jobId":"{{jobId}}","attempt":1,"firstSeq":0}""")),
       ], Ct);
-      await LogStreamTestProducer.PublishAsync(infra, [Batch(jobId, 1, 0, "after the broken one")], Ct);
+      await LogStreamTestProducer.PublishAsync(infra, VHostOf(settings), [Batch(jobId, 1, 0, "after the broken one")], Ct);
 
       var row = Assert.Single(await WaitForRowsAsync(host.Services, jobId, 1));
       Assert.Equal(0, row.FirstSeq);
@@ -151,7 +151,7 @@ public sealed class LogArchiverTests(InfraFixture infra)
     using var host = await StartArchiverAsync(settings);
     try
     {
-      await LogStreamTestProducer.PublishAsync(infra,
+      await LogStreamTestProducer.PublishAsync(infra, VHostOf(settings),
         [Batch(before, 1, 0, "fine"), Batch(poisoned, 1, 0, "nul \0 byte"), Batch(after, 1, 0, "also fine")], Ct);
 
       await WaitForRowsAsync(host.Services, after, 1);
@@ -171,7 +171,7 @@ public sealed class LogArchiverTests(InfraFixture infra)
     var settings = await ArchiveSettingsAsync();
     using (var first = await StartArchiverAsync(settings))
     {
-      await LogStreamTestProducer.PublishAsync(infra, [Batch(jobId, 1, 0, "a"), Batch(jobId, 1, 1, "b")], Ct);
+      await LogStreamTestProducer.PublishAsync(infra, VHostOf(settings), [Batch(jobId, 1, 0, "a"), Batch(jobId, 1, 1, "b")], Ct);
       await WaitForRowsAsync(first.Services, jobId, 2);
       await first.StopAsync(CancellationToken.None);
     }
@@ -181,7 +181,7 @@ public sealed class LogArchiverTests(InfraFixture infra)
     using var second = await StartArchiverAsync(fromScratch);
     try
     {
-      await LogStreamTestProducer.PublishAsync(infra, [Batch(sentinel, 1, 0, "sentinel")], Ct);
+      await LogStreamTestProducer.PublishAsync(infra, VHostOf(settings), [Batch(sentinel, 1, 0, "sentinel")], Ct);
       await WaitForRowsAsync(second.Services, sentinel, 1);
 
       Assert.Equal(2, (await ReadRowsAsync(second.Services, jobId)).Count);
@@ -224,12 +224,16 @@ public sealed class LogArchiverTests(InfraFixture infra)
     Assert.Equal(2, (await ReadRowsAsync(host.Services, freshJob)).Count);
   }
 
+  private static string VHostOf(Dictionary<string, string?> settings) =>
+    InfraFixture.VHostOf(settings["Postgres:ConnectionString"] ?? throw new InvalidOperationException("Archive settings have no database."));
+
   private async Task<Dictionary<string, string?>> ArchiveSettingsAsync()
   {
-    await infra.EnsureMessagingTopologyAsync(Ct);
+    var connectionString = await infra.CreateDatabaseAsync(Ct);
+    await infra.EnsureMessagingTopologyAsync(InfraFixture.VHostOf(connectionString), Ct);
     return new()
     {
-      ["Postgres:ConnectionString"] = await infra.CreateDatabaseAsync(Ct),
+      ["Postgres:ConnectionString"] = connectionString,
       ["LogArchive:ConsumerName"] = $"test-archiver-{Guid.CreateVersion7():N}",
       ["LogArchive:FlushInterval"] = "00:00:00.050",
     };

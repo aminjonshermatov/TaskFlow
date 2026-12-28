@@ -20,9 +20,9 @@ public sealed class RunEndToEndTests(CoordinatorFixture coordinator, InfraFixtur
   [Fact]
   public async Task Spec_run_passes_through_dispatcher_worker_and_both_sagas_in_dependency_order()
   {
-    await infra.PrepareRunJobQueueAsync(Ct);
+    await infra.PrepareRunJobQueueAsync(coordinator.Factory.VHost, Ct);
     var runner = new RecordingRunner(failing: "make test");
-    using var worker = infra.BuildWorkerHost(runner);
+    using var worker = infra.BuildWorkerHost(runner, new Dictionary<string, string?> { ["RabbitMq:VHost"] = coordinator.Factory.VHost });
     await worker.StartAsync(Ct);
     try
     {
@@ -71,9 +71,9 @@ public sealed class RunEndToEndTests(CoordinatorFixture coordinator, InfraFixtur
   [Fact]
   public async Task Retried_failed_task_unblocks_its_skipped_child_and_the_run_succeeds()
   {
-    await infra.PrepareRunJobQueueAsync(Ct);
+    await infra.PrepareRunJobQueueAsync(coordinator.Factory.VHost, Ct);
     var runner = new RecordingRunner(failing: "make test", failOnlyFirstAttempt: true);
-    using var worker = infra.BuildWorkerHost(runner);
+    using var worker = infra.BuildWorkerHost(runner, new Dictionary<string, string?> { ["RabbitMq:VHost"] = coordinator.Factory.VHost });
     await worker.StartAsync(Ct);
     try
     {

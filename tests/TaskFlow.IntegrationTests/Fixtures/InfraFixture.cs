@@ -1,4 +1,8 @@
 using System.Globalization;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
 
 using DotNet.Testcontainers.Containers;
 
@@ -7,6 +11,7 @@ using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 using Npgsql;
 
@@ -35,21 +40,64 @@ public sealed class InfraFixture : IAsyncLifetime
       new FileInfo(Path.Combine(AppContext.BaseDirectory, "rabbitmq", "enabled_plugins")),
       new FileInfo("/etc/rabbitmq/enabled_plugins"))
     .WithPortBinding(StreamPort, assignRandomHostPort: true)
+    .WithPortBinding(ManagementPort, assignRandomHostPort: true)
     .Build();
 
-  private const int StreamPort = 5552;
+  public const string RootVHost = "/";
 
-  public RabbitMqOptions CreateRabbitMqOptions()
+  private const int StreamPort = 5552;
+  private const int ManagementPort = 15672;
+  private static readonly TimeSpan ManagementTimeout = TimeSpan.FromSeconds(10);
+
+  private HttpClient? _management;
+
+  private HttpClient Management =>
+    _management ?? throw new InvalidOperationException("The RabbitMQ container has not started yet.");
+
+  public RabbitMqOptions CreateRabbitMqOptions(string vhost = RootVHost)
   {
     return new RabbitMqOptions
     {
       Host = RabbitMq.Hostname,
       Port = RabbitMq.GetMappedPublicPort(5672),
+      VHost = vhost,
       Username = Constants.RabbitMq.Username,
       Password = Constants.RabbitMq.Password,
       StreamPort = RabbitMq.GetMappedPublicPort(StreamPort),
       StreamAddressResolver = true,
     };
+  }
+
+  public static string VHostOf(string postgresConnectionString) =>
+    new NpgsqlConnectionStringBuilder(postgresConnectionString).Database
+    ?? throw new ArgumentException("The connection string names no database.", nameof(postgresConnectionString));
+
+  public static string VHostOf(IHost host) =>
+    host.Services.GetRequiredService<IOptions<RabbitMqOptions>>().Value.VHost;
+
+  private HttpClient CreateManagementClient() =>
+    new()
+    {
+      BaseAddress = new Uri($"http://{RabbitMq.Hostname}:{RabbitMq.GetMappedPublicPort(ManagementPort)}/api/"),
+      Timeout = ManagementTimeout,
+      DefaultRequestHeaders =
+      {
+        Authorization = new AuthenticationHeaderValue(
+          "Basic",
+          Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Constants.RabbitMq.Username}:{Constants.RabbitMq.Password}"))),
+      },
+    };
+
+  private async Task CreateVHostAsync(string vhost, CancellationToken ct)
+  {
+    var name = Uri.EscapeDataString(vhost);
+    using var created = await Management.PutAsync($"vhosts/{name}", content: null, ct);
+    created.EnsureSuccessStatusCode();
+    using var permitted = await Management.PutAsJsonAsync(
+      $"permissions/{name}/{Uri.EscapeDataString(Constants.RabbitMq.Username)}",
+      new { configure = ".*", write = ".*", read = ".*" },
+      ct);
+    permitted.EnsureSuccessStatusCode();
   }
 
   private static readonly TimeSpan DiagnosticsInterval = TimeSpan.FromSeconds(15);
@@ -63,6 +111,7 @@ public sealed class InfraFixture : IAsyncLifetime
       Postgres.StartAsync(),
       RabbitMq.StartAsync()
     );
+    _management = CreateManagementClient();
     _diagnostics = SaveDiagnosticsPeriodicallyAsync(_stopDiagnostics.Token);
   }
 
@@ -72,6 +121,7 @@ public sealed class InfraFixture : IAsyncLifetime
     await _diagnostics;
     _stopDiagnostics.Dispose();
     await SaveContainerLogsAsync();
+    _management?.Dispose();
     await Task.WhenAll(
       Postgres.DisposeAsync().AsTask(),
       RabbitMq.DisposeAsync().AsTask()
@@ -103,14 +153,31 @@ public sealed class InfraFixture : IAsyncLifetime
 
     try
     {
-      var queues = await RabbitMq.ExecAsync(["rabbitmqctl", "-q", "list_queues", "name", "messages", "messages_unacknowledged", "consumers"]);
-      var consumers = await RabbitMq.ExecAsync(["rabbitmqctl", "-q", "list_consumers", "queue_name", "channel_pid", "consumer_tag", "prefetch_count", "active"]);
+      using var queues = JsonDocument.Parse(await Management.GetStringAsync(
+        "queues?columns=vhost,name,messages,messages_unacknowledged,consumers"));
+      using var consumers = JsonDocument.Parse(await Management.GetStringAsync("consumers"));
+      var state = new StringBuilder($"=== {TimeProvider.System.GetUtcNow():O}\n--- busy queues (vhost, name, messages, unacked, consumers)\n");
+      foreach (var queue in queues.RootElement.EnumerateArray())
+      {
+        var messages = queue.GetProperty("messages").GetInt64();
+        var count = queue.GetProperty("consumers").GetInt32();
+        if (messages > 0 || count > 0)
+        {
+          state.Append(CultureInfo.InvariantCulture,
+            $"{queue.GetProperty("vhost")}\t{queue.GetProperty("name")}\t{messages}\t{queue.GetProperty("messages_unacknowledged")}\t{count}\n");
+        }
+      }
+      state.Append("--- consumers (vhost, queue, connection, tag)\n");
+      foreach (var consumer in consumers.RootElement.EnumerateArray())
+      {
+        var queue = consumer.GetProperty("queue");
+        state.Append(CultureInfo.InvariantCulture,
+          $"{queue.GetProperty("vhost")}\t{queue.GetProperty("name")}\t{consumer.GetProperty("channel_details").GetProperty("connection_name")}\t{consumer.GetProperty("consumer_tag")}\n");
+      }
       Directory.CreateDirectory(directory);
-      await File.AppendAllTextAsync(
-        Path.Combine(directory, "integration-rabbitmq-state.log"),
-        $"=== {TimeProvider.System.GetUtcNow():O}\n--- queues\n{queues.Stdout}{queues.Stderr}--- consumers\n{consumers.Stdout}{consumers.Stderr}\n");
+      await File.AppendAllTextAsync(Path.Combine(directory, "integration-rabbitmq-state.log"), state.Append('\n').ToString());
     }
-    catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException or Docker.DotNet.DockerApiException)
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
     {
       await Console.Error.WriteLineAsync($"Broker state was not saved: {error.Message}");
     }
@@ -160,6 +227,7 @@ public sealed class InfraFixture : IAsyncLifetime
 
     await using var command = new NpgsqlCommand($"""create database "{dbName}" """, connection);
     await command.ExecuteNonQueryAsync(ct);
+    await CreateVHostAsync(dbName, ct);
 
     return new NpgsqlConnectionStringBuilder(connectionString) { Database = dbName }.ConnectionString;
   }
@@ -172,12 +240,14 @@ public sealed class InfraFixture : IAsyncLifetime
     Action<IServiceCollection>? configureServices,
     CancellationToken ct)
   {
-    var rabbit = CreateRabbitMqOptions();
+    var connectionString = settings.GetValueOrDefault("Postgres:ConnectionString") ?? await CreateDatabaseAsync(ct);
+    var rabbit = CreateRabbitMqOptions(VHostOf(connectionString));
     var builder = Host.CreateApplicationBuilder();
     builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     {
-      ["Postgres:ConnectionString"] = settings.GetValueOrDefault("Postgres:ConnectionString") ?? await CreateDatabaseAsync(ct),
+      ["Postgres:ConnectionString"] = connectionString,
       ["RabbitMq:Host"] = rabbit.Host,
+      ["RabbitMq:VHost"] = rabbit.VHost,
       ["RabbitMq:Port"] = rabbit.Port.ToString(CultureInfo.InvariantCulture),
       ["RabbitMq:Username"] = rabbit.Username,
       ["RabbitMq:Password"] = rabbit.Password,

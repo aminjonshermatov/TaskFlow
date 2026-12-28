@@ -91,13 +91,14 @@ public sealed class JobSagaInboxTests(InfraFixture infra)
     using var host = await infra.BuildHostAsync(ct: Ct);
     await SeedScheduledJobAsync(host.Services, jobId, Ct);
 
-    using (var earlier = await infra.BuildHostAsync(ct: Ct))
+    var vhost = InfraFixture.VHostOf(host);
+    using (var earlier = await infra.BuildHostAsync(new Dictionary<string, string?> { ["RabbitMq:VHost"] = vhost }, null, Ct))
     {
       await earlier.StartAsync(Ct);
       await earlier.StopAsync(CancellationToken.None);
     }
 
-    var leftovers = WorkerInfra.CreateBus(infra);
+    var leftovers = WorkerInfra.CreateBus(infra, vhost);
     await leftovers.StartAsync(Ct);
     await leftovers.Publish(new JobStarted(Guid.CreateVersion7(), 1, "worker", TimeProvider.System.GetUtcNow()), Ct);
     await leftovers.Publish(new JobStarted(Guid.CreateVersion7(), 1, "worker", TimeProvider.System.GetUtcNow()), Ct);

@@ -17,16 +17,24 @@ internal static class LogStreamTestProducer
   private static readonly TimeSpan ConfirmTimeout = TimeSpan.FromSeconds(30);
 
   public static Task PublishAsync(InfraFixture infra, IEnumerable<LogBatch> batches, CancellationToken ct) =>
-    PublishRawAsync(infra, batches.Select(b => (b.JobId.ToString(), JsonSerializer.SerializeToUtf8Bytes(b, LogsJsonContext.Default.LogBatch))), ct);
+    PublishAsync(infra, InfraFixture.RootVHost, batches, ct);
 
-  public static async Task PublishRawAsync(InfraFixture infra, IEnumerable<(string JobId, byte[] Body)> messages, CancellationToken ct)
+  public static Task PublishAsync(InfraFixture infra, string vhost, IEnumerable<LogBatch> batches, CancellationToken ct) =>
+    PublishRawAsync(infra, vhost, batches.Select(b => (b.JobId.ToString(), JsonSerializer.SerializeToUtf8Bytes(b, LogsJsonContext.Default.LogBatch))), ct);
+
+  public static Task PublishRawAsync(InfraFixture infra, IEnumerable<(string JobId, byte[] Body)> messages, CancellationToken ct) =>
+    PublishRawAsync(infra, InfraFixture.RootVHost, messages, ct);
+
+  public static async Task PublishRawAsync(
+    InfraFixture infra, string vhost, IEnumerable<(string JobId, byte[] Body)> messages, CancellationToken ct)
   {
-    var rabbit = infra.CreateRabbitMqOptions();
+    var rabbit = infra.CreateRabbitMqOptions(vhost);
     var endpoint = new DnsEndPoint(rabbit.Host, rabbit.StreamPort);
     await using var system = await StreamSystem.Create(new StreamSystemConfig
     {
       UserName = rabbit.Username,
       Password = rabbit.Password,
+      VirtualHost = rabbit.VHost,
       Endpoints = [endpoint],
       AddressResolver = new AddressResolver(endpoint),
     }, NullLogger<StreamSystem>.Instance);
@@ -71,15 +79,20 @@ internal static class LogStreamTestProducer
     }
   }
 
+  public static Task<List<(ulong Offset, LogBatch Batch)>> ReadAsync(
+    InfraFixture infra, Guid jobId, int count, CancellationToken ct) =>
+    ReadAsync(infra, InfraFixture.RootVHost, jobId, count, ct);
+
   public static async Task<List<(ulong Offset, LogBatch Batch)>> ReadAsync(
-    InfraFixture infra, Guid jobId, int count, CancellationToken ct)
+    InfraFixture infra, string vhost, Guid jobId, int count, CancellationToken ct)
   {
-    var rabbit = infra.CreateRabbitMqOptions();
+    var rabbit = infra.CreateRabbitMqOptions(vhost);
     var endpoint = new DnsEndPoint(rabbit.Host, rabbit.StreamPort);
     await using var system = await StreamSystem.Create(new StreamSystemConfig
     {
       UserName = rabbit.Username,
       Password = rabbit.Password,
+      VirtualHost = rabbit.VHost,
       Endpoints = [endpoint],
       AddressResolver = new AddressResolver(endpoint),
     }, NullLogger<StreamSystem>.Instance);

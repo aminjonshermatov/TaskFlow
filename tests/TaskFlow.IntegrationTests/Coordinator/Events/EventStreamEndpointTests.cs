@@ -27,7 +27,7 @@ public sealed class EventStreamEndpointTests(CoordinatorFixture coordinator, Inf
   [Fact]
   public async Task SagaEvents_ReachSubscribersOfBothCoordinators()
   {
-    await infra.EnsureMessagingTopologyAsync(Ct);
+    await infra.EnsureMessagingTopologyAsync(coordinator.Factory.VHost, Ct);
     await using var second = new CoordinatorFactory(coordinator.Factory.PostgresConnectionString, infra);
     using var secondClient = second.CreateClient();
     await WaitUntilReadyAsync(coordinator.Client);
@@ -115,7 +115,7 @@ public sealed class EventStreamEndpointTests(CoordinatorFixture coordinator, Inf
   [Fact]
   public async Task BrokerOutage_ClosesStreams_SoClientsReconnectAndReload()
   {
-    await infra.EnsureMessagingTopologyAsync(Ct);
+    await infra.EnsureMessagingTopologyAsync(coordinator.Factory.VHost, Ct);
     var client = coordinator.Client;
     var hub = coordinator.Factory.Services.GetRequiredService<JobStatusHub>();
     await WaitUntilReadyAsync(client);
@@ -128,7 +128,7 @@ public sealed class EventStreamEndpointTests(CoordinatorFixture coordinator, Inf
     await using var logs = await SseTestStream.OpenAsync(client, $"/api/jobs/{job.Id}/logs/stream", Ct);
     await WaitUntilAsync(() => hub.AllSubscriberCount == 1 && hub.SubscriberCount(job.Id) == 1);
 
-    var closed = await infra.RabbitMq.ExecAsync(["rabbitmqctl", "close_all_connections", "test outage"], Ct);
+    var closed = await infra.RabbitMq.ExecAsync(["rabbitmqctl", "close_all_connections", "--vhost", coordinator.Factory.VHost, "test outage"], Ct);
     Assert.Equal(0, closed.ExitCode);
 
     await ReadUntilClosedAsync(events);

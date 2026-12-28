@@ -27,7 +27,7 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
   [Fact]
   public async Task Heartbeat_ThroughTheBroker_InsertsThenUpdatesOneRow()
   {
-    await infra.EnsureMessagingTopologyAsync(Ct);
+    await infra.EnsureMessagingTopologyAsync(Factory.VHost, Ct);
     await WaitUntilReadyAsync();
     var bus = Factory.Services.GetRequiredService<IBus>();
     var workerId = NewWorkerId();
@@ -140,7 +140,7 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
   {
     await WaitUntilReadyAsync();
 
-    var queues = await infra.RabbitMq.ExecAsync(["rabbitmqctl", "list_queues", "--quiet", "--no-table-headers", "name", "type"], Ct);
+    var queues = await infra.RabbitMq.ExecAsync(["rabbitmqctl", "list_queues", "-p", Factory.VHost, "--quiet", "--no-table-headers", "name", "type"], Ct);
 
     Assert.Contains(queues.Stdout.Split('\n'), line => line.Split('\t') is ["worker-heartbeat", "quorum"]);
   }
