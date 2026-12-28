@@ -12,8 +12,8 @@ export const TRIGGER_RULE_TEXT: Readonly<Record<TriggerRule, string>> = {
 export const TRIGGER_RULE_SHORT: Readonly<Record<TriggerRule, string>> = {
   all_success: $localize`:@@runTask.ruleShort.allSuccess:все успешны`,
   all_done: $localize`:@@runTask.ruleShort.allDone:все завершены`,
-  any_success: $localize`:@@runTask.ruleShort.anySuccess:один успешен`,
-  any_done: $localize`:@@runTask.ruleShort.anyDone:один завершён`,
+  any_success: $localize`:@@runTask.ruleShort.anySuccess:первый успех`,
+  any_done: $localize`:@@runTask.ruleShort.anyDone:первый финиш`,
 };
 
 @Component({
@@ -28,8 +28,9 @@ export const TRIGGER_RULE_SHORT: Readonly<Record<TriggerRule, string>> = {
           >Родителей нет: задача запускается сразу при создании run-а.</span
         >
       } @else {
-        <span class="tf-run-task-deps__label" i18n="@@runTask.ruleLabel">Запуск, когда</span>
-        {{ ruleText() }}
+        <span class="tf-run-task-deps__label" i18n="@@runTask.ruleLabel">Условие:</span>
+        <span class="tf-run-task-deps__rule-name" [title]="ruleText()">{{ ruleShort() }}</span>
+        <code class="tf-run-task-deps__rule-id tf-mono">{{ links().task.triggerRule }}</code>
       }
     </p>
     @switch (reason.kind) {
@@ -110,7 +111,22 @@ export const TRIGGER_RULE_SHORT: Readonly<Record<TriggerRule, string>> = {
     }
 
     .tf-run-task-deps__label {
+      margin-inline-end: 0.25rem;
       color: var(--mat-sys-on-surface-variant);
+    }
+
+    .tf-run-task-deps__rule-name {
+      font-weight: 500;
+      cursor: help;
+    }
+
+    .tf-run-task-deps__rule-id {
+      margin-left: 0.25rem;
+      padding: 0 0.375rem;
+      border-radius: 4px;
+      background: var(--mat-sys-surface-container);
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 0.85em;
     }
 
     .tf-run-task-deps__why {
@@ -168,6 +184,7 @@ export class RunTaskDeps {
 
   protected readonly reason = computed(() => taskReason(this.links()));
   protected readonly ruleText = computed(() => TRIGGER_RULE_TEXT[this.links().task.triggerRule]);
+  protected readonly ruleShort = computed(() => TRIGGER_RULE_SHORT[this.links().task.triggerRule]);
 
   private readonly marked = computed(() => {
     const reason = this.reason();

@@ -1,17 +1,64 @@
-import { Component, computed, input, linkedSignal, output } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import {
+  Component,
+  DestroyRef,
+  type ElementRef,
+  afterRenderEffect,
+  computed,
+  inject,
+  input,
+  linkedSignal,
+  output,
+  viewChild,
+} from '@angular/core';
+import { MatIconButton } from '@angular/material/button';
+import { MatIcon } from '@angular/material/icon';
+import { registerIcons } from '@core/icons/icons';
 import { JOB_STATUS_VIEWS } from '@entities/job/ui/job-status-chip';
+import fitScreen from '@material-symbols/svg-400/outlined/fit_screen.svg';
+import fullscreen from '@material-symbols/svg-400/outlined/fullscreen.svg';
+import fullscreenExit from '@material-symbols/svg-400/outlined/fullscreen_exit.svg';
+import zoomIn from '@material-symbols/svg-400/outlined/zoom_in.svg';
+import zoomOut from '@material-symbols/svg-400/outlined/zoom_out.svg';
 import type { RunTask, TriggerRule } from '../model/run';
 import { NODE_HEIGHT, NODE_WIDTH, type RunLayout } from '../model/run-layout';
 import { TRIGGER_RULE_SHORT, TRIGGER_RULE_TEXT } from './run-task-deps';
 
 export const LABEL_MAX = 22;
-const MIN_ZOOM = 0.2;
-const MAX_ZOOM = 4;
+export const MAX_PIXELS_PER_UNIT = 2;
+export const READABLE_PIXELS_PER_UNIT = 1;
+const READABLE_FIT = 0.6;
+const START_MARGIN = 16;
+export const BUTTON_ZOOM = 1.5;
+const MIN_OF_FIT = 0.5;
+const WHEEL_SPEED = 0.002;
+const WHEEL_LINE_PIXELS = 16;
 const CLICK_SLOP = 4;
+export const ZOOM_ANIMATION_MS = 200;
+
+export const GRAPH_TOOL_LABELS = {
+  zoomIn: $localize`:@@runGraph.zoomIn:Приблизить`,
+  zoomOut: $localize`:@@runGraph.zoomOut:Отдалить`,
+  fit: $localize`:@@runGraph.fit:Показать целиком`,
+  fullscreen: $localize`:@@runGraph.fullscreen:Во весь экран`,
+} as const;
+
+const GRAPH_ICONS = {
+  fit_screen: fitScreen,
+  fullscreen,
+  fullscreen_exit: fullscreenExit,
+  zoom_in: zoomIn,
+  zoom_out: zoomOut,
+};
 
 interface ViewBox {
   readonly x: number;
   readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface Viewport {
   readonly width: number;
   readonly height: number;
 }
@@ -29,28 +76,127 @@ export function nodeLabel(text: string): string {
   return chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : text;
 }
 
+export function pixelsPerUnit(box: ViewBox, viewport: Viewport): number {
+  return Math.min(viewport.width / box.width, viewport.height / box.height);
+}
+
 export function zoomAround(
   box: ViewBox,
   factor: number,
   x: number,
   y: number,
   full: ViewBox,
+  viewport: Viewport,
 ): ViewBox {
-  const scale = full.width / (box.width * factor);
-  if (scale < MIN_ZOOM || scale > MAX_ZOOM) {
+  const fit = pixelsPerUnit(full, viewport);
+  const current = pixelsPerUnit(box, viewport);
+  const wanted = current / factor;
+  const allowed = Math.min(Math.max(wanted, fit * MIN_OF_FIT), Math.max(MAX_PIXELS_PER_UNIT, fit));
+  const applied = current / allowed;
+  if (Math.abs(applied - 1) < 1e-9) {
     return box;
   }
-  const width = box.width * factor;
-  const height = box.height * factor;
-  return { x: x - (x - box.x) * factor, y: y - (y - box.y) * factor, width, height };
+  return {
+    x: x - (x - box.x) * applied,
+    y: y - (y - box.y) * applied,
+    width: box.width * applied,
+    height: box.height * applied,
+  };
+}
+
+export function initialView(full: ViewBox, viewport: Viewport, layout: RunLayout): ViewBox {
+  if (pixelsPerUnit(full, viewport) >= READABLE_FIT || layout.nodes.length === 0) {
+    return full;
+  }
+  const start = layout.nodes.reduce((best, node) =>
+    node.x < best.x || (node.x === best.x && node.y < best.y) ? node : best,
+  );
+  const width = viewport.width / READABLE_PIXELS_PER_UNIT;
+  const height = viewport.height / READABLE_PIXELS_PER_UNIT;
+  return {
+    x: start.x - START_MARGIN,
+    y: start.y + NODE_HEIGHT / 2 - height / 2,
+    width,
+    height,
+  };
+}
+
+export function easeOut(t: number): number {
+  return 1 - (1 - t) ** 3;
+}
+
+export function blendBoxes(from: ViewBox, to: ViewBox, t: number): ViewBox {
+  const mix = (a: number, b: number): number => a + (b - a) * t;
+  return {
+    x: mix(from.x, to.x),
+    y: mix(from.y, to.y),
+    width: mix(from.width, to.width),
+    height: mix(from.height, to.height),
+  };
+}
+
+export function wheelFactor(event: Pick<WheelEvent, 'deltaY' | 'deltaMode'>): number {
+  const pixels =
+    event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * WHEEL_LINE_PIXELS : event.deltaY;
+  return Math.min(Math.max(Math.exp(pixels * WHEEL_SPEED), 0.5), 2);
 }
 
 @Component({
   selector: 'tf-run-graph',
+  imports: [MatIcon, MatIconButton],
   host: { class: 'tf-run-graph' },
   template: `
     @if (layout(); as layout) {
+      <div
+        class="tf-run-graph__tools"
+        role="toolbar"
+        i18n-aria-label="@@runGraph.tools"
+        aria-label="Масштаб"
+      >
+        <button
+          matIconButton
+          type="button"
+          class="tf-run-graph__zoom-in"
+          [attr.aria-label]="labels.zoomIn"
+          [title]="labels.zoomIn"
+          (click)="zoomBy(1 / zoomStep)"
+        >
+          <mat-icon svgIcon="tf:zoom_in" />
+        </button>
+        <button
+          matIconButton
+          type="button"
+          class="tf-run-graph__zoom-out"
+          [attr.aria-label]="labels.zoomOut"
+          [title]="labels.zoomOut"
+          (click)="zoomBy(zoomStep)"
+        >
+          <mat-icon svgIcon="tf:zoom_out" />
+        </button>
+        <button
+          matIconButton
+          type="button"
+          class="tf-run-graph__fit"
+          [attr.aria-label]="labels.fit"
+          [title]="labels.fit"
+          (click)="fit()"
+        >
+          <mat-icon svgIcon="tf:fit_screen" />
+        </button>
+        <button
+          matIconButton
+          type="button"
+          class="tf-run-graph__fullscreen"
+          [attr.aria-pressed]="fullscreen()"
+          [attr.aria-label]="labels.fullscreen"
+          [title]="labels.fullscreen"
+          (click)="toggleFullscreen.emit()"
+        >
+          <mat-icon [svgIcon]="fullscreen() ? 'tf:fullscreen_exit' : 'tf:fullscreen'" />
+        </button>
+      </div>
       <svg
+        #canvas
         class="tf-run-graph__canvas"
         [attr.viewBox]="viewBoxAttr()"
         preserveAspectRatio="xMidYMid meet"
@@ -117,6 +263,19 @@ export function zoomAround(
       background: var(--mat-sys-surface-container-lowest);
       overflow: hidden;
       touch-action: none;
+    }
+
+    .tf-run-graph__tools {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.5rem;
+      z-index: 1;
+      display: flex;
+      gap: 0.125rem;
+      padding: 0.125rem;
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-radius: 999px;
+      background: var(--mat-sys-surface-container);
     }
 
     .tf-run-graph__canvas {
@@ -210,7 +369,39 @@ export class RunGraph {
   readonly rules = input<ReadonlyMap<string, TriggerRule>>(new Map());
   readonly statusByJob = input.required<ReadonlyMap<string, RunTask['status']>>();
   readonly selectedJobId = input<string | null>(null);
+  readonly fullscreen = input(false);
   readonly selectJob = output<string>();
+  readonly toggleFullscreen = output();
+
+  protected readonly zoomStep = BUTTON_ZOOM;
+  protected readonly labels = GRAPH_TOOL_LABELS;
+  private readonly canvas = viewChild<ElementRef<SVGSVGElement>>('canvas');
+
+  private readonly window = inject(DOCUMENT).defaultView;
+  private startedFor: RunLayout | null = null;
+  private animationFrame: number | null = null;
+  private animationTarget: ViewBox | null = null;
+
+  constructor() {
+    registerIcons(GRAPH_ICONS);
+    afterRenderEffect(() => {
+      const layout = this.layout();
+      const svg = this.canvas()?.nativeElement;
+      if (
+        layout === null ||
+        svg === undefined ||
+        layout === this.startedFor ||
+        svg.clientWidth === 0
+      ) {
+        return;
+      }
+      this.startedFor = layout;
+      this.viewBox.set(initialView(this.full(), this.viewportOf(svg), layout));
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.stopAnimation();
+    });
+  }
 
   protected readonly width = NODE_WIDTH;
   protected readonly height = NODE_HEIGHT;
@@ -276,14 +467,70 @@ export class RunGraph {
 
   protected zoom(event: WheelEvent): void {
     event.preventDefault();
+    this.stopAnimation();
     const svg = event.currentTarget as SVGSVGElement;
     const point = this.toGraph(svg, event.clientX, event.clientY);
-    const factor = event.deltaY > 0 ? 1.15 : 1 / 1.15;
-    this.viewBox.update((box) => zoomAround(box, factor, point.x, point.y, this.full()));
+    this.zoomAt(svg, wheelFactor(event), point.x, point.y);
+  }
+
+  protected zoomBy(factor: number): void {
+    const svg = this.canvas()?.nativeElement;
+    if (svg === undefined) {
+      return;
+    }
+    const box = this.animationTarget ?? this.viewBox();
+    const viewport = this.viewportOf(svg);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    this.animateTo(zoomAround(box, factor, x, y, this.full(), viewport));
+  }
+
+  protected fit(): void {
+    this.animateTo(this.full());
+  }
+
+  private zoomAt(svg: SVGSVGElement, factor: number, x: number, y: number): void {
+    const viewport = this.viewportOf(svg);
+    this.viewBox.update((box) => zoomAround(box, factor, x, y, this.full(), viewport));
+  }
+
+  private viewportOf(svg: SVGSVGElement): Viewport {
+    return { width: Math.max(svg.clientWidth, 1), height: Math.max(svg.clientHeight, 1) };
+  }
+
+  private animateTo(target: ViewBox): void {
+    this.stopAnimation();
+    const view = this.window;
+    const reduced = view?.matchMedia('(prefers-reduced-motion: reduce)').matches ?? true;
+    if (view === null || reduced) {
+      this.viewBox.set(target);
+      return;
+    }
+    const from = this.viewBox();
+    const started = view.performance.now();
+    this.animationTarget = target;
+    const step = (now: number): void => {
+      const t = Math.min((now - started) / ZOOM_ANIMATION_MS, 1);
+      this.viewBox.set(t === 1 ? target : blendBoxes(from, target, easeOut(t)));
+      this.animationFrame = t === 1 ? null : view.requestAnimationFrame(step);
+      if (t === 1) {
+        this.animationTarget = null;
+      }
+    };
+    this.animationFrame = view.requestAnimationFrame(step);
+  }
+
+  private stopAnimation(): void {
+    if (this.animationFrame !== null) {
+      this.window?.cancelAnimationFrame(this.animationFrame);
+    }
+    this.animationFrame = null;
+    this.animationTarget = null;
   }
 
   protected startPan(event: PointerEvent): void {
     this.suppressClick = false;
+    this.stopAnimation();
     if (event.button !== 0) {
       return;
     }

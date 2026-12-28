@@ -266,10 +266,10 @@
     "runTask.rule.anyDone": "at least one parent finished, with any outcome",
     "runTask.ruleShort.allSuccess": "all succeeded",
     "runTask.ruleShort.allDone": "all finished",
-    "runTask.ruleShort.anySuccess": "one succeeded",
-    "runTask.ruleShort.anyDone": "one finished",
+    "runTask.ruleShort.anySuccess": "first success",
+    "runTask.ruleShort.anyDone": "first finish",
     "runTask.root": "No parents: the task starts as soon as the run is created.",
-    "runTask.ruleLabel": "Starts when",
+    "runTask.ruleLabel": "Rule:",
     "runTask.waiting": " Not started yet: waits for the parents marked below to finish. ",
     "runTask.skipped.allSuccess": "Skipped and will not start: it needs all parents to succeed, and the ones marked below did not.",
     "runTask.skipped.anySuccess": "Skipped and will not start: no parent succeeded.",
@@ -285,6 +285,11 @@
     "retryDialog.skipped": " Tasks below that were skipped because of this failure wait for its result again. ",
     "retryDialog.all": "Also rerun finished tasks below",
     "retryDialog.cancel": " Never mind ",
-    "retryDialog.confirm": " Retry "
+    "retryDialog.confirm": " Retry ",
+    "runGraph.tools": "Zoom",
+    "runGraph.zoomIn": "Zoom in",
+    "runGraph.zoomOut": "Zoom out",
+    "runGraph.fit": "Fit to view",
+    "runGraph.fullscreen": "Full screen"
   }
 }

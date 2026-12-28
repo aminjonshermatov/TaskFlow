@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import type { RunTask, TaskLinks } from '../model/run';
-import { RunTaskDeps, TRIGGER_RULE_TEXT } from './run-task-deps';
+import { RunTaskDeps, TRIGGER_RULE_SHORT, TRIGGER_RULE_TEXT } from './run-task-deps';
 
 function task(
   jobId: string,
@@ -35,7 +35,10 @@ describe('RunTaskDeps', () => {
       'tf-run-task-deps__task',
       'tf-run-task-deps__task',
     ]);
-    expect(element.textContent).toContain(TRIGGER_RULE_TEXT.all_success);
+    const rule = element.querySelector('.tf-run-task-deps__rule-name');
+    expect(rule?.textContent.trim()).toBe(TRIGGER_RULE_SHORT.all_success);
+    expect(rule?.getAttribute('title')).toBe(TRIGGER_RULE_TEXT.all_success);
+    expect(element.querySelector('.tf-run-task-deps__rule-id')?.textContent).toBe('all_success');
 
     buttons[0]?.click();
     buttons[2]?.click();
@@ -51,12 +54,14 @@ describe('RunTaskDeps', () => {
 
     expect(element.querySelector('.tf-run-task-deps__why--waiting')).not.toBeNull();
     expect(element.querySelectorAll('.tf-run-task-deps__task--marked')).toHaveLength(1);
-    expect(element.textContent).toContain(TRIGGER_RULE_TEXT.all_done);
+    expect(element.querySelector('.tf-run-task-deps__rule-name')?.textContent.trim()).toBe(
+      TRIGGER_RULE_SHORT.all_done,
+    );
   });
 
   it('shows no rule for a root task and no explanation once a task has started', () => {
     const root = render({ task: task('fetch', 'running'), parents: [], children: [] });
-    expect(root.element.textContent).not.toContain(TRIGGER_RULE_TEXT.all_success);
+    expect(root.element.querySelector('.tf-run-task-deps__rule-name')).toBeNull();
 
     const started = render({
       task: task('build', 'running'),

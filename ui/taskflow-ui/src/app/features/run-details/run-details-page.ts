@@ -1,5 +1,5 @@
-import { Location } from '@angular/common';
-import { Component, computed, inject, input } from '@angular/core';
+import { DOCUMENT, Location } from '@angular/common';
+import { Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
@@ -16,6 +16,8 @@ import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
 import { RunDetailsStore } from './run-details.store';
 
+const EXPANDED_CLASS = 'tf-run-expanded';
+
 @Component({
   selector: 'tf-run-details-page',
   imports: [
@@ -29,6 +31,10 @@ import { RunDetailsStore } from './run-details.store';
     RunTaskDeps,
   ],
   providers: [RunDetailsStore],
+  host: {
+    '(document:fullscreenchange)': 'syncFullscreen()',
+    '(document:keydown.escape)': 'escape($event)',
+  },
   template: `
     <div class="tf-run-details__header">
       <button
@@ -71,6 +77,7 @@ import { RunDetailsStore } from './run-details.store';
       <div
         class="tf-run-details__body"
         [class.tf-run-details__body--with-panel]="selected() !== null"
+        [class.tf-run-details__body--expanded]="expanded()"
       >
         <div class="tf-run-details__graph">
           @if (store.layout(); as layout) {
@@ -80,7 +87,9 @@ import { RunDetailsStore } from './run-details.store';
               [rules]="store.rules()"
               [statusByJob]="store.statusByJob()"
               [selectedJobId]="selected()"
+              [fullscreen]="expanded()"
               (selectJob)="select($event)"
+              (toggleFullscreen)="toggleFullscreen()"
             />
           } @else if (store.layoutError()) {
             <p class="tf-run-details__note" i18n="@@runDetails.layoutFailed">
@@ -164,6 +173,37 @@ import { RunDetailsStore } from './run-details.store';
       height: min(70vh, 48rem);
     }
 
+    .tf-run-details__body--expanded {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      padding: 1rem;
+      background: var(--mat-sys-surface);
+      animation: tf-run-details-expand 160ms ease-out;
+    }
+
+    @keyframes tf-run-details-expand {
+      from {
+        opacity: 0;
+        transform: scale(0.98);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .tf-run-details__body--expanded {
+        animation: none;
+      }
+    }
+
+    .tf-run-details__body--expanded .tf-run-details__graph tf-run-graph {
+      height: calc(100dvh - 2rem);
+    }
+
+    .tf-run-details__body--expanded .tf-run-details__panel {
+      max-height: calc(100dvh - 2rem);
+      overflow: auto;
+    }
+
     .tf-run-details__panel {
       min-width: 0;
     }
@@ -191,6 +231,9 @@ export default class RunDetailsPage {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly dialog = inject(MatDialog);
+  private readonly document = inject(DOCUMENT);
+
+  protected readonly expanded = signal(false);
 
   protected readonly selected = computed(() => this.task() ?? null);
   protected readonly links = computed(() => {
@@ -204,6 +247,13 @@ export default class RunDetailsPage {
   });
 
   constructor() {
+    effect(() => {
+      this.document.documentElement.classList.toggle(EXPANDED_CLASS, this.expanded());
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.leaveExpanded();
+      this.document.documentElement.classList.remove(EXPANDED_CLASS);
+    });
     this.store.show(this.id);
     titleFromPage(() => {
       const run = this.store.run();
@@ -219,6 +269,41 @@ export default class RunDetailsPage {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
+  }
+
+  protected toggleFullscreen(): void {
+    if (this.expanded()) {
+      this.leaveExpanded();
+      return;
+    }
+    this.expanded.set(true);
+    this.document.documentElement.requestFullscreen().catch(() => undefined);
+  }
+
+  protected leaveExpanded(): void {
+    if (!this.expanded()) {
+      return;
+    }
+    this.expanded.set(false);
+    if (this.document.fullscreenElement !== null) {
+      this.document.exitFullscreen().catch(() => undefined);
+    }
+  }
+
+  protected escape(event: Event): void {
+    if (
+      event.target instanceof Element &&
+      event.target.closest('.cdk-overlay-container') !== null
+    ) {
+      return;
+    }
+    this.leaveExpanded();
+  }
+
+  protected syncFullscreen(): void {
+    if (this.document.fullscreenElement === null) {
+      this.expanded.set(false);
+    }
   }
 
   protected askToCancel(): void {
