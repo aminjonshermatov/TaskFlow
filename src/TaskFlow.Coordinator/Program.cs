@@ -13,6 +13,7 @@ using TaskFlow.Coordinator.Runs;
 using TaskFlow.Coordinator.Runs.Http;
 using TaskFlow.Coordinator.Workers;
 using TaskFlow.Persistence;
+using TaskFlow.Persistence.Storage;
 using TaskFlow.ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -22,8 +23,10 @@ if (BuildTimeOpenApi.IsGenerating)
 }
 
 builder.Services.AddDbContextHealthCheck();
+builder.Services.AddStorageHealthCheck();
 builder.AddServiceDefaults();
 builder.AddPostgres();
+builder.AddObjectStorage();
 builder.AddMessaging(c =>
 {
   c.AddSagas();

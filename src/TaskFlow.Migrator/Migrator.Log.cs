@@ -27,4 +27,7 @@ internal static partial class MigratorLog
 
   [LoggerMessage(8, LogLevel.Critical, "Dependency did not respond after {MaxRetry} attempts.")]
   public static partial void RetriesExhausted(this ILogger logger, Exception ex, int maxRetry);
+
+  [LoggerMessage(9, LogLevel.Information, "Storage bucket is ready.")]
+  public static partial void StorageBucketReady(this ILogger logger);
 }

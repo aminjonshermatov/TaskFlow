@@ -29,6 +29,13 @@ internal static class ServiceCollectionExtensions
       return services;
     }
 
+    public IServiceCollection AddStorageHealthCheck()
+    {
+      services.AddHealthChecks().AddCheck<StorageHealthCheck>("storage", tags: [HealthTags.Ready]);
+
+      return services;
+    }
+
     public IServiceCollection AddJobDispatcher()
     {
       services.AddHostedService<JobDispatcher>();

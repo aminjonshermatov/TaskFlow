@@ -225,6 +225,8 @@ jobs:
             echo "POSTGRES_PASSWORD=ci-postgres"
             echo "RABBITMQ_USER=taskflow"
             echo "RABBITMQ_PASSWORD=ci-rabbitmq"
+            echo "S3_ACCESS_KEY=ci-storage"
+            echo "S3_SECRET_KEY=ci-storage-secret"
           } > .env
 
       - name: Build images
