@@ -14,8 +14,10 @@ public sealed class JobMetrics
   public const string FinishedName = "taskflow.jobs.finished";
   public const string ScheduleLagName = "taskflow.job.schedule_lag";
   public const string AttemptsOverdueName = "taskflow.job.attempts_overdue";
+  public const string ManualRetriesName = "taskflow.jobs.manual_retries";
 
   public const string ResultTag = "result";
+  public const string StatusTag = "status";
   public const string Replayed = "replayed";
   public const string Mismatch = "mismatch";
 
@@ -27,6 +29,7 @@ public sealed class JobMetrics
   private readonly Counter<long> _dispatched;
   private readonly Counter<long> _finished;
   private readonly Counter<long> _attemptsOverdue;
+  private readonly Counter<long> _manualRetries;
   private readonly Histogram<double> _scheduleLag;
 
   public JobMetrics(IMeterFactory meterFactory)
@@ -47,11 +50,15 @@ public sealed class JobMetrics
     _finished = meter.CreateCounter<long>(
       FinishedName,
       unit: "{job}",
-      description: "Jobs that reached a terminal status, by status.");
+      description: "Entries into a terminal status, by status; a job retried by hand is counted again.");
     _attemptsOverdue = meter.CreateCounter<long>(
       AttemptsOverdueName,
       unit: "{attempt}",
       description: "Attempts with no result timeout + grace after they started, marked lost by the saga.");
+    _manualRetries = meter.CreateCounter<long>(
+      ManualRetriesName,
+      unit: "{job}",
+      description: "Manual retries accepted by the saga, by the status the job was retried from.");
     _scheduleLag = meter.CreateHistogram(
       ScheduleLagName,
       unit: "s",
@@ -70,6 +77,9 @@ public sealed class JobMetrics
     _finished.Add(1, new KeyValuePair<string, object?>(ResultTag, status));
 
   public void AttemptOverdue() => _attemptsOverdue.Add(1);
+
+  public void ManualRetry(string status) =>
+    _manualRetries.Add(1, new KeyValuePair<string, object?>(StatusTag, status));
 
   public void ScheduleLag(TimeSpan lag) => _scheduleLag.Record(Math.Max(0, lag.TotalSeconds));
 }

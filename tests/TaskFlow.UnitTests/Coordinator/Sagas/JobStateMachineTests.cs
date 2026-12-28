@@ -299,6 +299,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.GetState(state), attempt: 1, job =>
     {
       job.MaxAttempts = attemptsLeft ? 2 : 1;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = flagSet ? reason : AllRetryReasons & ~reason;
       job.BackoffSeconds = BackoffSeconds;
     });
@@ -340,6 +341,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.Scheduled, configure: job =>
     {
       job.MaxAttempts = 3;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = RetryOn.Failed;
     });
 
@@ -368,6 +370,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.Retrying, attempt: 1, job =>
     {
       job.MaxAttempts = 2;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = RetryOn.Failed;
       job.Attempts[0].Result = JobResult.Failed;
     });
@@ -411,6 +414,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.Running, attempt: 1, job =>
     {
       job.MaxAttempts = maxAttempts;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = AllRetryReasons;
     });
 
@@ -437,6 +441,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.Running, attempt: 1, job =>
     {
       job.MaxAttempts = maxAttempts;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = AllRetryReasons;
     });
     var failed = new JobFinished(jobId, 1, WorkerId, JobResult.Failed, 3, "exit code 3", harness.Time.GetUtcNow());
@@ -478,6 +483,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.Retrying, attempt: 1, job =>
     {
       job.MaxAttempts = 2;
+      job.AttemptLimit = job.MaxAttempts;
       job.DueAt = dueAt;
       job.Attempts[0].Result = JobResult.Lost;
     });
@@ -523,6 +529,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.GetState(state), attempt: 2, job =>
     {
       job.MaxAttempts = 3;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = AllRetryReasons;
       job.Attempts.Insert(0, new JobAttempt { JobId = job.CorrelationId, Attempt = 1, Result = JobResult.Lost });
     });
@@ -600,6 +607,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.GetState(state), attempt: attemptsBefore, job =>
     {
       job.MaxAttempts = 3;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = AllRetryReasons;
       job.DueAt = harness.Time.GetUtcNow().AddSeconds(BackoffSeconds);
       job.Attempts.ForEach(a => a.Result = JobResult.Failed);
@@ -672,6 +680,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.GetState(state), attempt: 1, job =>
     {
       job.MaxAttempts = 2;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = AllRetryReasons;
       job.CancelRequestedAt = harness.Time.GetUtcNow();
     });
@@ -722,6 +731,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.GetState(state), attempt: 1, job =>
     {
       job.MaxAttempts = 3;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = AllRetryReasons;
       job.BackoffSeconds = BackoffSeconds;
       job.CancelRequestedAt = harness.Time.GetUtcNow();
@@ -798,6 +808,7 @@ public sealed class JobStateMachineTests
     var jobId = Seed(harness, m => m.Canceled, attempt: 1, job =>
     {
       job.MaxAttempts = 3;
+      job.AttemptLimit = job.MaxAttempts;
       job.RetryOn = AllRetryReasons;
       job.CancelRequestedAt = harness.Time.GetUtcNow();
       job.FinishedAt = harness.Time.GetUtcNow();
@@ -863,7 +874,7 @@ public sealed class JobStateMachineTests
   {
     ["scheduled -JobDue-> queued"] = (new(m => m.Scheduled, 0, null, (id, _) => new JobDue(id)), "queued", 1),
     ["retrying -JobDue-> queued"] = (new(m => m.Retrying, 1,
-      j => { j.MaxAttempts = 2; j.RetryOn = RetryOn.Failed; j.Attempts[0].Result = JobResult.Failed; },
+      j => { j.MaxAttempts = 2; j.AttemptLimit = 2; j.RetryOn = RetryOn.Failed; j.Attempts[0].Result = JobResult.Failed; },
       (id, _) => new JobDue(id)), "queued", 2),
     ["queued -JobStarted-> running"] = (new(m => m.Queued, 1, null, (id, _) => Started(id, attempt: 1)), "running", 1),
     ["queued -JobFinished-> succeeded"] = (new(m => m.Queued, 1, null,
@@ -876,7 +887,7 @@ public sealed class JobStateMachineTests
       (id, h) => Finished(h, id, attempt: 1, JobResult.TimedOut)), "timed_out", 1),
     ["running -AttemptLost-> lost"] = (new(m => m.Running, 1, null, (id, _) => new AttemptLost(id, 1, OtherWorkerId)), "lost", 1),
     ["running -JobFinished-> retrying"] = (new(m => m.Running, 1,
-      j => { j.MaxAttempts = 2; j.RetryOn = RetryOn.Failed; },
+      j => { j.MaxAttempts = 2; j.AttemptLimit = 2; j.RetryOn = RetryOn.Failed; },
       (id, h) => Finished(h, id, attempt: 1, JobResult.Failed)), "retrying", 1),
     ["scheduled -CancelJobRequested-> canceled"] = (new(m => m.Scheduled, 0, null, (id, _) => new CancelJobRequested(id)), "canceled", 0),
     ["retrying -CancelJobRequested-> canceled"] = (new(m => m.Retrying, 1,
@@ -884,7 +895,7 @@ public sealed class JobStateMachineTests
     ["running -JobFinished-> canceled"] = (new(m => m.Running, 1, j => j.CancelRequestedAt = DateTimeOffset.UnixEpoch,
       (id, h) => Finished(h, id, attempt: 1, JobResult.Canceled)), "canceled", 1),
     ["running -JobFinished(failed) after cancel-> canceled"] = (new(m => m.Running, 1,
-      j => { j.MaxAttempts = 2; j.RetryOn = RetryOn.Failed; j.CancelRequestedAt = DateTimeOffset.UnixEpoch; },
+      j => { j.MaxAttempts = 2; j.AttemptLimit = 2; j.RetryOn = RetryOn.Failed; j.CancelRequestedAt = DateTimeOffset.UnixEpoch; },
       (id, h) => Finished(h, id, attempt: 1, JobResult.Failed)), "canceled", 1),
   };
 

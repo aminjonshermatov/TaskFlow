@@ -113,7 +113,7 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
       SseEventNames(get.GetProperty("responses").GetProperty("200")));
 
     var update = root.GetProperty("components").GetProperty("schemas").GetProperty("JobUpdatedHttpResponse").GetProperty("properties");
-    Assert.Equal(["jobId", "status", "attempt", "runId"], update.EnumerateObject().Select(p => p.Name));
+    Assert.Equal(["jobId", "status", "attempt", "runId", "reopens"], update.EnumerateObject().Select(p => p.Name));
     var runUpdate = root.GetProperty("components").GetProperty("schemas").GetProperty("RunUpdatedHttpResponse").GetProperty("properties");
     Assert.Equal(["runId", "status"], runUpdate.EnumerateObject().Select(p => p.Name));
   }

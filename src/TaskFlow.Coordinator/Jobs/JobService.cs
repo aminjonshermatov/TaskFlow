@@ -40,6 +40,7 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
       TimeoutSeconds = command.TimeoutSeconds,
       BackoffSeconds = command.BackoffSeconds,
       MaxAttempts = command.MaxAttempts,
+      AttemptLimit = command.MaxAttempts,
       RetryOn = command.RetryOn,
       CurrentAttempt = 0,
       DueAt = startAt,
@@ -77,12 +78,12 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
       .SqlQuery<Guid>($"""
         insert into jobs (
           correlation_id, current_state, command, name, description, tags, start_at, due_at,
-          timeout_seconds, max_attempts, retry_on, backoff_seconds, current_attempt,
+          timeout_seconds, max_attempts, attempt_limit, retry_on, backoff_seconds, current_attempt,
           idempotency_key, request_hash, trace_parent, created_at, updated_at)
         values (
           {job.CorrelationId}, {job.CurrentState}, {job.Command}, {job.Name}, {job.Description}, {job.Tags},
           {job.StartAt}, {job.DueAt},
-          {job.TimeoutSeconds}, {job.MaxAttempts}, {(int)job.RetryOn}, {job.BackoffSeconds}, {job.CurrentAttempt},
+          {job.TimeoutSeconds}, {job.MaxAttempts}, {job.AttemptLimit}, {(int)job.RetryOn}, {job.BackoffSeconds}, {job.CurrentAttempt},
           {job.IdempotencyKey}, {job.RequestHash}, {job.TraceParent}, {job.CreatedAt}, {job.UpdatedAt})
         on conflict do nothing
         returning correlation_id as "Value"

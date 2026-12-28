@@ -72,6 +72,7 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       TimeoutSeconds = task.Job.TimeoutSeconds,
       BackoffSeconds = task.Job.BackoffSeconds,
       MaxAttempts = task.Job.MaxAttempts,
+      AttemptLimit = task.Job.MaxAttempts,
       RetryOn = task.Job.RetryOn,
       DueAt = root ? startAt : null,
       StartAt = startAt,

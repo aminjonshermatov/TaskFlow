@@ -562,6 +562,80 @@
         }
       }
     },
+    "/api/jobs/{jobId}/retry": {
+      "post": {
+        "tags": [
+          "Jobs"
+        ],
+        "operationId": "RetryJob",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryJobHttpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs": {
       "post": {
         "tags": [
@@ -980,6 +1054,8 @@
           "timeoutSeconds",
           "retry",
           "currentAttempt",
+          "attemptLimit",
+          "reopens",
           "status",
           "createdAt",
           "startAt",
@@ -1023,6 +1099,14 @@
             "$ref": "#/components/schemas/RetryHttpResponse"
           },
           "currentAttempt": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "attemptLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reopens": {
             "type": "integer",
             "format": "int32"
           },
@@ -1279,7 +1363,8 @@
           "jobId",
           "status",
           "attempt",
-          "runId"
+          "runId",
+          "reopens"
         ],
         "type": "object",
         "properties": {
@@ -1313,6 +1398,10 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "reopens": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -1415,6 +1504,33 @@
           "backoffSeconds": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "RetryJobHttpRequest": {
+        "required": [
+          "attempt",
+          "downstream"
+        ],
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "downstream": {
+            "enum": [
+              "all",
+              "skipped",
+              null
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -1561,7 +1677,8 @@
           "name",
           "status",
           "triggerRule",
-          "currentAttempt"
+          "currentAttempt",
+          "reopens"
         ],
         "type": "object",
         "properties": {
@@ -1604,6 +1721,10 @@
             "type": "string"
           },
           "currentAttempt": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reopens": {
             "type": "integer",
             "format": "int32"
           }

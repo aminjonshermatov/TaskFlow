@@ -194,7 +194,8 @@ public sealed record RunTaskHttpResponse(
   string? Name,
   string Status,
   string TriggerRule,
-  int CurrentAttempt);
+  int CurrentAttempt,
+  int Reopens);
 
 public sealed record RunHttpResponse(
   Guid Id,

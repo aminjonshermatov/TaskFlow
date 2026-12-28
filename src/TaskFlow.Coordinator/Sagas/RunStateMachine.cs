@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using MassTransit;
 
 using TaskFlow.Contracts.Jobs;
@@ -17,6 +19,7 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
 
   public Event<JobCompleted> JobCompleted { get; private set; } = null!;
   public Event<CancelRunRequested> CancelRunRequested { get; private set; } = null!;
+  public Event<RetryRunTask> RetryRunTask { get; private set; } = null!;
 
   public RunStateMachine(TimeProvider timeProvider, RunMetrics metrics, ILogger<RunStateMachine> logger)
   {
@@ -33,6 +36,11 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
       e.OnMissingInstance(m => m.Discard());
     });
     Event(() => CancelRunRequested, e =>
+    {
+      e.CorrelateById(m => m.Message.RunId);
+      e.OnMissingInstance(m => m.Discard());
+    });
+    Event(() => RetryRunTask, e =>
     {
       e.CorrelateById(m => m.Message.RunId);
       e.OnMissingInstance(m => m.Discard());
@@ -56,9 +64,17 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
               succeeded => succeeded.TransitionTo(Succeeded),
               failed => failed.TransitionTo(Failed)))),
       When(CancelRunRequested)
-        .ThenAsync(ctx => RequestCancelAsync(ctx, timeProvider.GetUtcNow())));
+        .ThenAsync(ctx => RequestCancelAsync(ctx, timeProvider.GetUtcNow())),
+      When(RetryRunTask)
+        .ThenAsync(ctx => RetryAsync(ctx, timeProvider.GetUtcNow(), logger)));
+
+    During(Failed,
+      When(RetryRunTask)
+        .ThenAsync(ctx => RetryAsync(ctx, timeProvider.GetUtcNow(), logger))
+        .If(ctx => ctx.Saga.FinishedAt is null, reopened => reopened.TransitionTo(Running)));
 
     During(Succeeded, Failed, Canceled, Ignore(JobCompleted), Ignore(CancelRunRequested));
+    During(Succeeded, Canceled, Ignore(RetryRunTask));
   }
 
   private static async Task RecordAsync(BehaviorContext<RunState, JobCompleted> ctx, DateTimeOffset now, ILogger logger)
@@ -129,13 +145,139 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
     }
   }
 
+  private static async Task RetryAsync(BehaviorContext<RunState, RetryRunTask> ctx, DateTimeOffset now, ILogger logger)
+  {
+    var run = ctx.Saga;
+    var request = ctx.Message;
+    if (run.CancelRequestedAt is not null)
+    {
+      LogRetryIgnored(logger, run.CorrelationId, request.JobId, "the run is being canceled");
+      return;
+    }
+
+    var retried = run.Tasks.Find(task => task.JobId == request.JobId);
+    if (retried is null)
+    {
+      LogUnknownTask(logger, run.CorrelationId, request.JobId);
+      return;
+    }
+
+    if (retried.Status is null || !JobStatus.Retryable.Contains(retried.Status))
+    {
+      LogRetryIgnored(logger, run.CorrelationId, request.JobId, $"the task is '{retried.Status ?? "not finished"}'");
+      return;
+    }
+
+    var tasks = run.Tasks.ToDictionary(task => task.JobId);
+    var childrenOf = run.Edges.ToLookup(edge => edge.ParentId, edge => edge.ChildId);
+    var parentsOf = run.Edges.ToLookup(edge => edge.ChildId, edge => edge.ParentId);
+
+    var reset = DownstreamToReset(retried.JobId, request.Downstream, tasks, run, childrenOf);
+    var previous = reset.ToDictionary(task => task.JobId, task => task.Status);
+
+    retried.Status = null;
+    foreach (var task in reset)
+    {
+      task.Status = null;
+      task.Released = false;
+    }
+
+    await ctx.Publish(new RetryJob(retried.JobId, request.Attempt), ctx.CancellationToken);
+
+    foreach (var task in TopologicalOrder(reset, parentsOf))
+    {
+      var parents = parentsOf[task.JobId].Select(parentId => TaskOf(tasks, run, parentId).Status).ToList();
+      switch (TriggerRules.Decide(task.TriggerRule, parents))
+      {
+        case TriggerDecision.Wait:
+          await ctx.Publish(new ResetJob(task.JobId, Start: false), ctx.CancellationToken);
+          break;
+        case TriggerDecision.Start:
+          task.Released = true;
+          await ctx.Publish(new ResetJob(task.JobId, Start: true), ctx.CancellationToken);
+          break;
+        case TriggerDecision.Skip:
+          task.Status = previous[task.JobId];
+          task.Released = true;
+          break;
+        default:
+          throw new UnreachableException();
+      }
+    }
+
+    run.FinishedAt = null;
+    run.UpdatedAt = now;
+  }
+
+  private static List<RunTask> DownstreamToReset(
+    Guid retriedId,
+    RetryDownstream downstream,
+    Dictionary<Guid, RunTask> tasks,
+    RunState run,
+    ILookup<Guid, Guid> childrenOf)
+  {
+    List<RunTask> reset = [];
+    HashSet<Guid> seen = [];
+    Queue<Guid> pending = new(childrenOf[retriedId]);
+    while (pending.TryDequeue(out var jobId))
+    {
+      if (!seen.Add(jobId))
+      {
+        continue;
+      }
+
+      var task = TaskOf(tasks, run, jobId);
+      var finished = task.Status is not null;
+      if (!finished || (downstream == RetryDownstream.Skipped && task.Status != JobStatus.UpstreamFailed))
+      {
+        continue;
+      }
+
+      reset.Add(task);
+      foreach (var childId in childrenOf[jobId])
+      {
+        pending.Enqueue(childId);
+      }
+    }
+    return reset;
+  }
+
+  private static List<RunTask> TopologicalOrder(List<RunTask> tasks, ILookup<Guid, Guid> parentsOf)
+  {
+    var byId = tasks.ToDictionary(task => task.JobId);
+    var waiting = tasks.ToDictionary(
+      task => task.JobId,
+      task => parentsOf[task.JobId].Count(byId.ContainsKey));
+    var childrenOf = tasks
+      .SelectMany(task => parentsOf[task.JobId].Where(byId.ContainsKey).Select(parentId => (parentId, task.JobId)))
+      .ToLookup(pair => pair.parentId, pair => pair.JobId);
+
+    List<RunTask> order = [];
+    Queue<Guid> ready = new(tasks.Where(task => waiting[task.JobId] == 0).Select(task => task.JobId));
+    while (ready.TryDequeue(out var jobId))
+    {
+      order.Add(byId[jobId]);
+      foreach (var childId in childrenOf[jobId])
+      {
+        if (--waiting[childId] == 0)
+        {
+          ready.Enqueue(childId);
+        }
+      }
+    }
+    return order;
+  }
+
   private static RunTask TaskOf(Dictionary<Guid, RunTask> tasks, RunState run, Guid jobId) =>
     tasks.TryGetValue(jobId, out var task)
       ? task
       : throw new InvalidOperationException($"Run {run.CorrelationId} has an edge to job {jobId}, which is not one of its tasks.");
 
-  [LoggerMessage(1, LogLevel.Warning, "JobCompleted for job {JobId}, which is not a task of run {RunId}; ignored.")]
+  [LoggerMessage(1, LogLevel.Warning, "Message for job {JobId}, which is not a task of run {RunId}; ignored.")]
   private static partial void LogUnknownTask(ILogger logger, Guid runId, Guid jobId);
+
+  [LoggerMessage(2, LogLevel.Information, "Retry of task {JobId} in run {RunId} ignored: {Reason}.")]
+  private static partial void LogRetryIgnored(ILogger logger, Guid runId, Guid jobId, string reason);
 
   private static TimeSpan Duration(RunState run) =>
     run.FinishedAt is { } finishedAt

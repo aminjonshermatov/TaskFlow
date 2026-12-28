@@ -8,7 +8,7 @@ using TaskFlow.Coordinator.Sse;
 
 namespace TaskFlow.Coordinator.Events.Http;
 
-public sealed record JobUpdatedHttpResponse(Guid JobId, string Status, int Attempt, Guid? RunId);
+public sealed record JobUpdatedHttpResponse(Guid JobId, string Status, int Attempt, Guid? RunId, int Reopens);
 
 public sealed record RunUpdatedHttpResponse(Guid RunId, string Status);
 
@@ -75,7 +75,7 @@ internal static partial class EventStreamEndpoint
               yield return update switch
               {
                 JobStatusUpdate { Change: var job } =>
-                  new SseItem<object>(new JobUpdatedHttpResponse(job.JobId, job.Status, job.Attempt, job.RunId), JobUpdatedEvent),
+                  new SseItem<object>(new JobUpdatedHttpResponse(job.JobId, job.Status, job.Attempt, job.RunId, job.Reopens), JobUpdatedEvent),
                 RunStatusUpdate { Change: var run } =>
                   new SseItem<object>(new RunUpdatedHttpResponse(run.RunId, run.Status), RunUpdatedEvent),
                 _ => throw new InvalidOperationException($"Unknown status update {update}."),

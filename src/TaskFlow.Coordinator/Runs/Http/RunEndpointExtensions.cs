@@ -200,12 +200,12 @@ public static class RunEndpointRouteBuilderExtensions
     return TypedResults.AcceptedAtRoute(GetRunRouteName, new { runId });
   }
 
-  private sealed record TaskRow(Guid JobId, string? Key, string? Name, string Status, TriggerRule? Rule, int CurrentAttempt);
+  private sealed record TaskRow(Guid JobId, string? Key, string? Name, string Status, TriggerRule? Rule, int CurrentAttempt, int Reopens);
 
   private static RunHttpResponse FromSnapshot(CreatedRun created) =>
     Build(
       created.Run.CorrelationId, created.Run.Name, created.Run.CurrentState, created.Run.CreatedAt, created.Run.FinishedAt,
-      [.. created.Tasks.Select(job => new TaskRow(job.CorrelationId, job.TaskKey, job.Name, job.CurrentState, job.TriggerRule, job.CurrentAttempt))],
+      [.. created.Tasks.Select(job => new TaskRow(job.CorrelationId, job.TaskKey, job.Name, job.CurrentState, job.TriggerRule, job.CurrentAttempt, job.Reopens))],
       [.. created.Edges.Select(edge => (edge.ParentId, edge.ChildId))]);
 
   private static async Task<RunHttpResponse?> LoadAsync(TaskFlowDbContext dbContext, Guid runId, CancellationToken ct)
@@ -223,7 +223,7 @@ public static class RunEndpointRouteBuilderExtensions
     var tasks = await dbContext.Jobs
       .AsNoTracking()
       .Where(job => job.RunId == runId)
-      .Select(job => new TaskRow(job.CorrelationId, job.TaskKey, job.Name, job.CurrentState, job.TriggerRule, job.CurrentAttempt))
+      .Select(job => new TaskRow(job.CorrelationId, job.TaskKey, job.Name, job.CurrentState, job.TriggerRule, job.CurrentAttempt, job.Reopens))
       .ToListAsync(ct);
 
     var edges = await dbContext.Set<JobEdge>()
@@ -260,7 +260,8 @@ public static class RunEndpointRouteBuilderExtensions
           task.Name,
           task.Status,
           TriggerRuleNames.ToName(task.Rule ?? TriggerRule.AllSuccess),
-          task.CurrentAttempt))],
+          task.CurrentAttempt,
+          task.Reopens))],
       [.. edges
         .Select(edge => new[] { keyOf[edge.ParentId], keyOf[edge.ChildId] })
         .OrderBy(edge => edge[0], StringComparer.Ordinal)
