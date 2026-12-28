@@ -9,6 +9,8 @@ export function jobFixture(overrides: Partial<Job> = {}): Job {
     timeoutSeconds: 60,
     retry: { maxAttempts: 1, retryOn: ['lost'], backoffSeconds: 0 },
     currentAttempt: 1,
+    attemptLimit: 1,
+    reopens: 0,
     status: 'queued',
     createdAt: '2026-12-22T10:00:00Z',
     startAt: '2026-12-22T10:00:00Z',
@@ -21,5 +23,5 @@ export function jobFixture(overrides: Partial<Job> = {}): Job {
 }
 
 export function updateFixture(jobId: string, status: JobStatus, attempt: number): JobUpdate {
-  return { jobId, status, attempt, runId: null };
+  return { jobId, status, attempt, runId: null, reopens: 0 };
 }
