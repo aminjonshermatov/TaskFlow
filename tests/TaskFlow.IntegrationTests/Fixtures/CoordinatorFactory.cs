@@ -1,8 +1,12 @@
 using System.Globalization;
 
+using MassTransit;
+
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Persistence;
@@ -42,5 +46,7 @@ public sealed class CoordinatorFactory(string postgresConnectionString, InfraFix
     builder.UseSetting("RabbitMq:StreamPort", rabbit.StreamPort.ToString(CultureInfo.InvariantCulture));
     builder.UseSetting("RabbitMq:StreamAddressResolver", rabbit.StreamAddressResolver.ToString());
     builder.UseSetting("LogArchive:Enabled", "false");
+    builder.ConfigureTestServices(services =>
+      services.AddOptions<MassTransitHostOptions>().Configure(options => options.WaitUntilStarted = true));
   }
 }
