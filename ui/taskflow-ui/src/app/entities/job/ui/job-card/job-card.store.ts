@@ -60,6 +60,7 @@ interface RetryRequest {
 
 interface JobCardState {
   readonly jobId: string | null;
+  readonly switchingTo: string | null;
   readonly attempts: readonly JobAttempt[];
   readonly description: string | null;
   readonly notFound: boolean;
@@ -72,6 +73,7 @@ interface JobCardState {
 
 const initialState: JobCardState = {
   jobId: null,
+  switchingTo: null,
   attempts: [],
   description: null,
   notFound: false,
@@ -100,8 +102,13 @@ export const JobCardStore = signalStore(
     };
   }),
   withComputed((store) => ({
+    switching: computed(() => store.switchingTo() !== null),
     canCancel: computed(
-      () => store.job() !== undefined && !store.isTerminal() && store.cancelState() === 'idle',
+      () =>
+        store.job() !== undefined &&
+        !store.isTerminal() &&
+        store.cancelState() === 'idle' &&
+        store.switchingTo() === null,
     ),
     cancelPending: computed(() => store.cancelState() === 'requested' && !store.isTerminal()),
     retryVisible: computed(() => {
@@ -123,15 +130,30 @@ export const JobCardStore = signalStore(
     };
   }),
   withComputed((store) => ({
-    canRetry: computed(() => store.retryVisible() && !store.retryPending()),
+    canRetry: computed(
+      () => store.retryVisible() && !store.retryPending() && store.switchingTo() === null,
+    ),
   })),
   withProps(() => ({ _cancels: new Subject<void>(), _retries: new Subject<RetryRequest>() })),
   withMethods((store, api = inject(Api), jobs = inject(JobsStore), events = inject(JobEvents)) => {
     const refreshes = new Subject<void>();
     const retries = new Subject<void>();
-    let release = (): void => undefined;
+    const noop = (): void => undefined;
+    let release = noop;
+    let releasePending = noop;
+
+    const enter = (id: string): void => {
+      if (store.switchingTo() !== id) {
+        return;
+      }
+      release();
+      release = releasePending;
+      releasePending = noop;
+      patchState(store, { ...initialState, jobId: id });
+    };
 
     const apply = (id: string, response: JobHttpResponse): void => {
+      enter(id);
       if (store.jobId() !== id) {
         return;
       }
@@ -159,9 +181,15 @@ export const JobCardStore = signalStore(
       );
 
     const load = (id: string): Observable<unknown> => {
-      patchState(store, setLoading());
+      if (store.switchingTo() !== id) {
+        patchState(store, setLoading());
+      }
       return fetch(id, true).pipe(
         catchError((error: unknown) => {
+          enter(id);
+          if (store.jobId() !== id) {
+            return EMPTY;
+          }
           if (error instanceof ApiError && error.status === NOT_FOUND) {
             patchState(store, { notFound: true }, setLoaded());
           } else {
@@ -178,7 +206,7 @@ export const JobCardStore = signalStore(
         events.opened$,
         refreshes,
       ).pipe(
-        filter(() => store.isLoaded() && !store.notFound()),
+        filter(() => store.jobId() === id && store.isLoaded() && !store.notFound()),
         throttleTime(ATTEMPTS_REFRESH_MS, asyncScheduler, { leading: true, trailing: true }),
         switchMap(() => fetch(id, false).pipe(catchError(() => EMPTY))),
       );
@@ -186,11 +214,23 @@ export const JobCardStore = signalStore(
     return {
       show: rxMethod<string>(
         pipe(
-          filter((id) => id !== store.jobId()),
+          filter((id) => id !== (store.switchingTo() ?? store.jobId())),
           tap((id) => {
-            release();
-            release = jobs.retain([id]);
-            patchState(store, { ...initialState, jobId: id });
+            releasePending();
+            releasePending = noop;
+            if (id === store.jobId()) {
+              patchState(store, { switchingTo: null });
+              return;
+            }
+            const retained = jobs.retain([id]);
+            if (store.jobId() === null || !store.isLoaded() || store.notFound()) {
+              release();
+              release = retained;
+              patchState(store, { ...initialState, jobId: id });
+            } else {
+              releasePending = retained;
+              patchState(store, { switchingTo: id });
+            }
           }),
           switchMap((id) =>
             merge(
@@ -284,7 +324,9 @@ export const JobCardStore = signalStore(
       ),
       _release(): void {
         release();
-        release = (): void => undefined;
+        releasePending();
+        release = noop;
+        releasePending = noop;
       },
     };
   }),

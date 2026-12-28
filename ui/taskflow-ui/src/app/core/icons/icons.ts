@@ -66,18 +66,22 @@ const ICONS: Readonly<Record<string, string>> = {
   timer_off: timerOff,
 };
 
+export function registerIcons(icons: Readonly<Record<string, string>>): void {
+  const registry = inject(MatIconRegistry);
+  const sanitizer = inject(DomSanitizer);
+  for (const [name, svg] of Object.entries(icons)) {
+    registry.addSvgIconLiteralInNamespace(
+      ICON_NAMESPACE,
+      name,
+      sanitizer.bypassSecurityTrustHtml(svg),
+    );
+  }
+}
+
 export function provideIcons(): EnvironmentProviders {
   return makeEnvironmentProviders([
     provideAppInitializer(() => {
-      const registry = inject(MatIconRegistry);
-      const sanitizer = inject(DomSanitizer);
-      for (const [name, svg] of Object.entries(ICONS)) {
-        registry.addSvgIconLiteralInNamespace(
-          ICON_NAMESPACE,
-          name,
-          sanitizer.bypassSecurityTrustHtml(svg),
-        );
-      }
+      registerIcons(ICONS);
     }),
   ]);
 }

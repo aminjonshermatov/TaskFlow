@@ -27,7 +27,7 @@ let nextId = 0;
     RouterLink,
   ],
   providers: [JobCardStore],
-  host: { class: 'tf-job-card' },
+  host: { class: 'tf-job-card', '[class.tf-job-card--switching]': 'store.switching()' },
   templateUrl: './job-card.html',
   styleUrl: './job-card.scss',
 })

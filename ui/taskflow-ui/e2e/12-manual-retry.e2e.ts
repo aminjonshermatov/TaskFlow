@@ -61,10 +61,14 @@ test('a retried run task brings its skipped child back and the failed run succee
   await expectStatus(runStatus, 'failed', 30_000);
 
   await node('test').click();
+  await page.locator('.tf-run-graph__fullscreen').click();
+  await expect(page.locator('.tf-run-details__body--expanded')).toBeVisible();
   await confirmRetry(page);
 
   await expect(node('test')).toHaveClass(/tf-run-graph__node--succeeded/, { timeout: 30_000 });
   await expect(node('deploy')).toHaveClass(/tf-run-graph__node--succeeded/, { timeout: 30_000 });
   await expect(node('report')).toHaveClass(/tf-run-graph__node--succeeded/);
   await expectStatus(runStatus, 'succeeded', 30_000);
+  await page.locator('.tf-run-graph__fullscreen').click();
+  await expect(page.locator('.tf-run-details__body--expanded')).toHaveCount(0);
 });

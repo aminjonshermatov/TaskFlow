@@ -122,3 +122,7 @@ body {
 ::view-transition {
   pointer-events: none;
 }
+
+.tf-run-expanded .mat-drawer-content {
+  z-index: auto;
+}
