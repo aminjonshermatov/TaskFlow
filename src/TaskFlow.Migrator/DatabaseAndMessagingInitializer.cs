@@ -88,7 +88,7 @@ internal static class DatabaseAndMessagingInitializer
         await storage.EnsureBucketAsync(cancellationToken);
         return true;
       },
-      ex => ex is AmazonServiceException or HttpRequestException,
+      IsTransientStorageError,
       "Storage",
       backoffOptions,
       logger,
@@ -97,6 +97,14 @@ internal static class DatabaseAndMessagingInitializer
     );
     logger.StorageBucketReady();
   }
+
+  private static bool IsTransientStorageError(Exception exception) =>
+    exception switch
+    {
+      HttpRequestException => true,
+      AmazonServiceException { StatusCode: var status } => (int)status is 0 or >= 500,
+      _ => false,
+    };
 
   private static async Task DeclareLogStreamAsync(IConnection connection, CancellationToken ct)
   {

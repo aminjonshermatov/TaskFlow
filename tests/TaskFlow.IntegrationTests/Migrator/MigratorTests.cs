@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
 
+using Amazon.S3;
+
 using MassTransit;
 
 using Microsoft.EntityFrameworkCore;
@@ -42,6 +44,24 @@ public sealed class MigratorTests(InfraFixture infraFixture)
       await RunMigrationAsync(dbContext, Ct);
       await AssertMigrationAsync(dbContext, Ct);
     }
+  }
+
+  [Fact]
+  public async Task Bucket_creation_with_wrong_keys_fails_at_once_instead_of_retrying()
+  {
+    var settings = new Dictionary<string, string?>(infraFixture.StorageSettings(_bucket))
+    {
+      [$"{StorageOptions.SectionName}:{nameof(StorageOptions.SecretKey)}"] = "wrong-secret",
+    };
+    using var storageHost = infraFixture.CreateStorageHost(settings);
+    var backoffOptions = new BackoffOptions { MaxRetry = 3, InitialDelayInSeconds = 30 };
+
+    await Assert.ThrowsAsync<AmazonS3Exception>(() => DatabaseAndMessagingInitializer.CreateStorageBucketAsync(
+      storageHost.Services.GetRequiredService<IObjectStorage>(),
+      backoffOptions,
+      TimeProvider.System,
+      NullLogger.Instance,
+      Ct));
   }
 
   private static TaskFlowDbContext MakeDbContext(string connectionString)
