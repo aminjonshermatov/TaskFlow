@@ -6,6 +6,24 @@ public enum StorageAccess
   Write = 2,
 }
 
+public enum StorageAudience
+{
+  Internal = 1,
+  Public = 2,
+}
+
+public sealed record PresignOptions(
+  StorageAudience Audience = StorageAudience.Internal,
+  string? Sha256Base64 = null,
+  string? DownloadName = null);
+
+public sealed record ObjectInfo(long Size, string? Sha256Base64);
+
+public static class StorageHeaders
+{
+  public const string ChecksumSha256 = "x-amz-checksum-sha256";
+}
+
 public interface IObjectStorage
 {
   Task EnsureBucketAsync(CancellationToken ct);
@@ -16,9 +34,11 @@ public interface IObjectStorage
 
   Task<Stream> OpenReadAsync(string key, CancellationToken ct);
 
+  Task<ObjectInfo?> GetInfoAsync(string key, CancellationToken ct);
+
   Task DeleteAsync(string key, CancellationToken ct);
 
-  Task<Uri> PresignAsync(string key, StorageAccess access, TimeSpan validFor);
+  Task<Uri> PresignAsync(string key, StorageAccess access, TimeSpan validFor, PresignOptions? options = null);
 }
 
 public sealed class ObjectNotFoundException(string key, Exception inner)

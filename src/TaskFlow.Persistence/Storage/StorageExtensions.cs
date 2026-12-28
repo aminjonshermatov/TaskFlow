@@ -18,21 +18,26 @@ public static class StorageExtensions
       .ValidateOnStart();
     builder.Services.AddSingleton<IValidateOptions<StorageOptions>, ValidateStorageOptions>();
     builder.Services.AddSingleton<IAmazonS3>(serviceProvider =>
-    {
-      var options = serviceProvider.GetRequiredService<IOptions<StorageOptions>>().Value;
-      var config = new AmazonS3Config
-      {
-        ServiceURL = options.Endpoint?.ToString(),
-        ForcePathStyle = true,
-        AuthenticationRegion = options.Region,
-        RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
-        ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,
-      };
-      return new AmazonS3Client(new BasicAWSCredentials(options.AccessKey, options.SecretKey), config);
-    });
+      CreateClient(serviceProvider.GetRequiredService<IOptions<StorageOptions>>().Value, publicEndpoint: false));
+    builder.Services.AddKeyedSingleton<IAmazonS3>(StorageAudience.Public, (serviceProvider, _) =>
+      CreateClient(serviceProvider.GetRequiredService<IOptions<StorageOptions>>().Value, publicEndpoint: true));
     builder.Services.TryAddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<IObjectStorage, S3ObjectStorage>();
 
     return builder;
+  }
+
+  private static AmazonS3Client CreateClient(StorageOptions options, bool publicEndpoint)
+  {
+    var endpoint = publicEndpoint ? options.PublicEndpoint ?? options.Endpoint : options.Endpoint;
+    var config = new AmazonS3Config
+    {
+      ServiceURL = endpoint?.ToString(),
+      ForcePathStyle = true,
+      AuthenticationRegion = options.Region,
+      RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
+      ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,
+    };
+    return new AmazonS3Client(new BasicAWSCredentials(options.AccessKey, options.SecretKey), config);
   }
 }

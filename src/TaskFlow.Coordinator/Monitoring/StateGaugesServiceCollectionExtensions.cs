@@ -16,6 +16,8 @@ internal static class StateGaugesServiceCollectionExtensions
       services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<StateGaugesOptions>, ValidateStateGaugesOptions>());
       services.TryAddScoped<StateSnapshotStore>();
       services.TryAddSingleton<StateGauges>();
+      services.TryAddScoped<ResourceSnapshotStore>();
+      services.TryAddSingleton<ResourceGauges>();
       services.AddHostedService<StateGaugesRefresher>();
 
       return services;

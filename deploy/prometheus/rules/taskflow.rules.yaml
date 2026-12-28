@@ -90,3 +90,12 @@ groups:
         annotations:
           summary: "The storage disk {{ $labels.name }} reports an error."
           description: SeaweedFS cannot read or write its data directory. Check the volume and the container log.
+
+      - alert: ResourceCleanupLagging
+        expr: max(taskflow_resources_cleanup_lag_seconds) > 3600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: An expired resource has been waiting for the cleanup for more than an hour.
+          description: The resource cleanup fails or does not keep up, so expired resources keep taking space. Check the coordinator log for the cleanup and the storage.
