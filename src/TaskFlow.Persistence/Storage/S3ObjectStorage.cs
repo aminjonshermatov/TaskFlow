@@ -5,12 +5,16 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Util;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace TaskFlow.Persistence.Storage;
 
-internal sealed class S3ObjectStorage(IAmazonS3 s3, IOptions<StorageOptions> options, TimeProvider timeProvider)
-  : IObjectStorage
+internal sealed class S3ObjectStorage(
+  IAmazonS3 s3,
+  [FromKeyedServices(StorageAudience.Public)] IAmazonS3 publicS3,
+  IOptions<StorageOptions> options,
+  TimeProvider timeProvider) : IObjectStorage
 {
   private readonly StorageOptions _options = options.Value;
 
@@ -68,20 +72,55 @@ internal sealed class S3ObjectStorage(IAmazonS3 s3, IOptions<StorageOptions> opt
     }
   }
 
+  public async Task<ObjectInfo?> GetInfoAsync(string key, CancellationToken ct)
+  {
+    try
+    {
+      var metadata = await s3.GetObjectMetadataAsync(new GetObjectMetadataRequest
+      {
+        BucketName = _options.Bucket,
+        Key = key,
+        ChecksumMode = ChecksumMode.ENABLED,
+      }, ct);
+      return new ObjectInfo(metadata.ContentLength, metadata.ChecksumSHA256);
+    }
+    catch (AmazonS3Exception exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+    {
+      return null;
+    }
+  }
+
   public Task DeleteAsync(string key, CancellationToken ct) =>
     s3.DeleteObjectAsync(_options.Bucket, key, ct);
 
-  public async Task<Uri> PresignAsync(string key, StorageAccess access, TimeSpan validFor)
+  public async Task<Uri> PresignAsync(string key, StorageAccess access, TimeSpan validFor, PresignOptions? options = null)
   {
-    var url = await s3.GetPreSignedURLAsync(new GetPreSignedUrlRequest
+    options ??= new PresignOptions();
+    var endpoint = options.Audience == StorageAudience.Public ? _options.PublicEndpoint ?? _options.Endpoint : _options.Endpoint;
+    var request = new GetPreSignedUrlRequest
     {
       BucketName = _options.Bucket,
       Key = key,
       Verb = access == StorageAccess.Write ? HttpVerb.PUT : HttpVerb.GET,
       Expires = timeProvider.GetUtcNow().UtcDateTime.Add(validFor),
-      Protocol = _options.Endpoint?.Scheme == Uri.UriSchemeHttp ? Protocol.HTTP : Protocol.HTTPS,
-    });
-    return new Uri(url);
+      Protocol = endpoint?.Scheme == Uri.UriSchemeHttp ? Protocol.HTTP : Protocol.HTTPS,
+    };
+    if (options.Sha256Base64 is { } sha256)
+    {
+      request.Headers[StorageHeaders.ChecksumSha256] = sha256;
+    }
+    if (options.DownloadName is { } name)
+    {
+      request.ResponseHeaderOverrides.ContentDisposition = ContentDisposition(name);
+    }
+    var client = options.Audience == StorageAudience.Public ? publicS3 : s3;
+    return new Uri(await client.GetPreSignedURLAsync(request));
+  }
+
+  private static string ContentDisposition(string name)
+  {
+    var ascii = new string([.. name.Select(c => c is >= ' ' and < (char)127 and not '"' and not '\\' ? c : '_')]);
+    return $"attachment; filename=\"{ascii}\"; filename*=UTF-8''{Uri.EscapeDataString(name)}";
   }
 
   private sealed class ObjectReadStream(GetObjectResponse response) : Stream

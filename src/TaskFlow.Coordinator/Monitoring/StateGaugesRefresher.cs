@@ -7,6 +7,7 @@ namespace TaskFlow.Coordinator.Monitoring;
 internal sealed partial class StateGaugesRefresher(
   IServiceScopeFactory scopeFactory,
   StateGauges gauges,
+  ResourceGauges resourceGauges,
   IOptions<StateGaugesOptions> options,
   IOptions<WorkersOptions> workersOptions,
   TimeProvider timeProvider,
@@ -18,9 +19,11 @@ internal sealed partial class StateGaugesRefresher(
   internal async Task RefreshOnceAsync(CancellationToken ct)
   {
     await using var scope = scopeFactory.CreateAsyncScope();
+    var now = timeProvider.GetUtcNow();
     var snapshot = await scope.ServiceProvider.GetRequiredService<StateSnapshotStore>()
-      .ReadAsync(timeProvider.GetUtcNow(), _workersOptions.AliveWindow, _options.StuckRunningGrace, ct);
+      .ReadAsync(now, _workersOptions.AliveWindow, _options.StuckRunningGrace, ct);
     gauges.Update(snapshot);
+    resourceGauges.Update(await scope.ServiceProvider.GetRequiredService<ResourceSnapshotStore>().ReadAsync(now, ct));
   }
 
   protected override async Task ExecuteAsync(CancellationToken ct)

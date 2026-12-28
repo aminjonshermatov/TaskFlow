@@ -9,6 +9,8 @@ using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Coordinator.Logs;
 using TaskFlow.Coordinator.Monitoring;
+using TaskFlow.Coordinator.Resources;
+using TaskFlow.Coordinator.Resources.Http;
 using TaskFlow.Coordinator.Runs;
 using TaskFlow.Coordinator.Runs.Http;
 using TaskFlow.Coordinator.Workers;
@@ -47,6 +49,7 @@ builder.Services.AddJobStatusHub();
 builder.Services.AddWorkerRegistry();
 builder.Services.AddStateGauges();
 builder.Services.AddAttemptWatchdog();
+builder.Services.AddResources();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DatabaseUnavailableExceptionHandler>();
@@ -72,6 +75,7 @@ app.UseStatusCodePages();
 app.MapDefaultEndpoints();
 app.MapJobEndpoints();
 app.MapRunEndpoints();
+app.MapResourceEndpoints();
 app.MapEventEndpoints();
 app.MapWorkerEndpoints();
 
