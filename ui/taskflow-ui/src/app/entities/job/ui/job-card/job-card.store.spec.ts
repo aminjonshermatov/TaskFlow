@@ -158,6 +158,56 @@ describe('JobCardStore', () => {
     backend.expectNone(`/api/jobs/${A}`);
   });
 
+  it('keeps the loaded job on screen until the next one arrives, then switches at once', () => {
+    showLoaded(A);
+
+    store.show(B);
+    expect(store.jobId()).toBe(A);
+    expect(store.switching()).toBe(true);
+    expect(store.attempts()).toHaveLength(1);
+    expect(store.canCancel()).toBe(false);
+
+    jobRequest(B).flush({
+      ...jobFixture({ id: B, status: 'running' }),
+      description: 'next',
+      attempts: [attempt({ workerId: 'worker-2' })],
+    });
+
+    expect(store.jobId()).toBe(B);
+    expect(store.switching()).toBe(false);
+    expect(store.description()).toBe('next');
+    expect(store.attempts()[0]?.workerId).toBe('worker-2');
+    expect(store.canCancel()).toBe(true);
+  });
+
+  it('switches to "not found" when the next job does not exist', () => {
+    showLoaded(A);
+
+    store.show(B);
+    jobRequest(B).flush(
+      { title: 'Not found', status: 404 },
+      { status: 404, statusText: 'Not Found' },
+    );
+
+    expect(store.jobId()).toBe(B);
+    expect(store.notFound()).toBe(true);
+    expect(store.switching()).toBe(false);
+  });
+
+  it('stays on the current job when the user comes back before the next one loaded', () => {
+    showLoaded(A);
+
+    store.show(B);
+    const next = jobRequest(B);
+    store.show(A);
+
+    expect(next.cancelled).toBe(true);
+    expect(store.switching()).toBe(false);
+    jobRequest(A).flush({ ...jobFixture({ id: A, status: 'running' }), attempts: [attempt()] });
+    expect(store.jobId()).toBe(A);
+    expect(store.attempts()).toHaveLength(1);
+  });
+
   it('shows "cancel requested" after 202 until the status arrives', () => {
     showLoaded(A);
 

@@ -17,6 +17,7 @@ import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
 import { AppTitleStrategy } from '@core/routing/app-title-strategy';
 import { IntentPreloading } from '@core/routing/intent-preloading';
+import { skipSamePageTransitions } from '@core/routing/view-transitions';
 import { routes } from './app.routes';
 
 export const appConfig: ApplicationConfig = {
@@ -29,7 +30,7 @@ export const appConfig: ApplicationConfig = {
     provideRouter(
       routes,
       withComponentInputBinding(),
-      withViewTransitions(),
+      withViewTransitions({ onViewTransitionCreated: skipSamePageTransitions }),
       withPreloading(IntentPreloading),
       withAutoCleanupInjectors(),
     ),

@@ -46,6 +46,14 @@ test('a run is listed, drawn as a graph that follows its tasks live, and links b
   await expect(node('report')).toHaveClass(/tf-run-graph__node--succeeded/, { timeout: 30_000 });
   await expectStatus(page.locator('.tf-run-details__header tf-job-status-chip'), 'failed', 30_000);
 
+  const canvas = page.locator('.tf-run-graph__canvas');
+  const fitted = await canvas.getAttribute('viewBox');
+  await page.locator('.tf-run-graph__zoom-in').click();
+  await page.locator('.tf-run-graph__zoom-in').click();
+  await expect(canvas).not.toHaveAttribute('viewBox', fitted ?? '');
+  await page.locator('.tf-run-graph__fit').click();
+  await expect(canvas).toHaveAttribute('viewBox', fitted ?? '');
+
   await node('test').click();
   await expect(page).toHaveURL(/[?&]task=/);
   await expect(node('test')).toHaveClass(/tf-run-graph__node--selected/);

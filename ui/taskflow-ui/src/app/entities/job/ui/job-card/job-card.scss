@@ -139,3 +139,17 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+:host {
+  transition: opacity 120ms ease-out;
+}
+
+:host(.tf-job-card--switching) {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host {
+    transition: none;
+  }
+}
