@@ -250,6 +250,29 @@ panel("timeseries", "Node memory and disk", 8, 7, [
     t("sum(rabbitmq_disk_space_available_limit_bytes)", "disk free limit"),
 ], unit="bytes", options=TS, desc="Crossing a watermark raises a RabbitMQ alarm and blocks all publishers.")
 
+# --- Storage (SeaweedFS) ------------------------------------------------------------------------
+row("Storage (SeaweedFS)")
+DISK = "SeaweedFS_volumeServer_resource"
+SW_COUNTER = '{{__name__=~"SeaweedFS_volumeServer_{0}(_total)?"}}'
+panel("stat", "Free disk", 4, 7, [t(f'min by (name) ({DISK}{{type="avail"}} / ignoring(type) {DISK}{{type="all"}})', "{{name}}")],
+      unit="percentunit", options=STAT, field=thresholds(("red", None), ("orange", 0.1), ("green", 0.2)),
+      desc="Available to SeaweedFS / disk size. Alerts: StorageSpaceLow below 20 %, StorageSpaceCritical at 10 % or less.")
+panel("timeseries", "Disk", 8, 7, [
+    t(f'max by (name) ({DISK}{{type="all"}})', "{{name}} size"),
+    t(f'max by (name) ({DISK}{{type="all"}}) - max by (name) ({DISK}{{type="avail"}})', "{{name}} used"),
+    t(f'max by (name) ({DISK}{{type="avail"}})', "{{name}} available"),
+], unit="bytes", options=TS, desc="The disk under the data directory, as the volume server sees it.")
+panel("timeseries", "Uploads in flight", 6, 7, [
+    t("sum(SeaweedFS_s3_in_flight_upload_count)", "uploads"),
+    t("sum(SeaweedFS_s3_in_flight_upload_bytes)", "bytes"),
+], options=TS, overrides=[unit_override("bytes", "bytes")])
+panel("timeseries", "Disk errors", 6, 7, [
+    t("max by (name) (SeaweedFS_volumeServer_disk_error_status)", "{{name}} error status"),
+    t(f'sum(rate({SW_COUNTER.format("file_write_failures")}[{RI}])) or vector(0)', "write failures"),
+    t(f'sum(rate({SW_COUNTER.format("file_read_failures")}[{RI}])) or vector(0)', "read failures"),
+    t(f'sum(rate({SW_COUNTER.format("storage_io_error")}[{RI}])) or vector(0)', "I/O errors"),
+], options=TS, desc="StorageDiskError fires when the error status stays non-zero for a minute.")
+
 # --- Database client ----------------------------------------------------------------------------
 row("Database (Npgsql client, per service)")
 DB = f"{SVC}"
@@ -413,7 +436,7 @@ def var(name, label, query, all_value=".*"):
 dashboard = {
     "uid": "taskflow-overview",
     "title": "TaskFlow Overview",
-    "description": "On-call view of TaskFlow: jobs, API, messaging, RabbitMQ, Postgres, runtime, logs (spec §9).",
+    "description": "On-call view of TaskFlow: jobs, API, messaging, RabbitMQ, storage, Postgres, runtime, logs (spec §9).",
     "tags": ["taskflow"],
     "timezone": "browser",
     "editable": False,

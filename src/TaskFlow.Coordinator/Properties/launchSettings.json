@@ -12,6 +12,7 @@
         "RabbitMq__Port": "5672",
         "RabbitMq__VHost": "/",
         "RabbitMq__ConnectionName": "coordinator-local",
+        "Storage__Endpoint": "http://localhost:8333",
         "OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:4317"
       }
     },
@@ -26,6 +27,7 @@
         "RabbitMq__Port": "5672",
         "RabbitMq__VHost": "/",
         "RabbitMq__ConnectionName": "coordinator-local",
+        "Storage__Endpoint": "http://localhost:8333",
         "OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:4317"
       }
     }

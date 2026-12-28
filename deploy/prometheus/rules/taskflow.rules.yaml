@@ -46,3 +46,47 @@ groups:
         annotations:
           summary: The gauges computed from Postgres are missing.
           description: Postgres is unreachable or no coordinator is running, so job and worker state is not reported.
+
+      - alert: StorageSpaceLow
+        expr: |
+          min by (name) (
+            SeaweedFS_volumeServer_resource{type="avail"}
+              / ignoring(type) SeaweedFS_volumeServer_resource{type="all"}
+          ) < 0.2 > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Less than 20% of the storage disk {{ $labels.name }} is free."
+          description: Resource uploads fail once the disk is full. Delete or shorten the TTL of large resources, or grow the volume.
+
+      - alert: StorageSpaceCritical
+        expr: |
+          min by (name) (
+            SeaweedFS_volumeServer_resource{type="avail"}
+              / ignoring(type) SeaweedFS_volumeServer_resource{type="all"}
+          ) <= 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "90% or more of the storage disk {{ $labels.name }} is used."
+          description: New outputs and uploads are about to fail. Free space now; jobs with outputs will lose them.
+
+      - alert: StorageMetricsMissing
+        expr: absent_over_time(SeaweedFS_volumeServer_resource{type="all"}[2m])
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The storage server reports no metrics.
+          description: SeaweedFS is down or the collector cannot scrape it, so resources cannot be uploaded or downloaded and coordinators are not ready.
+
+      - alert: StorageDiskError
+        expr: max by (name) (SeaweedFS_volumeServer_disk_error_status) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The storage disk {{ $labels.name }} reports an error."
+          description: SeaweedFS cannot read or write its data directory. Check the volume and the container log.

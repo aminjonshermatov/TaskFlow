@@ -6,12 +6,14 @@ using Microsoft.Extensions.Options;
 using TaskFlow.Migrator;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Options;
+using TaskFlow.Persistence.Storage;
 using TaskFlow.ServiceDefaults;
 using TaskFlow.ServiceDefaults.Options;
 
 var builder = Host.CreateApplicationBuilder(args);
 
 builder.AddPostgres();
+builder.AddObjectStorage();
 builder.AddServiceDefaults();
 
 builder.Services
@@ -30,6 +32,7 @@ try
   backoffOptions = app.Services.GetRequiredService<IOptions<BackoffOptions>>().Value;
   rabbitMqOptions = app.Services.GetRequiredService<IOptions<RabbitMqOptions>>().Value;
   _ = app.Services.GetRequiredService<IOptions<PostgresOptions>>().Value;
+  _ = app.Services.GetRequiredService<IOptions<StorageOptions>>().Value;
 }
 catch (OptionsValidationException optionsValidationException)
 {
@@ -49,6 +52,8 @@ try
   await DatabaseAndMessagingInitializer.MakeDatabaseMigrationsAsync(db, backoffOptions, timeProvider, log, cts.Token);
   await DatabaseAndMessagingInitializer.ConfigureRabbitMqAsync(rabbitMqOptions, backoffOptions, timeProvider, log,
     cts.Token);
+  await DatabaseAndMessagingInitializer.CreateStorageBucketAsync(
+    app.Services.GetRequiredService<IObjectStorage>(), backoffOptions, timeProvider, log, cts.Token);
   return 0;
 }
 catch (OperationCanceledException operationCanceledException) when (cts.IsCancellationRequested)

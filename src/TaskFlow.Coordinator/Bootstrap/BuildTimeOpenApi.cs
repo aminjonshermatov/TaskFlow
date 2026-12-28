@@ -1,6 +1,7 @@
 using System.Reflection;
 
 using TaskFlow.Persistence.Options;
+using TaskFlow.Persistence.Storage;
 using TaskFlow.ServiceDefaults.Options;
 
 namespace TaskFlow.Coordinator.Bootstrap;
@@ -20,6 +21,9 @@ internal static class BuildTimeOpenApi
     [$"{RabbitMqOptions.SectionName}:{nameof(RabbitMqOptions.Username)}"] = "openapi-build",
     [$"{RabbitMqOptions.SectionName}:{nameof(RabbitMqOptions.Password)}"] = "openapi-build",
     [$"{PostgresOptions.SectionName}:{nameof(PostgresOptions.ConnectionString)}"] = $"Host={UnreachableHost}",
+    [$"{StorageOptions.SectionName}:{nameof(StorageOptions.Endpoint)}"] = $"http://{UnreachableHost}",
+    [$"{StorageOptions.SectionName}:{nameof(StorageOptions.AccessKey)}"] = "openapi-build",
+    [$"{StorageOptions.SectionName}:{nameof(StorageOptions.SecretKey)}"] = "openapi-build",
   };
 
   public static void RemoveBackgroundServices(IServiceCollection services)

@@ -22,6 +22,11 @@ receivers:
           static_configs:
             - targets: ["rabbitmq:15692"]
 
+        - job_name: storage
+          scrape_interval: 15s
+          static_configs:
+            - targets: ["storage:9324"]
+
   postgresql:
     endpoint: postgres:5432
     transport: tcp
