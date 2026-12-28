@@ -28,11 +28,14 @@ public sealed class CoordinatorFactory(string postgresConnectionString, InfraFix
     return new CoordinatorFactory(connectionString, infra);
   }
 
+  public string VHost => InfraFixture.VHostOf(PostgresConnectionString);
+
   protected override void ConfigureWebHost(IWebHostBuilder builder)
   {
-    var rabbit = infra.CreateRabbitMqOptions();
+    var rabbit = infra.CreateRabbitMqOptions(VHost);
     builder.UseSetting("Postgres:ConnectionString", PostgresConnectionString);
     builder.UseSetting("RabbitMq:Host", rabbit.Host);
+    builder.UseSetting("RabbitMq:VHost", rabbit.VHost);
     builder.UseSetting("RabbitMq:Port", rabbit.Port.ToString(CultureInfo.InvariantCulture));
     builder.UseSetting("RabbitMq:Username", rabbit.Username);
     builder.UseSetting("RabbitMq:Password", rabbit.Password);
