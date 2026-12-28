@@ -104,6 +104,10 @@
       </div>
     } @else if (store.isLoading()) {
       <p class="tf-job-card__hint" i18n="@@jobCard.attemptsLoading">Загружаем попытки…</p>
+    } @else if (status() === 'upstream_failed') {
+      <p class="tf-job-card__hint tf-job-card__hint--skipped" i18n="@@jobCard.skipped">
+        Попыток не было: задача run-а пропущена, потому что её условие запуска стало невыполнимым.
+      </p>
     } @else {
       <p class="tf-job-card__hint tf-job-card__hint--no-attempts" i18n="@@jobCard.noAttempts">
         Попыток не было: job ещё не запускался или отменён до запуска.

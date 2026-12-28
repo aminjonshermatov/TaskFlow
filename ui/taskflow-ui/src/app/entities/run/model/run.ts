@@ -7,6 +7,7 @@ import {
   type JobUpdate,
   isAhead,
   isNotBehind,
+  isTerminal,
   progressOfUpdate,
 } from '@entities/job/model/job';
 
@@ -14,6 +15,19 @@ export type Run = RunHttpResponse;
 export type RunSummary = RunSummaryHttpResponse;
 export type RunTask = RunTaskHttpResponse;
 export type RunStatus = Run['status'];
+export type TriggerRule = RunTask['triggerRule'];
+
+export interface TaskLinks {
+  readonly task: RunTask;
+  readonly parents: readonly RunTask[];
+  readonly children: readonly RunTask[];
+}
+
+export type TaskReason =
+  | { readonly kind: 'root' }
+  | { readonly kind: 'waiting'; readonly on: readonly RunTask[] }
+  | { readonly kind: 'skipped'; readonly because: readonly RunTask[] }
+  | { readonly kind: 'started' };
 
 export function isRunFinished(status: RunStatus): boolean {
   return status !== 'running';
@@ -44,8 +58,12 @@ export function taskNames(run: Run | null): ReadonlyMap<string, string> {
   return new Map((run?.tasks ?? []).map((task) => [task.jobId, task.name ?? task.key]));
 }
 
-export function sameNames(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
-  return a.size === b.size && [...a].every(([jobId, name]) => b.get(jobId) === name);
+export function taskRules(run: Run | null): ReadonlyMap<string, TriggerRule> {
+  return new Map((run?.tasks ?? []).map((task) => [task.jobId, task.triggerRule]));
+}
+
+export function sameMaps<V>(a: ReadonlyMap<string, V>, b: ReadonlyMap<string, V>): boolean {
+  return a.size === b.size && [...a].every(([key, value]) => b.get(key) === value);
 }
 
 export function applyTaskUpdates(run: Run, updates: readonly JobUpdate[]): Run {
@@ -75,4 +93,46 @@ export function applyRunUpdates(run: Run, updates: readonly RunUpdate[]): Run {
     return run;
   }
   return { ...run, status: last.status };
+}
+
+export function taskLinks(run: Run, jobId: string): TaskLinks | null {
+  const task = run.tasks.find((candidate) => candidate.jobId === jobId);
+  if (task === undefined) {
+    return null;
+  }
+  const byKey = new Map(run.tasks.map((candidate) => [candidate.key, candidate]));
+  const parents: RunTask[] = [];
+  const children: RunTask[] = [];
+  for (const [parent, child] of run.edges) {
+    if (child === task.key && parent !== undefined) {
+      const found = byKey.get(parent);
+      if (found !== undefined) {
+        parents.push(found);
+      }
+    }
+    if (parent === task.key && child !== undefined) {
+      const found = byKey.get(child);
+      if (found !== undefined) {
+        children.push(found);
+      }
+    }
+  }
+  return { task, parents, children };
+}
+
+export function taskReason({ task, parents }: TaskLinks): TaskReason {
+  if (parents.length === 0) {
+    return { kind: 'root' };
+  }
+  if (task.status === 'blocked') {
+    return { kind: 'waiting', on: parents.filter((parent) => !isTerminal(parent.status)) };
+  }
+  if (task.status === 'upstream_failed') {
+    const because =
+      task.triggerRule === 'all_success'
+        ? parents.filter((parent) => isTerminal(parent.status) && parent.status !== 'succeeded')
+        : parents;
+    return { kind: 'skipped', because };
+  }
+  return { kind: 'started' };
 }

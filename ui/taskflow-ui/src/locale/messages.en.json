@@ -259,6 +259,23 @@
     "runs.first": " First ",
     "runs.previous": "Back",
     "runs.next": " Next ",
-    "runs.pageTitle": "Runs"
+    "runs.pageTitle": "Runs",
+    "runTask.rule.allSuccess": "all parents succeeded",
+    "runTask.rule.allDone": "all parents finished, with any outcome",
+    "runTask.rule.anySuccess": "at least one parent succeeded",
+    "runTask.rule.anyDone": "at least one parent finished, with any outcome",
+    "runTask.ruleShort.allSuccess": "all succeeded",
+    "runTask.ruleShort.allDone": "all finished",
+    "runTask.ruleShort.anySuccess": "one succeeded",
+    "runTask.ruleShort.anyDone": "one finished",
+    "runTask.root": "No parents: the task starts as soon as the run is created.",
+    "runTask.ruleLabel": "Starts when",
+    "runTask.waiting": " Not started yet: waits for the parents marked below to finish. ",
+    "runTask.skipped.allSuccess": "Skipped and will not start: it needs all parents to succeed, and the ones marked below did not.",
+    "runTask.skipped.anySuccess": "Skipped and will not start: no parent succeeded.",
+    "runTask.skipped.other": "Skipped and will not start: its start condition can no longer be met.",
+    "runTask.parents": "Depends on",
+    "runTask.children": "Needed by",
+    "jobCard.skipped": " No attempts: this run task was skipped because its start condition can no longer be met. "
   }
 }

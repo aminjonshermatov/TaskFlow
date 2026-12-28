@@ -13,8 +13,9 @@ import {
   applyTaskUpdates,
   isRunFinished,
   mergeRun,
-  sameNames,
+  sameMaps,
   taskNames,
+  taskRules,
 } from '@entities/run/model/run';
 import { type RunLayout, layoutRequest } from '@entities/run/model/run-layout';
 import {
@@ -57,7 +58,8 @@ export const RunDetailsStore = signalStore(
     statusByJob: computed(
       () => new Map((store.run()?.tasks ?? []).map((task) => [task.jobId, task.status] as const)),
     ),
-    names: computed(() => taskNames(store.run()), { equal: sameNames }),
+    names: computed(() => taskNames(store.run()), { equal: sameMaps }),
+    rules: computed(() => taskRules(store.run()), { equal: sameMaps }),
     canCancel: computed(() => {
       const run = store.run();
       return run !== null && !isRunFinished(run.status) && store.cancelState() === 'idle';

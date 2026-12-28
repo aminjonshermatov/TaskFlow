@@ -1,4 +1,13 @@
-import { applyRunUpdates, applyTaskUpdates, mergeRun, sameNames, taskNames, type Run } from './run';
+import {
+  taskLinks,
+  taskReason,
+  applyRunUpdates,
+  applyTaskUpdates,
+  mergeRun,
+  sameMaps,
+  taskNames,
+  type Run,
+} from './run';
 
 function run(overrides: Partial<Run> = {}): Run {
   return {
@@ -98,7 +107,62 @@ describe('run model', () => {
       ['a', 'fetch'],
       ['b', 'build'],
     ]);
-    expect(sameNames(names, taskNames(run()))).toBe(true);
-    expect(sameNames(names, new Map([['a', 'fetch']]))).toBe(false);
+    expect(sameMaps(names, taskNames(run()))).toBe(true);
+    expect(sameMaps(names, new Map([['a', 'fetch']]))).toBe(false);
+  });
+
+  it('links a task to its parents and children and explains why it waits or was skipped', () => {
+    const task = (
+      jobId: string,
+      key: string,
+      status: Run['tasks'][number]['status'],
+      triggerRule: Run['tasks'][number]['triggerRule'] = 'all_success',
+    ) => ({
+      jobId,
+      key,
+      name: null,
+      status,
+      triggerRule,
+      currentAttempt: 0,
+    });
+    const graph = run({
+      tasks: [
+        task('a', 'fetch', 'failed'),
+        task('b', 'lint', 'running'),
+        task('c', 'deploy', 'upstream_failed'),
+        task('d', 'report', 'blocked', 'all_done'),
+        task('e', 'notify', 'upstream_failed', 'any_success'),
+      ],
+      edges: [
+        ['fetch', 'deploy'],
+        ['lint', 'deploy'],
+        ['fetch', 'report'],
+        ['lint', 'report'],
+        ['fetch', 'notify'],
+      ],
+    });
+    const links = (jobId: string) => {
+      const found = taskLinks(graph, jobId);
+      if (found === null) {
+        throw new Error(jobId);
+      }
+      return found;
+    };
+    const ids = (reason: ReturnType<typeof taskReason>) =>
+      (reason.kind === 'waiting' ? reason.on : reason.kind === 'skipped' ? reason.because : []).map(
+        (parent) => parent.jobId,
+      );
+
+    expect(links('a').children.map((child) => child.jobId)).toEqual(['c', 'd', 'e']);
+    expect(links('c').parents.map((parent) => parent.jobId)).toEqual(['a', 'b']);
+    expect(taskLinks(graph, 'missing')).toBeNull();
+
+    expect(taskReason(links('a'))).toEqual({ kind: 'root' });
+    expect(taskReason(links('d')).kind).toBe('waiting');
+    expect(ids(taskReason(links('d')))).toEqual(['b']);
+    expect(taskReason(links('c')).kind).toBe('skipped');
+    expect(ids(taskReason(links('c')))).toEqual(['a']);
+    expect(ids(taskReason(links('e')))).toEqual(['a']);
+    expect(taskReason({ ...links('b'), parents: [links('a').task] })).toEqual({ kind: 'started' });
   });
 });

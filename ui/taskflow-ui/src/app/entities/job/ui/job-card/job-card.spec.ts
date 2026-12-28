@@ -98,6 +98,16 @@ describe('JobCard', () => {
     expect(link()).toBeNull();
   });
 
+  it('says a skipped run task had no attempts because it was skipped', async () => {
+    const { element } = await render({
+      ...jobFixture({ id: ID, runId: 'run-1', taskKey: 'deploy', status: 'upstream_failed' }),
+      attempts: [],
+    });
+
+    expect(element.querySelector('.tf-job-card__hint--skipped')).not.toBeNull();
+    expect(element.querySelector('.tf-job-card__hint--no-attempts')).toBeNull();
+  });
+
   it('shows no tags or description block for a job without them', async () => {
     const { element } = await render({ ...jobFixture({ id: ID }), attempts: [] });
 

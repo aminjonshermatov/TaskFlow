@@ -2,7 +2,9 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { RunTask } from '../model/run';
 import type { RunLayout } from '../model/run-layout';
+import type { TriggerRule } from '../model/run';
 import { LABEL_MAX, RunGraph, nodeLabel, zoomAround } from './run-graph';
+import { TRIGGER_RULE_SHORT, TRIGGER_RULE_TEXT } from './run-task-deps';
 
 const NAMES: ReadonlyMap<string, string> = new Map([
   ['a', 'fetch'],
@@ -24,6 +26,7 @@ const LAYOUT: RunLayout = {
   template: `<tf-run-graph
     [layout]="layout"
     [names]="names"
+    [rules]="rules()"
     [statusByJob]="statuses()"
     [selectedJobId]="selected()"
     (selectJob)="picked.push($event)"
@@ -32,6 +35,7 @@ const LAYOUT: RunLayout = {
 class Host {
   readonly layout = LAYOUT;
   readonly names = NAMES;
+  readonly rules = signal<ReadonlyMap<string, TriggerRule>>(new Map());
   readonly statuses = signal(
     new Map<string, RunTask['status']>([
       ['a', 'succeeded'],
@@ -116,6 +120,20 @@ describe('RunGraph', () => {
     nodes()[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(fixture.componentInstance.picked).toEqual(['a']);
+  });
+
+  it('adds a non-default trigger rule to the status line and the tooltip', async () => {
+    const { fixture, nodes } = render();
+    fixture.componentRef.instance.rules.set(new Map([['b', 'all_done']]));
+    await fixture.whenStable();
+
+    expect(nodes()[1]?.querySelector('.tf-run-graph__status')?.textContent).toContain(
+      TRIGGER_RULE_SHORT.all_done,
+    );
+    expect(nodes()[1]?.getAttribute('aria-label')).toContain(TRIGGER_RULE_TEXT.all_done);
+    expect(nodes()[0]?.querySelector('.tf-run-graph__status')?.textContent).not.toContain(
+      TRIGGER_RULE_SHORT.all_success,
+    );
   });
 
   it('shortens long names and keeps zoom within bounds', () => {

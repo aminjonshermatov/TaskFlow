@@ -1,7 +1,8 @@
 import { Component, computed, input, linkedSignal, output } from '@angular/core';
 import { JOB_STATUS_VIEWS } from '@entities/job/ui/job-status-chip';
-import type { RunTask } from '../model/run';
+import type { RunTask, TriggerRule } from '../model/run';
 import { NODE_HEIGHT, NODE_WIDTH, type RunLayout } from '../model/run-layout';
+import { TRIGGER_RULE_SHORT, TRIGGER_RULE_TEXT } from './run-task-deps';
 
 export const LABEL_MAX = 22;
 const MIN_ZOOM = 0.2;
@@ -20,6 +21,7 @@ interface GraphNode {
   readonly transform: string;
   readonly label: string;
   readonly title: string;
+  readonly rule: string;
 }
 
 export function nodeLabel(text: string): string {
@@ -97,7 +99,9 @@ export function zoomAround(
             <rect class="tf-run-graph__box" [attr.width]="width" [attr.height]="height" rx="8" />
             <rect class="tf-run-graph__stripe" width="6" [attr.height]="height" rx="3" />
             <text class="tf-run-graph__name" x="16" y="19">{{ node.label }}</text>
-            <text class="tf-run-graph__status" x="16" y="35">{{ statusLabel(node.jobId) }}</text>
+            <text class="tf-run-graph__status" x="16" y="35">
+              {{ statusLabel(node.jobId) }}{{ node.rule }}
+            </text>
           </g>
         }
       </svg>
@@ -203,6 +207,7 @@ export function zoomAround(
 export class RunGraph {
   readonly layout = input.required<RunLayout | null>();
   readonly names = input.required<ReadonlyMap<string, string>>();
+  readonly rules = input<ReadonlyMap<string, TriggerRule>>(new Map());
   readonly statusByJob = input.required<ReadonlyMap<string, RunTask['status']>>();
   readonly selectedJobId = input<string | null>(null);
   readonly selectJob = output<string>();
@@ -227,13 +232,17 @@ export class RunGraph {
 
   protected readonly nodes = computed((): readonly GraphNode[] => {
     const names = this.names();
+    const rules = this.rules();
     return (this.layout()?.nodes ?? []).map((node) => {
       const name = names.get(node.jobId) ?? node.jobId;
+      const rule = rules.get(node.jobId) ?? 'all_success';
+      const custom = rule !== 'all_success';
       return {
         jobId: node.jobId,
         transform: `translate(${String(node.x)} ${String(node.y)})`,
         label: nodeLabel(name),
-        title: name,
+        title: custom ? `${name} — ${TRIGGER_RULE_TEXT[rule]}` : name,
+        rule: custom ? ` · ${TRIGGER_RULE_SHORT[rule]}` : '',
       };
     });
   });

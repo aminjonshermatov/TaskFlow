@@ -37,7 +37,7 @@ test('a run is listed, drawn as a graph that follows its tasks live, and links b
 
   const node = (taskName: string) =>
     page.locator('tf-run-graph g[role="button"]', {
-      has: page.locator(`title:text-is("${taskName}")`),
+      has: page.locator(`title:text-matches("^${taskName}( —|$)")`),
     });
   await expect(page.locator('tf-run-graph g[role="button"]')).toHaveCount(4);
   await expect(page.locator('.tf-run-graph__edge')).toHaveCount(3);
@@ -51,6 +51,15 @@ test('a run is listed, drawn as a graph that follows its tasks live, and links b
   await expect(node('test')).toHaveClass(/tf-run-graph__node--selected/);
   await expectStatus(cardStatus(page), 'failed');
   await expect(page.locator('.tf-run-details__panel .tf-job-card__run')).toHaveCount(0);
+
+  await node('deploy').click();
+  await expect(page.locator('.tf-run-task-deps__why--skipped')).toBeVisible();
+  const marked = page.locator('.tf-run-task-deps__task--marked');
+  await expect(marked).toHaveCount(1);
+  await expect(marked.locator('tf-job-status-chip')).toHaveAttribute('title', 'failed');
+  await node('report').click();
+  await expect(page.locator('.tf-run-task-deps__why')).toHaveCount(0);
+  await expect(node('report').locator('title')).toContainText('report —');
 
   await page.goto('/jobs');
   await expect(page.locator('.tf-job-row__run')).toHaveCount(0);

@@ -8,7 +8,9 @@ import { titleFromPage } from '@core/routing/app-title-strategy';
 import { shortJobId } from '@entities/job/model/job';
 import { JobCard } from '@entities/job/ui/job-card/job-card';
 import { JobStatusChip } from '@entities/job/ui/job-status-chip';
+import { taskLinks } from '@entities/run/model/run';
 import { RunGraph } from '@entities/run/ui/run-graph';
+import { RunTaskDeps } from '@entities/run/ui/run-task-deps';
 import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dialog';
 import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
@@ -16,7 +18,16 @@ import { RunDetailsStore } from './run-details.store';
 
 @Component({
   selector: 'tf-run-details-page',
-  imports: [ErrorText, JobCard, JobStatusChip, MatButton, MatIcon, MatIconButton, RunGraph],
+  imports: [
+    ErrorText,
+    JobCard,
+    JobStatusChip,
+    MatButton,
+    MatIcon,
+    MatIconButton,
+    RunGraph,
+    RunTaskDeps,
+  ],
   providers: [RunDetailsStore],
   template: `
     <div class="tf-run-details__header">
@@ -66,6 +77,7 @@ import { RunDetailsStore } from './run-details.store';
             <tf-run-graph
               [layout]="layout"
               [names]="store.names()"
+              [rules]="store.rules()"
               [statusByJob]="store.statusByJob()"
               [selectedJobId]="selected()"
               (selectJob)="select($event)"
@@ -94,6 +106,9 @@ import { RunDetailsStore } from './run-details.store';
                 <mat-icon svgIcon="tf:close" />
               </button>
             </div>
+            @if (links(); as links) {
+              <tf-run-task-deps [links]="links" (selectJob)="select($event)" />
+            }
             <tf-job-card [jobId]="jobId" [linkToRun]="false" />
           </aside>
         }
@@ -178,6 +193,11 @@ export default class RunDetailsPage {
   private readonly dialog = inject(MatDialog);
 
   protected readonly selected = computed(() => this.task() ?? null);
+  protected readonly links = computed(() => {
+    const run = this.store.run();
+    const jobId = this.selected();
+    return run === null || jobId === null ? null : taskLinks(run, jobId);
+  });
   protected readonly selectedTitle = computed(() => {
     const jobId = this.selected();
     return jobId === null ? '' : (this.store.names().get(jobId) ?? '');
