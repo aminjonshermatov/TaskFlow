@@ -165,7 +165,7 @@ public sealed class ResourceEndpointTests(CoordinatorFixture coordinator) : ICla
       {
         Id = resourceId,
         Name = "dist",
-        Kind = ResourceKind.Directory,
+        Kind = ResourceKindNames.Directory,
         Status = ResourceStatus.Pending,
         CreatedByKind = ResourceCreator.Job,
         CreatedByJobId = jobId,

@@ -20,7 +20,10 @@ internal sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
     });
 
     builder.HasKey(resource => resource.Id);
-    builder.HasIndex(resource => new { resource.CreatedByJobId, resource.CreatedByAttempt });
+    builder.HasIndex(resource => new { resource.CreatedByJobId, resource.CreatedByAttempt, resource.OutputName })
+      .IsUnique()
+      .HasFilter("created_by_kind = 'job'")
+      .HasDatabaseName("ix_resources_job_output");
     builder.HasIndex(resource => resource.ExpiresAt);
 
     builder.Property(resource => resource.Name).HasMaxLength(ResourceLimits.NameMaxLength);

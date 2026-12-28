@@ -11,4 +11,10 @@ public sealed record SubmitJobCommand(
   int BackoffSeconds,
   string? Name = null,
   string? Description = null,
-  string[]? Tags = null);
+  string[]? Tags = null,
+  IReadOnlyList<SubmitJobInput>? Inputs = null,
+  IReadOnlyList<SubmitJobOutput>? Outputs = null);
+
+public sealed record SubmitJobInput(Guid ResourceId, string? Path);
+
+public sealed record SubmitJobOutput(string Name, string Path);

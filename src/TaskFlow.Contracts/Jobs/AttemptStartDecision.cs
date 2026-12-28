@@ -1,6 +1,13 @@
+using TaskFlow.Contracts.Resources;
+
 namespace TaskFlow.Contracts.Jobs;
 
-public sealed record AttemptStartDecision(Guid JobId, int Attempt, AttemptStartVerdict Verdict);
+public sealed record AttemptStartDecision(
+  Guid JobId,
+  int Attempt,
+  AttemptStartVerdict Verdict,
+  IReadOnlyList<InputDownload>? Inputs = null,
+  IReadOnlyList<OutputUpload>? Outputs = null);
 
 public enum AttemptStartVerdict
 {

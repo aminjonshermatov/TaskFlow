@@ -33,6 +33,7 @@ internal sealed class JobStateConfiguration : IEntityTypeConfiguration<JobState>
     builder.HasIndex(jobState => new { jobState.RunId, jobState.TaskKey }).IsUnique().HasFilter("run_id is not null");
     builder.HasIndex(jobState => jobState.CorrelationId).IsDescending().HasFilter("run_id is null").HasDatabaseName("ix_jobs_standalone");
     builder.Property(jobState => jobState.TaskKey).HasMaxLength(RunLimits.TaskKeyMaxLength);
+    builder.OwnsMany(jobState => jobState.Outputs, outputs => outputs.ToJson("outputs"));
   }
 }
 
@@ -70,4 +71,6 @@ public sealed class JobState : SagaStateMachineInstance
   public DateTimeOffset UpdatedAt { get; set; }
 
   public List<JobAttempt> Attempts { get; set; } = [];
+  public List<JobInput> Inputs { get; set; } = [];
+  public List<JobOutput> Outputs { get; set; } = [];
 }

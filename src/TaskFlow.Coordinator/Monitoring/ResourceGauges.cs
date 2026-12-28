@@ -3,7 +3,9 @@ using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
+using TaskFlow.Coordinator.Resources;
 using TaskFlow.Persistence;
+using TaskFlow.Persistence.Entities;
 using TaskFlow.ServiceDefaults;
 
 namespace TaskFlow.Coordinator.Monitoring;
@@ -26,9 +28,13 @@ internal sealed class ResourceSnapshotStore(TaskFlowDbContext dbContext)
         group.Sum(resource => resource.Size ?? 0)))
       .ToListAsync(ct);
 
+    var neededBy = dbContext.Set<JobInput>()
+      .Join(dbContext.Jobs, input => input.JobId, job => job.CorrelationId, (input, job) => new { input.ResourceId, job.CurrentState })
+      .Where(row => ResourceObjects.NotStartedJobStatuses.Contains(row.CurrentState))
+      .Select(row => row.ResourceId);
     var oldestExpired = await dbContext.Resources
       .AsNoTracking()
-      .Where(resource => resource.ExpiresAt < now)
+      .Where(resource => resource.ExpiresAt < now && !neededBy.Contains(resource.Id))
       .MinAsync(resource => (DateTimeOffset?)resource.ExpiresAt, ct);
 
     var lag = oldestExpired is { } expiredAt ? Math.Max(0, (now - expiredAt).TotalSeconds) : 0;

@@ -28,10 +28,10 @@ public sealed partial record CreateResourceHttpRequest(string Name, long? Size, 
       errors["Name"] = ["Name must be a file name: no '/' or '\\', not '.' or '..'."];
     }
 
-    kind = request.Kind ?? ResourceKind.File;
-    if (!ResourceKind.All.Contains(kind))
+    kind = request.Kind ?? ResourceKindNames.File;
+    if (!ResourceKindNames.All.Contains(kind))
     {
-      errors["Kind"] = [$"Unknown kind '{kind}'. Allowed: {ResourceKind.Directory}, {ResourceKind.File}."];
+      errors["Kind"] = [$"Unknown kind '{kind}'. Allowed: {ResourceKindNames.Directory}, {ResourceKindNames.File}."];
     }
 
     if (request.Size is not { } size)

@@ -14,6 +14,7 @@ internal static class ResourceServiceCollectionExtensions
         .BindConfiguration(ResourceOptions.SectionName)
         .ValidateOnStart();
       services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ResourceOptions>, ValidateResourceOptions>());
+      services.TryAddScoped<IJobResources, JobResources>();
       services.TryAddSingleton<ResourceCleanup>();
       services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<ResourceCleanup>());
 
