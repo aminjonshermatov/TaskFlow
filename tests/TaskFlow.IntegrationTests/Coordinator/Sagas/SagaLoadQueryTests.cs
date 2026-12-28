@@ -1,11 +1,12 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 
 using MassTransit;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Runs;
@@ -19,7 +20,6 @@ namespace TaskFlow.IntegrationTests.Coordinator.Sagas;
 [Collection(InfraCollectionDefinition.Name)]
 public sealed class SagaLoadQueryTests(InfraFixture infra)
 {
-  private const string CommandCategory = "Microsoft.EntityFrameworkCore.Database.Command";
   private const string RowLock = "FOR UPDATE";
 
   private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -69,9 +69,7 @@ public sealed class SagaLoadQueryTests(InfraFixture infra)
   }
 
   private Task<IHost> BuildHostAsync(SqlLog sql) =>
-    infra.BuildHostAsync(services => services
-      .AddSingleton<ILoggerProvider>(sql)
-      .AddLogging(logging => logging.AddFilter<SqlLog>(CommandCategory, LogLevel.Information)), Ct);
+    infra.BuildHostAsync(services => services.ConfigureDbContext<TaskFlowDbContext>(options => options.AddInterceptors(sql)), Ct);
 
   private static void AssertLockedAlone(SqlLog sql, string table, params string[] related)
   {
@@ -135,29 +133,22 @@ public sealed class SagaLoadQueryTests(InfraFixture infra)
     }
   }
 
-  private sealed class SqlLog : ILoggerProvider
+  private sealed class SqlLog : DbCommandInterceptor
   {
     public ConcurrentQueue<string> Commands { get; } = new();
 
-    public ILogger CreateLogger(string categoryName) => new CommandLogger(categoryName, Commands);
-
-    public void Dispose()
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+      DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
     {
+      Commands.Enqueue(command.CommandText);
+      return ValueTask.FromResult(result);
     }
 
-    private sealed class CommandLogger(string category, ConcurrentQueue<string> commands) : ILogger
+    public override InterceptionResult<DbDataReader> ReaderExecuting(
+      DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
     {
-      public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-      public bool IsEnabled(LogLevel logLevel) => category == CommandCategory;
-
-      public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-      {
-        if (IsEnabled(logLevel))
-        {
-          commands.Enqueue(formatter(state, exception));
-        }
-      }
+      Commands.Enqueue(command.CommandText);
+      return result;
     }
   }
 }
