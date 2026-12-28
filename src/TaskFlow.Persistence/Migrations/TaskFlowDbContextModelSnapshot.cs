@@ -515,6 +515,86 @@ namespace TaskFlow.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.Resource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int?>("CreatedByAttempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("created_by_attempt");
+
+                    b.Property<Guid?>("CreatedByJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_job_id");
+
+                    b.Property<string>("CreatedByKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("created_by_kind");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("OutputName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("output_name");
+
+                    b.Property<string>("Sha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.Property<long?>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_resources");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_resources_expires_at");
+
+                    b.HasIndex("CreatedByJobId", "CreatedByAttempt")
+                        .HasDatabaseName("ix_resources_created_by_job_id_created_by_attempt");
+
+                    b.ToTable("resources", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_resources_created_by", "(created_by_kind = 'user' and created_by_job_id is null and created_by_attempt is null and output_name is null) or (created_by_kind = 'job' and created_by_job_id is not null and created_by_attempt is not null and output_name is not null)");
+
+                            t.HasCheckConstraint("ck_resources_kind", "kind in ('file', 'directory')");
+
+                            t.HasCheckConstraint("ck_resources_status", "status in ('pending', 'ready', 'failed')");
+                        });
+                });
+
             modelBuilder.Entity("TaskFlow.Persistence.Entities.RunState", b =>
                 {
                     b.Property<Guid>("CorrelationId")

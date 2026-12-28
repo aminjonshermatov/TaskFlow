@@ -9,6 +9,8 @@ public sealed class StorageOptions
   [Required]
   public Uri? Endpoint { get; init; }
 
+  public Uri? PublicEndpoint { get; init; }
+
   [Required(AllowEmptyStrings = false)]
   public string AccessKey { get; init; } = "";
 

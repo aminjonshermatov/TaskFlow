@@ -272,6 +272,16 @@ panel("timeseries", "Disk errors", 6, 7, [
     t(f'sum(rate({SW_COUNTER.format("file_read_failures")}[{RI}])) or vector(0)', "read failures"),
     t(f'sum(rate({SW_COUNTER.format("storage_io_error")}[{RI}])) or vector(0)', "I/O errors"),
 ], options=TS, desc="StorageDiskError fires when the error status stays non-zero for a minute.")
+panel("timeseries", "Resources by status", 8, 7, [
+    t(f"max by (status, created_by) (taskflow_resources{{{ENV}}})", "{{created_by}} {{status}}"),
+], options=TS, field={"decimals": 0}, desc="From Postgres (max over coordinators). pending: no content yet; failed: the upload did not match.")
+panel("timeseries", "Resource size", 8, 7, [
+    t(f'max by (created_by) (taskflow_resources_size_bytes{{{ENV}, status="ready"}})', "{{created_by}} ready"),
+    t(f'max by (created_by) (taskflow_resources_size_bytes{{{ENV}, status="pending"}})', "{{created_by}} pending"),
+], unit="bytes", options=TS, desc="Pending user uploads count with their declared size.")
+panel("timeseries", "Resource cleanup lag", 8, 7, [
+    t(f"max(taskflow_resources_cleanup_lag_seconds{{{ENV}}})", "oldest expired waiting"),
+], unit="s", options=TS, desc="ResourceCleanupLagging fires above an hour for 10 minutes.")
 
 # --- Database client ----------------------------------------------------------------------------
 row("Database (Npgsql client, per service)")
