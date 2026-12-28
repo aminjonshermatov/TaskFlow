@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import type { RunUpdatedHttpResponse } from '@core/api/generated/models/run-updated-http-response';
 import { EVENT_STREAM, type EventStreamMessages } from '@core/api/sse-streams';
 import { FRAME_SCHEDULER, bufferPerFrame } from '@core/rx/buffer-per-frame';
 import { SseClient, type SseNotification } from '@core/sse/sse-client';
@@ -22,10 +23,13 @@ import { JobsStore } from './jobs.store';
 export const EVENT_STREAM_CLOSE_DELAY_MS = 2_000;
 export const EVENT_STREAM_RECONNECT_DELAY_MS = 5_000;
 
+export type RunUpdate = RunUpdatedHttpResponse;
+
 export interface JobEventBatch {
   readonly opened: boolean;
   readonly updates: readonly JobUpdate[];
   readonly unknown: readonly JobUpdate[];
+  readonly runs: readonly RunUpdate[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -55,6 +59,11 @@ export class JobEvents {
     filter((updates) => updates.length > 0),
   );
 
+  readonly runUpdates$: Observable<readonly RunUpdate[]> = this.batches$.pipe(
+    map((batch) => batch.runs),
+    filter((runs) => runs.length > 0),
+  );
+
   readonly unknownJobs$: Observable<readonly JobUpdate[]> = this.batches$.pipe(
     map((batch) => batch.unknown),
     filter((unknown) => unknown.length > 0),
@@ -78,15 +87,23 @@ export class JobEvents {
         this.connected = false;
       }
     }
-    const updates = notifications.flatMap((notification) =>
-      notification.type === 'message' && notification.event === 'job-updated'
-        ? [notification.data]
-        : [],
-    );
+    const updates: JobUpdate[] = [];
+    const runs: RunUpdate[] = [];
+    for (const notification of notifications) {
+      if (notification.type !== 'message') {
+        continue;
+      }
+      if (notification.event === 'job-updated') {
+        updates.push(notification.data);
+      } else {
+        runs.push(notification.data);
+      }
+    }
     return {
       opened: notifications.some((notification) => notification.type === 'open'),
       updates,
       unknown: updates.length > 0 ? this.store.applyUpdates(updates) : [],
+      runs,
     };
   }
 }

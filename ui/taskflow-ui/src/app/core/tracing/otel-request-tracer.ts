@@ -21,7 +21,11 @@ import { cancelJob } from '@core/api/generated/fn/jobs/cancel-job';
 import { getJob } from '@core/api/generated/fn/jobs/get-job';
 import { getJobLogs } from '@core/api/generated/fn/jobs/get-job-logs';
 import { listJobs } from '@core/api/generated/fn/jobs/list-jobs';
+import { retryJob } from '@core/api/generated/fn/jobs/retry-job';
 import { submitJob } from '@core/api/generated/fn/jobs/submit-job';
+import { cancelRun } from '@core/api/generated/fn/runs/cancel-run';
+import { getRun } from '@core/api/generated/fn/runs/get-run';
+import { listRuns } from '@core/api/generated/fn/runs/list-runs';
 import { listWorkers } from '@core/api/generated/fn/workers/list-workers';
 import type { RequestResult, RequestSpan, RequestTracer } from './request-tracer';
 
@@ -32,7 +36,11 @@ const API_PATHS: readonly string[] = [
   submitJob.PATH,
   getJob.PATH,
   cancelJob.PATH,
+  retryJob.PATH,
   getJobLogs.PATH,
+  listRuns.PATH,
+  getRun.PATH,
+  cancelRun.PATH,
   listWorkers.PATH,
 ];
 

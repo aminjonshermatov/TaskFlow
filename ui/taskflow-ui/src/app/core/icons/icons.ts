@@ -6,6 +6,7 @@ import {
 } from '@angular/core';
 import { MatIconRegistry } from '@angular/material/icon';
 import { DomSanitizer } from '@angular/platform-browser';
+import accountTree from '@material-symbols/svg-400/outlined/account_tree.svg';
 import add from '@material-symbols/svg-400/outlined/add.svg';
 import arrowBack from '@material-symbols/svg-400/outlined/arrow_back.svg';
 import autorenew from '@material-symbols/svg-400/outlined/autorenew.svg';
@@ -14,6 +15,7 @@ import brightnessAuto from '@material-symbols/svg-400/outlined/brightness_auto.s
 import cancel from '@material-symbols/svg-400/outlined/cancel.svg';
 import check from '@material-symbols/svg-400/outlined/check.svg';
 import checkCircle from '@material-symbols/svg-400/outlined/check_circle.svg';
+import close from '@material-symbols/svg-400/outlined/close.svg';
 import contentCopy from '@material-symbols/svg-400/outlined/content_copy.svg';
 import controlPointDuplicate from '@material-symbols/svg-400/outlined/control_point_duplicate.svg';
 import darkMode from '@material-symbols/svg-400/outlined/dark_mode.svg';
@@ -35,6 +37,7 @@ import timerOff from '@material-symbols/svg-400/outlined/timer_off.svg';
 export const ICON_NAMESPACE = 'tf';
 
 const ICONS: Readonly<Record<string, string>> = {
+  account_tree: accountTree,
   add,
   arrow_back: arrowBack,
   autorenew,
@@ -43,6 +46,7 @@ const ICONS: Readonly<Record<string, string>> = {
   cancel,
   check,
   check_circle: checkCircle,
+  close,
   content_copy: contentCopy,
   control_point_duplicate: controlPointDuplicate,
   dark_mode: darkMode,

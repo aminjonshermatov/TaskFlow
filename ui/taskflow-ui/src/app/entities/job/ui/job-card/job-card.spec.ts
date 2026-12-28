@@ -83,6 +83,31 @@ describe('JobCard', () => {
     expect(TestBed.inject(JobsStore).byId(ID)).not.toHaveProperty('description');
   });
 
+  it('links a run task to its run unless the card is already inside that run', async () => {
+    const { fixture, element } = await render({
+      ...jobFixture({ id: ID, runId: 'run-1', taskKey: 'build' }),
+      attempts: [],
+    });
+    const link = () => element.querySelector('.tf-job-card__run');
+
+    expect(link()?.getAttribute('href')).toBe(`/runs/run-1?task=${ID}`);
+
+    fixture.componentRef.setInput('linkToRun', false);
+    await fixture.whenStable();
+
+    expect(link()).toBeNull();
+  });
+
+  it('says a skipped run task had no attempts because it was skipped', async () => {
+    const { element } = await render({
+      ...jobFixture({ id: ID, runId: 'run-1', taskKey: 'deploy', status: 'upstream_failed' }),
+      attempts: [],
+    });
+
+    expect(element.querySelector('.tf-job-card__hint--skipped')).not.toBeNull();
+    expect(element.querySelector('.tf-job-card__hint--no-attempts')).toBeNull();
+  });
+
   it('shows no tags or description block for a job without them', async () => {
     const { element } = await render({ ...jobFixture({ id: ID }), attempts: [] });
 
@@ -217,6 +242,56 @@ describe('JobCard', () => {
       .flush(null, { status: 202, statusText: 'Accepted' });
     await fixture.whenStable();
     expect(element.querySelector('.tf-job-card__note--requested')).not.toBeNull();
+  });
+
+  it('retries a run task with its finished tasks below when the box is ticked', async () => {
+    const { fixture, element } = await render({
+      ...jobFixture({ id: ID, status: 'failed', runId: 'run-1', taskKey: 'test' }),
+      attempts: [],
+    });
+    expect(element.querySelector('.tf-job-card__cancel')).toBeNull();
+
+    element.querySelector<HTMLButtonElement>('.tf-job-card__retry')?.click();
+    await fixture.whenStable();
+    document.querySelector<HTMLInputElement>('.tf-retry-dialog__all input')?.click();
+    await fixture.whenStable();
+    document.querySelector<HTMLButtonElement>('.tf-retry-dialog__confirm')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await fixture.whenStable();
+
+    const request = backend.expectOne({ method: 'POST', url: `/api/jobs/${ID}/retry` });
+    expect(request.request.body).toEqual({ attempt: 1, downstream: 'all' });
+    request.flush(null, { status: 202, statusText: 'Accepted' });
+    await fixture.whenStable();
+    expect(element.querySelector('.tf-job-card__note--requested')).not.toBeNull();
+    expect(element.querySelector<HTMLButtonElement>('.tf-job-card__retry')?.disabled).toBe(true);
+  });
+
+  it('retries a standalone job without the downstream choice', async () => {
+    const { fixture, element } = await render({
+      ...jobFixture({ id: ID, status: 'lost' }),
+      attempts: [],
+    });
+
+    element.querySelector<HTMLButtonElement>('.tf-job-card__retry')?.click();
+    await fixture.whenStable();
+    expect(document.querySelector('.tf-retry-dialog__all')).toBeNull();
+    document.querySelector<HTMLButtonElement>('.tf-retry-dialog__confirm')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await fixture.whenStable();
+
+    backend
+      .expectOne({ method: 'POST', url: `/api/jobs/${ID}/retry` })
+      .flush(null, { status: 202, statusText: 'Accepted' });
+  });
+
+  it('offers no retry for a succeeded job', async () => {
+    const { element } = await render({
+      ...jobFixture({ id: ID, status: 'succeeded' }),
+      attempts: [],
+    });
+
+    expect(element.querySelector('.tf-job-card__retry')).toBeNull();
   });
 
   it('says the job does not exist on 404, without a second message in a snack bar', async () => {

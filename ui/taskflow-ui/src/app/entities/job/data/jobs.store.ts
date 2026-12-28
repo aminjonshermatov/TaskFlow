@@ -100,9 +100,15 @@ export const JobsStore = signalStore(
               ids: [...latest.keys()],
               changes: (job) => {
                 const update = latest.get(job.id);
-                return update === undefined
-                  ? {}
-                  : { status: update.status, currentAttempt: update.attempt };
+                if (update === undefined) {
+                  return {};
+                }
+                const changes = {
+                  status: update.status,
+                  currentAttempt: update.attempt,
+                  reopens: update.reopens,
+                };
+                return update.reopens > job.reopens ? { ...changes, finishedAt: null } : changes;
               },
             }),
           );

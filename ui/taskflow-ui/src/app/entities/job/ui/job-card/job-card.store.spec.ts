@@ -217,4 +217,85 @@ describe('JobCardStore', () => {
       .expectOne({ method: 'POST', url: `/api/jobs/${A}/cancel` })
       .flush(null, { status: 202, statusText: 'Accepted' });
   });
+
+  describe('retry', () => {
+    const retryUrl = { method: 'POST', url: `/api/jobs/${A}/retry` };
+
+    function showFailed(overrides: Parameters<typeof jobFixture>[0] = {}): void {
+      store.show(A);
+      jobRequest(A).flush({
+        ...jobFixture({ id: A, status: 'failed', currentAttempt: 2, ...overrides }),
+        attempts: [],
+      });
+    }
+
+    it('offers a retry only for failed, timed out and lost jobs', () => {
+      showLoaded(A);
+      expect(store.retryVisible()).toBe(false);
+
+      jobs.applyUpdates([updateFixture(A, 'timed_out', 1)]);
+      expect(store.retryVisible()).toBe(true);
+      expect(store.canRetry()).toBe(true);
+    });
+
+    it('asks for the current attempt and stays pending until the job reopens', () => {
+      showFailed({ runId: 'run-1' });
+
+      store.retryJob('all');
+      const request = backend.expectOne(retryUrl);
+      expect(request.request.body).toEqual({ attempt: 2, downstream: 'all' });
+      request.flush(null, { status: 202, statusText: 'Accepted' });
+
+      expect(store.retryPending()).toBe(true);
+      expect(store.canRetry()).toBe(false);
+      jobs.applyUpdates([updateFixture(A, 'retrying', 2, 1)]);
+      expect(store.retryPending()).toBe(false);
+      expect(store.retryVisible()).toBe(false);
+
+      jobs.applyUpdates([updateFixture(A, 'failed', 3, 1)]);
+      expect(store.canRetry()).toBe(true);
+      vi.advanceTimersByTime(ATTEMPTS_REFRESH_MS);
+      backend.match(`/api/jobs/${A}`);
+    });
+
+    it('sends no downstream for a job outside a run and one request on a double click', () => {
+      showFailed();
+
+      store.retryJob(null);
+      store.retryJob(null);
+
+      const request = backend.expectOne(retryUrl);
+      expect(request.request.body).toEqual({ attempt: 2, downstream: null });
+      request.flush(null, { status: 202, statusText: 'Accepted' });
+    });
+
+    it('explains a 409, refetches and lets the user try again', () => {
+      showFailed();
+
+      store.retryJob(null);
+      backend
+        .expectOne(retryUrl)
+        .flush({ title: 'Conflict', status: 409 }, { status: 409, statusText: 'Conflict' });
+
+      expect(store.retryConflict()).toBe(true);
+      expect(store.canRetry()).toBe(true);
+      jobRequest(A).flush({
+        ...jobFixture({ id: A, status: 'failed', currentAttempt: 2 }),
+        attempts: [],
+      });
+      expect(store.retryVisible()).toBe(true);
+    });
+
+    it('shows its own error for other failures', () => {
+      const notify = vi.spyOn(TestBed.inject(Notifier), 'error');
+      showFailed();
+
+      store.retryJob(null);
+      backend.expectOne(retryUrl).flush(null, { status: 500, statusText: 'Server Error' });
+
+      expect(store.retryError()).not.toBeNull();
+      expect(store.retryState()).toBe('idle');
+      expect(notify).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -3,6 +3,7 @@ import { computed, inject } from '@angular/core';
 import { Api } from '@core/api/generated/api';
 import { cancelJob } from '@core/api/generated/fn/jobs/cancel-job';
 import { getJob } from '@core/api/generated/fn/jobs/get-job';
+import { retryJob } from '@core/api/generated/fn/jobs/retry-job';
 import type { JobHttpResponse } from '@core/api/generated/models/job-http-response';
 import { ApiError, toUserError } from '@core/http/api-error';
 import { BACKGROUND_REQUEST, SHOWS_OWN_ERRORS } from '@core/http/request-options';
@@ -40,8 +41,9 @@ import {
 } from 'rxjs';
 import { JobEvents } from '../../data/job-events';
 import { JobsStore } from '../../data/jobs.store';
-import { type Job, isAhead, isTerminal, progressOf } from '../../model/job';
+import { type Job, isAhead, isRetryable, isTerminal, progressOf } from '../../model/job';
 import { type JobAttempt, mergeAttempts, mismatchedAttempt } from '../../model/job-attempt';
+import type { RetryDownstream } from './retry-dialog';
 
 export const ATTEMPTS_REFRESH_MS = 1_000;
 
@@ -50,6 +52,12 @@ const CONFLICT: number = HttpStatusCode.Conflict;
 
 export type CancelState = 'idle' | 'requesting' | 'requested' | 'too-late';
 
+export type RetryState = 'idle' | 'requesting' | 'requested' | 'conflict';
+
+interface RetryRequest {
+  readonly downstream: RetryDownstream | null;
+}
+
 interface JobCardState {
   readonly jobId: string | null;
   readonly attempts: readonly JobAttempt[];
@@ -57,6 +65,9 @@ interface JobCardState {
   readonly notFound: boolean;
   readonly cancelState: CancelState;
   readonly cancelError: UserError | null;
+  readonly retryState: RetryState;
+  readonly retryReopens: number;
+  readonly retryError: UserError | null;
 }
 
 const initialState: JobCardState = {
@@ -66,6 +77,9 @@ const initialState: JobCardState = {
   notFound: false,
   cancelState: 'idle',
   cancelError: null,
+  retryState: 'idle',
+  retryReopens: 0,
+  retryError: null,
 };
 
 export const JobCardStore = signalStore(
@@ -90,8 +104,28 @@ export const JobCardStore = signalStore(
       () => store.job() !== undefined && !store.isTerminal() && store.cancelState() === 'idle',
     ),
     cancelPending: computed(() => store.cancelState() === 'requested' && !store.isTerminal()),
+    retryVisible: computed(() => {
+      const job = store.job();
+      return job !== undefined && isRetryable(job.status);
+    }),
   })),
-  withProps(() => ({ _cancels: new Subject<void>() })),
+  withComputed((store) => {
+    const sameRound = computed(
+      () => store.retryState() !== 'idle' && store.job()?.reopens === store.retryReopens(),
+    );
+    return {
+      retryPending: computed(
+        () =>
+          sameRound() &&
+          (store.retryState() === 'requesting' || store.retryState() === 'requested'),
+      ),
+      retryConflict: computed(() => sameRound() && store.retryState() === 'conflict'),
+    };
+  }),
+  withComputed((store) => ({
+    canRetry: computed(() => store.retryVisible() && !store.retryPending()),
+  })),
+  withProps(() => ({ _cancels: new Subject<void>(), _retries: new Subject<RetryRequest>() })),
   withMethods((store, api = inject(Api), jobs = inject(JobsStore), events = inject(JobEvents)) => {
     const refreshes = new Subject<void>();
     const retries = new Subject<void>();
@@ -206,6 +240,48 @@ export const JobCardStore = signalStore(
           );
         }),
       ),
+      retryJob(downstream: RetryDownstream | null): void {
+        store._retries.next({ downstream });
+      },
+      _handleRetries: rxMethod<RetryRequest>(
+        mergeMap(({ downstream }) => {
+          const job = store.job();
+          if (job === undefined || !store.canRetry()) {
+            return EMPTY;
+          }
+          const id = job.id;
+          patchState(store, {
+            retryState: 'requesting',
+            retryReopens: job.reopens,
+            retryError: null,
+          });
+          return api
+            .invoke(
+              retryJob,
+              { jobId: id, body: { attempt: job.currentAttempt, downstream } },
+              SHOWS_OWN_ERRORS,
+            )
+            .pipe(
+              tap(() => {
+                if (store.jobId() === id) {
+                  patchState(store, { retryState: 'requested' });
+                }
+              }),
+              catchError((error: unknown) => {
+                if (store.jobId() !== id) {
+                  return EMPTY;
+                }
+                if (error instanceof ApiError && error.status === CONFLICT) {
+                  patchState(store, { retryState: 'conflict' });
+                  refreshes.next();
+                } else {
+                  patchState(store, { retryState: 'idle', retryError: toUserError(error) });
+                }
+                return EMPTY;
+              }),
+            );
+        }),
+      ),
       _release(): void {
         release();
         release = (): void => undefined;
@@ -215,6 +291,7 @@ export const JobCardStore = signalStore(
   withHooks({
     onInit(store) {
       store._handleCancels(store._cancels);
+      store._handleRetries(store._retries);
     },
     onDestroy(store) {
       store._release();

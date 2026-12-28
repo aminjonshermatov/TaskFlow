@@ -129,9 +129,9 @@ describe('JobEvents', () => {
     const batches: unknown[] = [];
     const subscription = events.updates$.subscribe((updates) => batches.push(updates));
 
-    lastSource().emit('job-updated', { jobId: id, status: 'running', attempt: 1 });
-    lastSource().emit('job-updated', { jobId: 'other', status: 'running', attempt: 1 });
-    lastSource().emit('job-updated', { jobId: id, status: 'succeeded', attempt: 1 });
+    lastSource().emit('job-updated', { jobId: id, status: 'running', attempt: 1, reopens: 0 });
+    lastSource().emit('job-updated', { jobId: 'other', status: 'running', attempt: 1, reopens: 0 });
+    lastSource().emit('job-updated', { jobId: id, status: 'succeeded', attempt: 1, reopens: 0 });
     expect(changes).toBe(0);
     nextFrame();
 
@@ -139,6 +139,30 @@ describe('JobEvents', () => {
     expect(batches).toHaveLength(1);
     expect(store.byId(id)?.status).toBe('succeeded');
     expect(store.byId('other')?.status).toBe('running');
+    subscription.unsubscribe();
+  });
+
+  it('passes run events to their own stream in the same frame batch', () => {
+    const runs: unknown[] = [];
+    const subscription = events.runUpdates$.subscribe((updates) => runs.push(updates));
+
+    lastSource().emit('run-updated', { runId: 'run-1', status: 'running' });
+    lastSource().emit('job-updated', {
+      jobId: id,
+      status: 'running',
+      attempt: 1,
+      runId: 'run-1',
+      reopens: 0,
+    });
+    lastSource().emit('run-updated', { runId: 'run-1', status: 'failed' });
+    nextFrame();
+
+    expect(runs).toEqual([
+      [
+        { runId: 'run-1', status: 'running' },
+        { runId: 'run-1', status: 'failed' },
+      ],
+    ]);
     subscription.unsubscribe();
   });
 
@@ -168,7 +192,7 @@ describe('JobEvents', () => {
 
     lastSource().emit('open');
     nextFrame();
-    lastSource().emit('job-updated', { jobId: 'new', status: 'scheduled', attempt: 0 });
+    lastSource().emit('job-updated', { jobId: 'new', status: 'scheduled', attempt: 0, reopens: 0 });
     nextFrame();
     lastSource().emit('error');
     lastSource().emit('open');

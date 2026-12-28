@@ -57,6 +57,7 @@
     "@opentelemetry/sdk-trace-web": "^2.12.2",
     "@replit/codemirror-emacs": "^6.1.0",
     "@replit/codemirror-vim": "^6.4.0",
+    "elkjs": "^0.12.2",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },

@@ -143,6 +143,7 @@ export const JobListStore = signalStore(
             tag: query.tags.length === 0 ? undefined : [...query.tags],
             createdFrom: query.createdFrom ?? undefined,
             createdTo: query.createdTo ?? undefined,
+            standalone: query.withTasks ? undefined : true,
             limit: query.limit,
             after: query.after ?? undefined,
           },
@@ -237,7 +238,10 @@ export const JobListStore = signalStore(
         filterBy({ createdFrom, createdTo });
       },
       resetFilter(): void {
-        filterBy(NO_FILTER);
+        filterBy({ ...NO_FILTER, withTasks: store.query().withTasks });
+      },
+      toggleTasks(): void {
+        filterBy({ withTasks: !store.query().withTasks });
       },
       setLimit(limit: PageSize): void {
         navigate({ ...store.query(), limit, after: null }, []);

@@ -6,6 +6,15 @@
       <tf-job-status-chip [status]="status" />
     }
     <span class="tf-job-card__id tf-mono">{{ fields.id }}</span>
+    @if (runId(); as runId) {
+      <a
+        class="tf-job-card__run"
+        [routerLink]="['/runs', runId]"
+        [queryParams]="{ task: fields.id }"
+        i18n="@@jobCard.openRun"
+        >Run</a
+      >
+    }
     <span class="tf-job-card__spacer"></span>
     @if (store.cancelPending() || store.cancelState() === 'requesting') {
       <span
@@ -22,6 +31,21 @@
         >Job уже завершён.</span
       >
     }
+    @if (store.retryPending()) {
+      <span
+        class="tf-job-card__note tf-job-card__note--requested"
+        role="status"
+        i18n="@@jobCard.retryRequested"
+        >Повтор запрошен…</span
+      >
+    } @else if (store.retryConflict()) {
+      <span
+        class="tf-job-card__note tf-job-card__note--too-late"
+        role="status"
+        i18n="@@jobCard.retryConflict"
+        >Повторить сейчас нельзя: статус изменился или run ещё не учёл результат.</span
+      >
+    }
     @if (!store.isTerminal()) {
       <button
         matButton="outlined"
@@ -34,10 +58,27 @@
         Отменить
       </button>
     }
+    @if (store.retryVisible()) {
+      <button
+        matButton="outlined"
+        class="tf-job-card__retry"
+        type="button"
+        [disabled]="!store.canRetry()"
+        (click)="askToRetry()"
+        i18n="@@jobCard.retryJob"
+      >
+        Повторить
+      </button>
+    }
   </header>
 
   @if (store.cancelError(); as error) {
     <p class="tf-job-card__problem" role="alert"><tf-error-text [error]="error" /></p>
+  }
+  @if (store.retryError(); as error) {
+    <p class="tf-job-card__problem tf-job-card__problem--retry" role="alert">
+      <tf-error-text [error]="error" />
+    </p>
   }
 
   @if (tags().length > 0 || store.description() !== null) {
@@ -95,6 +136,10 @@
       </div>
     } @else if (store.isLoading()) {
       <p class="tf-job-card__hint" i18n="@@jobCard.attemptsLoading">Загружаем попытки…</p>
+    } @else if (status() === 'upstream_failed') {
+      <p class="tf-job-card__hint tf-job-card__hint--skipped" i18n="@@jobCard.skipped">
+        Попыток не было: задача run-а пропущена, потому что её условие запуска стало невыполнимым.
+      </p>
     } @else {
       <p class="tf-job-card__hint tf-job-card__hint--no-attempts" i18n="@@jobCard.noAttempts">
         Попыток не было: job ещё не запускался или отменён до запуска.

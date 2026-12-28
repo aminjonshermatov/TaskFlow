@@ -10,6 +10,7 @@ import { LogTerminal } from '../log-terminal/log-terminal';
 import { JobAttemptRow } from './job-attempt-row';
 import { JobCardFields, type JobCardFieldsView, sameFields } from './job-card-fields';
 import { JobCardStore } from './job-card.store';
+import { askToRetry } from './retry-dialog';
 import { toUserError } from '@core/http/api-error';
 
 let nextId = 0;
@@ -32,6 +33,7 @@ let nextId = 0;
 })
 export class JobCard {
   readonly jobId = input.required<string>();
+  readonly linkToRun = input(true);
 
   protected readonly id = `tf-job-card-${String(nextId++)}`;
   protected readonly store = inject(JobCardStore);
@@ -42,6 +44,9 @@ export class JobCard {
     return error === null ? null : toUserError(error);
   });
   protected readonly status = computed(() => this.store.job()?.status ?? null);
+  protected readonly runId = computed(() =>
+    this.linkToRun() ? (this.store.job()?.runId ?? null) : null,
+  );
   protected readonly tags = computed((): readonly string[] => this.store.job()?.tags ?? [], {
     equal: (a, b) => a.length === b.length && a.every((tag, index) => tag === b[index]),
   });
@@ -85,6 +90,19 @@ export class JobCard {
       .pipe(filter(Boolean))
       .subscribe(() => {
         this.store.cancel();
+      });
+  }
+
+  protected askToRetry(): void {
+    const job = this.store.job();
+    if (job === undefined) {
+      return;
+    }
+    const inRun = job.runId !== null;
+    askToRetry(this.dialog, { nextAttempt: job.currentAttempt + 1, inRun })
+      .pipe(filter((choice) => choice !== undefined))
+      .subscribe((choice) => {
+        this.store.retryJob(choice === 'job' ? null : choice);
       });
   }
 }
