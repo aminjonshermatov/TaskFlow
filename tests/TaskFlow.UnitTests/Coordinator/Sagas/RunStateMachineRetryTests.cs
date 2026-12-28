@@ -33,6 +33,7 @@ public sealed class RunStateMachineRetryTests
 
   private static async Task FailAsync(RunStateMachineHarness h, SeededRun run, string key)
   {
+    Assert.Equal(run[key], await h.Jobs.Exists(run[key], m => m.Scheduled));
     var job = Job(h, run, key);
     job.CurrentState = JobStatus.Failed;
     job.CurrentAttempt = 1;
