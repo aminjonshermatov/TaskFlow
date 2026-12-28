@@ -1,3 +1,5 @@
+using System.Data;
+
 using MassTransit;
 
 using Microsoft.EntityFrameworkCore;
@@ -61,7 +63,7 @@ internal static class ServiceCollectionExtensions
           r.ConcurrencyMode = ConcurrencyMode.Pessimistic;
           r.ExistingDbContext<TaskFlowDbContext>();
           r.UsePostgres();
-          r.CustomizeQuery(query => query.Include(job => job.Attempts));
+          r.CustomizeQuery(query => query.Include(job => job.Attempts).AsSplitQuery());
         });
       configurator
         .AddSagaStateMachine<RunStateMachine, RunState, RunStateSagaDefinition>()
@@ -76,6 +78,7 @@ internal static class ServiceCollectionExtensions
         .AddEntityFrameworkOutbox<TaskFlowDbContext>(options =>
         {
           options.UsePostgres();
+          options.IsolationLevel = IsolationLevel.ReadCommitted;
           options.UseBusOutbox();
         });
 

@@ -60,7 +60,7 @@ public sealed class JobSagaConcurrencyTests(InfraFixture infra)
   }
 
   [Fact]
-  public async Task Concurrent_events_of_one_job_on_two_coordinators_are_retried_and_not_faulted()
+  public async Task Concurrent_events_of_one_job_on_two_coordinators_wait_for_the_row_lock_instead_of_failing()
   {
     var faults = new FaultCounter();
     var logs = new SerializationFailureLog();
@@ -86,8 +86,12 @@ public sealed class JobSagaConcurrencyTests(InfraFixture infra)
       await WaitForConsumedAsync(first.Services, messageIds);
 
       Assert.Equal(0, faults.Count);
-      Assert.SkipWhen(logs.Count == 0, "the coordinators never collided, so cross-coordinator contention was not exercised");
-      Assert.True(logs.Retries > 0, $"{logs.Count} serialization failures were logged, but no message was retried.");
+      Assert.Equal(0, logs.Count);
+      await using var scope = first.Services.CreateAsyncScope();
+      var job = await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Jobs
+        .AsNoTracking().Include(j => j.Attempts).SingleAsync(j => j.CorrelationId == jobId, Ct);
+      Assert.Equal(JobStatus.Running, job.CurrentState);
+      Assert.Equal("worker-1", Assert.Single(job.Attempts).WorkerId);
     }
     finally
     {
@@ -135,14 +139,9 @@ file sealed class FaultCounter : IConsumeObserver
 
 file sealed class SerializationFailureLog : ILoggerProvider, ILogger
 {
-  private const string RetryLogPrefix = "R-RETRY";
-
   private int _count;
-  private int _retries;
 
   public int Count => Volatile.Read(ref _count);
-
-  public int Retries => Volatile.Read(ref _retries);
 
   public ILogger CreateLogger(string categoryName) => this;
 
@@ -157,10 +156,6 @@ file sealed class SerializationFailureLog : ILoggerProvider, ILogger
       if (e is PostgresException { SqlState: PostgresErrorCodes.SerializationFailure })
       {
         Interlocked.Increment(ref _count);
-        if (formatter(state, exception).StartsWith(RetryLogPrefix, StringComparison.Ordinal))
-        {
-          Interlocked.Increment(ref _retries);
-        }
         return;
       }
     }
