@@ -22,6 +22,11 @@ export function jobFixture(overrides: Partial<Job> = {}): Job {
   };
 }
 
-export function updateFixture(jobId: string, status: JobStatus, attempt: number): JobUpdate {
-  return { jobId, status, attempt, runId: null, reopens: 0 };
+export function updateFixture(
+  jobId: string,
+  status: JobStatus,
+  attempt: number,
+  reopens = 0,
+): JobUpdate {
+  return { jobId, status, attempt, runId: null, reopens };
 }

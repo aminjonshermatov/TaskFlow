@@ -32,6 +32,7 @@ function run(overrides: Partial<Run> = {}): Run {
         status: 'running',
         triggerRule: 'all_success',
         currentAttempt: 1,
+        reopens: 0,
       },
       {
         jobId: 'b',
@@ -40,6 +41,7 @@ function run(overrides: Partial<Run> = {}): Run {
         status: 'blocked',
         triggerRule: 'all_success',
         currentAttempt: 0,
+        reopens: 0,
       },
     ],
     edges: [['fetch', 'build']],
@@ -104,10 +106,12 @@ describe('RunDetailsStore', () => {
     await showLoaded();
     const before = store.run();
 
-    events.updates$.next([{ jobId: 'b', status: 'running', attempt: 3, runId: 'other' }]);
+    events.updates$.next([
+      { jobId: 'b', status: 'running', attempt: 3, runId: 'other', reopens: 0 },
+    ]);
     expect(store.run()).toBe(before);
 
-    events.updates$.next([{ jobId: 'b', status: 'queued', attempt: 1, runId: RUN_ID }]);
+    events.updates$.next([{ jobId: 'b', status: 'queued', attempt: 1, runId: RUN_ID, reopens: 0 }]);
     expect(store.statusByJob().get('b')).toBe('queued');
     expect(layouts.layout).toHaveBeenCalledTimes(1);
   });
@@ -133,7 +137,9 @@ describe('RunDetailsStore', () => {
 
     events.opened$.next();
     const reload = backend.expectOne(`/api/runs/${RUN_ID}`);
-    events.updates$.next([{ jobId: 'a', status: 'succeeded', attempt: 1, runId: RUN_ID }]);
+    events.updates$.next([
+      { jobId: 'a', status: 'succeeded', attempt: 1, runId: RUN_ID, reopens: 0 },
+    ]);
     reload.flush(run());
 
     expect(store.statusByJob().get('a')).toBe('succeeded');

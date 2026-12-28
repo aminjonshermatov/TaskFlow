@@ -8,6 +8,7 @@ export type JobUpdate = JobUpdatedHttpResponse;
 export interface JobProgress {
   readonly status: JobStatus;
   readonly attempt: number;
+  readonly reopens: number;
 }
 
 const STATUS_RANK = {
@@ -30,15 +31,24 @@ export function isTerminal(status: JobStatus): boolean {
   return STATUS_RANK[status] === TERMINAL_RANK;
 }
 
+const RETRYABLE_STATUSES = ['failed', 'timed_out', 'lost'] as const satisfies readonly JobStatus[];
+
+export function isRetryable(status: JobStatus): boolean {
+  return (RETRYABLE_STATUSES as readonly JobStatus[]).includes(status);
+}
+
 export function progressOf(job: Job): JobProgress {
-  return { status: job.status, attempt: job.currentAttempt };
+  return { status: job.status, attempt: job.currentAttempt, reopens: job.reopens };
 }
 
 export function progressOfUpdate(update: JobUpdate): JobProgress {
-  return { status: update.status, attempt: update.attempt };
+  return { status: update.status, attempt: update.attempt, reopens: update.reopens };
 }
 
 export function compareProgress(a: JobProgress, b: JobProgress): number {
+  if (a.reopens !== b.reopens) {
+    return a.reopens - b.reopens;
+  }
   if (a.attempt !== b.attempt) {
     return a.attempt - b.attempt;
   }
@@ -46,10 +56,16 @@ export function compareProgress(a: JobProgress, b: JobProgress): number {
 }
 
 export function isAhead(next: JobProgress, current: JobProgress): boolean {
+  if (next.reopens !== current.reopens) {
+    return next.reopens > current.reopens;
+  }
   return !isTerminal(current.status) && compareProgress(next, current) > 0;
 }
 
 export function isNotBehind(next: JobProgress, current: JobProgress): boolean {
+  if (next.reopens !== current.reopens) {
+    return next.reopens > current.reopens;
+  }
   if (isTerminal(current.status)) {
     return isTerminal(next.status) && next.attempt === current.attempt;
   }

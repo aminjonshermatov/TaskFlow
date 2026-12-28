@@ -276,6 +276,15 @@
     "runTask.skipped.other": "Skipped and will not start: its start condition can no longer be met.",
     "runTask.parents": "Depends on",
     "runTask.children": "Needed by",
-    "jobCard.skipped": " No attempts: this run task was skipped because its start condition can no longer be met. "
+    "jobCard.skipped": " No attempts: this run task was skipped because its start condition can no longer be met. ",
+    "jobCard.retryRequested": "Retry requested…",
+    "jobCard.retryConflict": "Cannot retry now: the status has changed or the run has not recorded the result yet.",
+    "jobCard.retryJob": " Retry ",
+    "retryDialog.title": "Retry the job?",
+    "retryDialog.message": " The command runs again as attempt {$INTERPOLATION}. No automatic retries follow it. ",
+    "retryDialog.skipped": " Tasks below that were skipped because of this failure wait for its result again. ",
+    "retryDialog.all": "Also rerun finished tasks below",
+    "retryDialog.cancel": " Never mind ",
+    "retryDialog.confirm": " Retry "
   }
 }

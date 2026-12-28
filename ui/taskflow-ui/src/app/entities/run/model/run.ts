@@ -34,7 +34,14 @@ export function isRunFinished(status: RunStatus): boolean {
 }
 
 function progressOfTask(task: RunTask): JobProgress {
-  return { status: task.status, attempt: task.currentAttempt };
+  return { status: task.status, attempt: task.currentAttempt, reopens: task.reopens };
+}
+
+function reopenedAfter(before: readonly RunTask[], after: readonly RunTask[]): boolean {
+  const known = new Map(before.map((task) => [task.jobId, task.reopens]));
+  return after.some(
+    (task) => !isTerminal(task.status) && task.reopens > (known.get(task.jobId) ?? task.reopens),
+  );
 }
 
 export function mergeRun(current: Run | null, fetched: Run): Run {
@@ -48,8 +55,12 @@ export function mergeRun(current: Run | null, fetched: Run): Run {
       ? task
       : mine;
   });
-  const keepOutcome = isRunFinished(current.status) && !isRunFinished(fetched.status);
-  return keepOutcome
+  const keepStatus =
+    reopenedAfter(fetched.tasks, current.tasks) ||
+    (isRunFinished(current.status) &&
+      !isRunFinished(fetched.status) &&
+      !reopenedAfter(current.tasks, fetched.tasks));
+  return keepStatus
     ? { ...fetched, status: current.status, finishedAt: current.finishedAt, tasks }
     : { ...fetched, tasks };
 }
@@ -81,9 +92,19 @@ export function applyTaskUpdates(run: Run, updates: readonly JobUpdate[]): Run {
     if (update === undefined || !isAhead(progressOfUpdate(update), progressOfTask(task))) {
       return task;
     }
-    return { ...task, status: update.status, currentAttempt: update.attempt };
+    return {
+      ...task,
+      status: update.status,
+      currentAttempt: update.attempt,
+      reopens: update.reopens,
+    };
   });
-  return tasks.some((task, index) => task !== run.tasks[index]) ? { ...run, tasks } : run;
+  if (tasks.every((task, index) => task === run.tasks[index])) {
+    return run;
+  }
+  return isRunFinished(run.status) && reopenedAfter(run.tasks, tasks)
+    ? { ...run, status: 'running', finishedAt: null, tasks }
+    : { ...run, tasks };
 }
 
 export function applyRunUpdates(run: Run, updates: readonly RunUpdate[]): Run {

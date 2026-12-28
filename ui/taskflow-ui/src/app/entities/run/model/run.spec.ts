@@ -24,6 +24,7 @@ function run(overrides: Partial<Run> = {}): Run {
         status: 'running',
         triggerRule: 'all_success',
         currentAttempt: 1,
+        reopens: 0,
       },
       {
         jobId: 'b',
@@ -32,6 +33,7 @@ function run(overrides: Partial<Run> = {}): Run {
         status: 'blocked',
         triggerRule: 'all_success',
         currentAttempt: 0,
+        reopens: 0,
       },
     ],
     edges: [['fetch', 'build']],
@@ -44,10 +46,10 @@ describe('run model', () => {
     const before = run();
 
     const after = applyTaskUpdates(before, [
-      { jobId: 'a', status: 'succeeded', attempt: 1, runId: 'run-1' },
-      { jobId: 'b', status: 'scheduled', attempt: 0, runId: 'run-1' },
-      { jobId: 'b', status: 'queued', attempt: 1, runId: 'run-1' },
-      { jobId: 'a', status: 'failed', attempt: 1, runId: 'other-run' },
+      { jobId: 'a', status: 'succeeded', attempt: 1, runId: 'run-1', reopens: 0 },
+      { jobId: 'b', status: 'scheduled', attempt: 0, runId: 'run-1', reopens: 0 },
+      { jobId: 'b', status: 'queued', attempt: 1, runId: 'run-1', reopens: 0 },
+      { jobId: 'a', status: 'failed', attempt: 1, runId: 'other-run', reopens: 0 },
     ]);
 
     expect(after.tasks.map((task) => [task.status, task.currentAttempt])).toEqual([
@@ -61,8 +63,8 @@ describe('run model', () => {
     const before = run();
 
     const after = applyTaskUpdates(before, [
-      { jobId: 'a', status: 'queued', attempt: 1, runId: 'run-1' },
-      { jobId: 'x', status: 'running', attempt: 1, runId: 'other-run' },
+      { jobId: 'a', status: 'queued', attempt: 1, runId: 'run-1', reopens: 0 },
+      { jobId: 'x', status: 'running', attempt: 1, runId: 'other-run', reopens: 0 },
     ]);
 
     expect(after).toBe(before);
@@ -79,9 +81,43 @@ describe('run model', () => {
     expect(applyRunUpdates(before, [{ runId: 'other', status: 'failed' }])).toBe(before);
   });
 
+  it('reopens a failed run when one of its tasks is retried, whatever comes first', () => {
+    const failed = run({
+      status: 'failed',
+      finishedAt: '2026-12-28T10:05:00Z',
+      tasks: run().tasks.map((task) => ({ ...task, status: 'failed', currentAttempt: 1 })),
+    });
+    const retried = {
+      jobId: 'a',
+      status: 'retrying',
+      attempt: 1,
+      runId: 'run-1',
+      reopens: 1,
+    } as const;
+
+    const reopened = applyTaskUpdates(failed, [retried]);
+
+    expect(reopened).toMatchObject({ status: 'running', finishedAt: null });
+    expect(reopened.tasks[0]).toMatchObject({ status: 'retrying', reopens: 1 });
+    expect(applyRunUpdates(failed, [{ runId: 'run-1', status: 'running' }])).toBe(failed);
+    expect(mergeRun(failed, { ...failed, status: 'running', finishedAt: null })).toMatchObject({
+      status: 'failed',
+    });
+    const fetched = {
+      ...failed,
+      status: 'running' as const,
+      finishedAt: null,
+      tasks: reopened.tasks,
+    };
+    expect(mergeRun(failed, fetched)).toMatchObject({ status: 'running', finishedAt: null });
+    expect(mergeRun(reopened, failed)).toMatchObject({ status: 'running', finishedAt: null });
+  });
+
   it('keeps what events already moved past when an older snapshot arrives', () => {
     const current = applyRunUpdates(
-      applyTaskUpdates(run(), [{ jobId: 'a', status: 'succeeded', attempt: 1, runId: 'run-1' }]),
+      applyTaskUpdates(run(), [
+        { jobId: 'a', status: 'succeeded', attempt: 1, runId: 'run-1', reopens: 0 },
+      ]),
       [{ runId: 'run-1', status: 'succeeded' }],
     );
     const stale = run();
@@ -124,6 +160,7 @@ describe('run model', () => {
       status,
       triggerRule,
       currentAttempt: 0,
+      reopens: 0,
     });
     const graph = run({
       tasks: [

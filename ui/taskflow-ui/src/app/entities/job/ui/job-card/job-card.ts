@@ -10,6 +10,7 @@ import { LogTerminal } from '../log-terminal/log-terminal';
 import { JobAttemptRow } from './job-attempt-row';
 import { JobCardFields, type JobCardFieldsView, sameFields } from './job-card-fields';
 import { JobCardStore } from './job-card.store';
+import { askToRetry } from './retry-dialog';
 import { toUserError } from '@core/http/api-error';
 
 let nextId = 0;
@@ -89,6 +90,19 @@ export class JobCard {
       .pipe(filter(Boolean))
       .subscribe(() => {
         this.store.cancel();
+      });
+  }
+
+  protected askToRetry(): void {
+    const job = this.store.job();
+    if (job === undefined) {
+      return;
+    }
+    const inRun = job.runId !== null;
+    askToRetry(this.dialog, { nextAttempt: job.currentAttempt + 1, inRun })
+      .pipe(filter((choice) => choice !== undefined))
+      .subscribe((choice) => {
+        this.store.retryJob(choice === 'job' ? null : choice);
       });
   }
 }

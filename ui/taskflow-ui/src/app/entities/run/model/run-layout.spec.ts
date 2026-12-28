@@ -11,6 +11,7 @@ describe('run layout', () => {
           status: 'succeeded',
           triggerRule: 'all_success',
           currentAttempt: 1,
+          reopens: 0,
         },
         {
           jobId: 'b',
@@ -19,6 +20,7 @@ describe('run layout', () => {
           status: 'blocked',
           triggerRule: 'all_success',
           currentAttempt: 0,
+          reopens: 0,
         },
       ],
       edges: [

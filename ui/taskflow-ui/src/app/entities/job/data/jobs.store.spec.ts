@@ -82,6 +82,17 @@ describe('JobsStore', () => {
       expect(store.byId(id)?.status).toBe('canceled');
     });
 
+    it('leaves a terminal status for a manual retry and ignores the closed round', () => {
+      store.upsert([jobFixture({ status: 'failed', finishedAt: '2026-12-22T10:01:00Z' })]);
+
+      store.applyUpdates([updateFixture(id, 'retrying', 1, 1)]);
+      expect(store.byId(id)?.finishedAt).toBeNull();
+      store.applyUpdates([updateFixture(id, 'failed', 1)]);
+      store.upsert([jobFixture({ status: 'failed' })]);
+
+      expect(store.byId(id)).toMatchObject({ status: 'retrying', currentAttempt: 1, reopens: 1 });
+    });
+
     it('reports updates for jobs it does not hold', () => {
       const update = updateFixture('missing', 'scheduled', 0);
 

@@ -60,6 +60,25 @@ describe('createOtelRequestTracer', () => {
     expect(tracer().start('GET', url)).toBeNull();
   });
 
+  it.each([
+    [
+      'POST',
+      '/api/jobs/0198a2b4-0000-7000-8000-000000000001/retry',
+      'POST /api/jobs/{jobId}/retry',
+    ],
+    ['GET', '/api/runs', 'GET /api/runs'],
+    ['GET', '/api/runs/0198a2b4-0000-7000-8000-000000000002', 'GET /api/runs/{runId}'],
+    [
+      'POST',
+      '/api/runs/0198a2b4-0000-7000-8000-000000000002/cancel',
+      'POST /api/runs/{runId}/cancel',
+    ],
+  ])('names %s %s by its template', (method, url, name) => {
+    tracer().start(method, url)?.end({ kind: 'response', status: 200 });
+
+    expect(exporter.getFinishedSpans()[0]?.name).toBe(name);
+  });
+
   it('traces an absolute URL of its own origin', () => {
     expect(tracer().start('GET', `${ORIGIN}/api/workers`)).not.toBeNull();
   });

@@ -1,6 +1,17 @@
-import { type JobProgress, type JobStatus, isAhead, isNotBehind, isTerminal } from './job';
+import {
+  type JobProgress,
+  type JobStatus,
+  isAhead,
+  isNotBehind,
+  isRetryable,
+  isTerminal,
+} from './job';
 
-const at = (status: JobStatus, attempt: number): JobProgress => ({ status, attempt });
+const at = (status: JobStatus, attempt: number, reopens = 0): JobProgress => ({
+  status,
+  attempt,
+  reopens,
+});
 
 describe('job progress', () => {
   it.each<[JobProgress, JobProgress]>([
@@ -14,6 +25,9 @@ describe('job progress', () => {
     [at('scheduled', 0), at('blocked', 0)],
     [at('upstream_failed', 0), at('blocked', 0)],
     [at('canceled', 0), at('blocked', 0)],
+    [at('retrying', 1, 1), at('failed', 1)],
+    [at('blocked', 1, 1), at('succeeded', 1)],
+    [at('scheduled', 1, 1), at('upstream_failed', 0)],
   ])('%j is ahead of %j', (next, current) => {
     expect(isAhead(next, current)).toBe(true);
   });
@@ -27,6 +41,8 @@ describe('job progress', () => {
     [at('queued', 2), at('failed', 1)],
     [at('blocked', 0), at('scheduled', 0)],
     [at('scheduled', 0), at('upstream_failed', 0)],
+    [at('failed', 1), at('retrying', 1, 1)],
+    [at('succeeded', 3), at('blocked', 1, 1)],
   ])('%j is not ahead of %j', (next, current) => {
     expect(isAhead(next, current)).toBe(false);
   });
@@ -36,6 +52,22 @@ describe('job progress', () => {
     expect(isNotBehind(at('succeeded', 1), at('succeeded', 1))).toBe(true);
     expect(isNotBehind(at('queued', 1), at('running', 1))).toBe(false);
     expect(isNotBehind(at('running', 1), at('succeeded', 1))).toBe(false);
+  });
+
+  it('accepts a reopened snapshot after a terminal one and never an earlier round', () => {
+    expect(isNotBehind(at('retrying', 1, 1), at('failed', 1))).toBe(true);
+    expect(isNotBehind(at('failed', 1), at('queued', 2, 1))).toBe(false);
+    expect(isNotBehind(at('failed', 2, 1), at('failed', 2, 1))).toBe(true);
+  });
+
+  it('retries only failed, timed out and lost jobs', () => {
+    const retryable = (['failed', 'timed_out', 'lost'] as const).every(isRetryable);
+    const others = (
+      ['succeeded', 'canceled', 'upstream_failed', 'running', 'retrying', 'blocked'] as const
+    ).some(isRetryable);
+
+    expect(retryable).toBe(true);
+    expect(others).toBe(false);
   });
 
   it('knows the terminal statuses', () => {
