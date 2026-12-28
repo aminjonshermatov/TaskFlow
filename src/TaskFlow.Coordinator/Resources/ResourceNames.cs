@@ -1,3 +1,5 @@
+using TaskFlow.Coordinator.Jobs;
+
 namespace TaskFlow.Coordinator.Resources;
 
 public static class ResourceStatus
@@ -7,7 +9,7 @@ public static class ResourceStatus
   public const string Failed = "failed";
 }
 
-public static class ResourceKind
+public static class ResourceKindNames
 {
   public const string File = "file";
   public const string Directory = "directory";
@@ -26,4 +28,7 @@ public static class ResourceCreator
 internal static class ResourceObjects
 {
   public static string KeyOf(Guid resourceId) => $"resources/{resourceId}";
+
+  public static readonly string[] NotStartedJobStatuses =
+    [JobStatus.Blocked, JobStatus.Scheduled, JobStatus.Queued, JobStatus.Retrying];
 }

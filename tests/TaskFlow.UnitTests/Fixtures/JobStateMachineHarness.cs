@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
 using TaskFlow.Coordinator.Jobs;
+using TaskFlow.Coordinator.Resources;
 using TaskFlow.Persistence.Entities;
 
 using JobStateMachine = TaskFlow.Coordinator.Sagas.JobStateMachine;
@@ -32,10 +33,15 @@ public sealed class JobStateMachineHarness : IAsyncDisposable
   public JobStateMachine Machine => Saga.StateMachine;
   public FakeTimeProvider Time { get; }
 
-  public static async Task<JobStateMachineHarness> StartAsync()
+  public static async Task<JobStateMachineHarness> StartAsync(IJobResources? resources = null)
   {
     var time = new FakeTimeProvider();
-    var provider = new ServiceCollection()
+    var services = new ServiceCollection();
+    if (resources is not null)
+    {
+      services.AddSingleton(resources);
+    }
+    var provider = services
       .AddMassTransitTestHarness(cfg =>
       {
         cfg.DisableUsageTelemetry();

@@ -4,6 +4,9 @@ using System.Linq.Expressions;
 using System.Text.Json.Serialization;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Resources;
+using TaskFlow.Coordinator.Resources;
+using TaskFlow.Coordinator.Resources.Http;
 using TaskFlow.Persistence.Entities;
 
 namespace TaskFlow.Coordinator.Jobs.Http;
@@ -26,7 +29,11 @@ public sealed record SubmitJobHttpRequest(
   [property: MaxLength(JobLimits.DescriptionMaxLength)]
   string? Description = null,
   [property: MaxLength(JobLimits.MaxTags)]
-  string[]? Tags = null)
+  string[]? Tags = null,
+  [property: MaxLength(ResourceLimits.MaxInputsPerJob)]
+  JobInputHttpRequest[]? Inputs = null,
+  [property: MaxLength(ResourceLimits.MaxOutputsPerJob)]
+  JobOutputHttpRequest[]? Outputs = null)
 {
   public static bool TryToCommand(
     SubmitJobHttpRequest request,
@@ -92,6 +99,8 @@ public sealed record SubmitJobHttpRequest(
       }
     }
 
+    ValidateResources(request.Inputs, request.Outputs, errors);
+
     if (errors.Count > 0)
     {
       command = null;
@@ -108,8 +117,71 @@ public sealed record SubmitJobHttpRequest(
       BackoffSeconds: request.Retry?.BackoffSeconds ?? 0,
       Name: request.Name,
       Description: request.Description,
-      Tags: request.Tags);
+      Tags: request.Tags,
+      Inputs: request.Inputs is null ? null : [.. request.Inputs.Select(input => new SubmitJobInput(input.ResourceId, input.Path))],
+      Outputs: request.Outputs is null ? null : [.. request.Outputs.Select(output => new SubmitJobOutput(output.Name, output.Path))]);
     return true;
+  }
+
+  internal static void ValidateResources(
+    JobInputHttpRequest[]? inputs,
+    JobOutputHttpRequest[]? outputs,
+    Dictionary<string, string[]> errors,
+    string prefix = "")
+  {
+    var inputList = inputs ?? [];
+    if (inputList.Length > ResourceLimits.MaxInputsPerJob)
+    {
+      errors[$"{prefix}Inputs"] = [$"A job has at most {ResourceLimits.MaxInputsPerJob} inputs."];
+    }
+    List<string> paths = [];
+    for (var i = 0; i < inputList.Length; i++)
+    {
+      var input = inputList[i];
+      if (input.Path is null)
+      {
+        continue;
+      }
+      if (ResourcePaths.Error("Path", input.Path) is { } pathError)
+      {
+        errors[$"{prefix}Inputs[{i}].Path"] = [pathError];
+      }
+      else if (paths.FirstOrDefault(other => ResourcePaths.Overlap(other, input.Path)) is { } other)
+      {
+        errors[$"{prefix}Inputs[{i}].Path"] = [$"Path '{input.Path}' overlaps the input path '{other}'."];
+      }
+      else
+      {
+        paths.Add(input.Path);
+      }
+    }
+
+    var outputList = outputs ?? [];
+    if (outputList.Length > ResourceLimits.MaxOutputsPerJob)
+    {
+      errors[$"{prefix}Outputs"] = [$"A job has at most {ResourceLimits.MaxOutputsPerJob} outputs."];
+    }
+    HashSet<string> names = new(StringComparer.Ordinal);
+    for (var i = 0; i < outputList.Length; i++)
+    {
+      var output = outputList[i];
+      if (output.Name is null || !ResourcePaths.IsOutputName(output.Name))
+      {
+        errors[$"{prefix}Outputs[{i}].Name"] = ["Name must be 1–64 characters of a–z, 0–9, '_' or '-'."];
+      }
+      else if (!names.Add(output.Name))
+      {
+        errors[$"{prefix}Outputs[{i}].Name"] = [$"Duplicate output name '{output.Name}'."];
+      }
+      if (ResourcePaths.Error("Path", output.Path) is { } pathError)
+      {
+        errors[$"{prefix}Outputs[{i}].Path"] = [pathError];
+      }
+      else if (paths.FirstOrDefault(other => ResourcePaths.Overlap(other, output.Path)) is { } other)
+      {
+        errors[$"{prefix}Outputs[{i}].Path"] = [$"Path '{output.Path}' overlaps the input path '{other}'."];
+      }
+    }
   }
 
   private static string OutOfRange(string field, int min, int max) =>
@@ -142,6 +214,14 @@ public sealed record SubmitJobHttpRequest(
   }
 }
 
+public sealed record JobInputHttpRequest(Guid ResourceId, string? Path = null);
+
+public sealed record JobOutputHttpRequest(string Name, string Path);
+
+public sealed record JobInputHttpResponse(Guid ResourceId, string Path, string? ParentKey, string? Output);
+
+public sealed record JobOutputHttpResponse(string Name, string Path, ResourceHttpResponse? Resource);
+
 public sealed record RetryJobHttpRequest(int? Attempt, string? Downstream);
 
 public sealed record RetryHttpResponse(
@@ -169,7 +249,11 @@ public sealed record JobHttpResponse(
     Guid? RunId,
     string? TaskKey,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<JobAttemptHttpResponse>? Attempts)
+    IReadOnlyList<JobAttemptHttpResponse>? Attempts,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<JobInputHttpResponse>? Inputs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<JobOutputHttpResponse>? Outputs = null)
 {
   public static readonly Expression<Func<JobState, JobHttpResponse>> Projection =
     job => new(
@@ -199,10 +283,19 @@ public sealed record JobHttpResponse(
 
   public static JobHttpResponse FromDomain(JobState job) => Compiled.Value(job);
 
-  public static JobHttpResponse WithAttempts(JobState job) => FromDomain(job) with
+  public static JobHttpResponse WithAttempts(JobState job, IReadOnlyList<Resource>? outputResources = null) => FromDomain(job) with
   {
     Description = job.Description,
     Attempts = [.. job.Attempts.OrderBy(attempt => attempt.Attempt).Select(JobAttemptHttpResponse.FromDomain)],
+    Inputs = [.. job.Inputs
+      .OrderBy(input => input.Path, StringComparer.Ordinal)
+      .Select(input => new JobInputHttpResponse(input.ResourceId, input.Path, input.ParentKey, input.OutputName))],
+    Outputs = [.. job.Outputs.Select(output => new JobOutputHttpResponse(
+      output.Name,
+      output.Path,
+      outputResources?.FirstOrDefault(resource => resource.OutputName == output.Name) is { } resource
+        ? ResourceHttpResponse.From(resource)
+        : null))],
   };
 }
 

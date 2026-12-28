@@ -19,6 +19,9 @@ public sealed class ResourceOptions
   [Range(typeof(TimeSpan), "00:01:00", "7.00:00:00")]
   public TimeSpan UploadUrlLifetime { get; init; } = TimeSpan.FromHours(1);
 
+  [Range(typeof(TimeSpan), "00:01:00", "1.00:00:00")]
+  public TimeSpan AttemptTransferWindow { get; init; } = TimeSpan.FromMinutes(25);
+
   [Range(typeof(TimeSpan), "00:00:10", "1.00:00:00")]
   public TimeSpan DownloadUrlLifetime { get; init; } = TimeSpan.FromMinutes(5);
 }

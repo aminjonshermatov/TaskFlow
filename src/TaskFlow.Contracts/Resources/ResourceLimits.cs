@@ -7,4 +7,10 @@ public static class ResourceLimits
   public const int TtlDaysMin = 1;
   public const int TtlDaysMax = 365;
   public const int TtlDaysDefault = 7;
+
+  public const int MaxInputsPerJob = 16;
+  public const int MaxOutputsPerJob = 8;
+  public const int PathMaxLength = 255;
+  public const int OutputNameMaxLength = 64;
+  public const int OutputTtlDays = 7;
 }

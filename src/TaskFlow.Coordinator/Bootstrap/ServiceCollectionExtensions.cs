@@ -70,7 +70,7 @@ internal static class ServiceCollectionExtensions
           r.ConcurrencyMode = ConcurrencyMode.Pessimistic;
           r.ExistingDbContext<TaskFlowDbContext>();
           r.UsePostgres();
-          r.CustomizeQuery(query => query.Include(job => job.Attempts).AsSplitQuery());
+          r.CustomizeQuery(query => query.Include(job => job.Attempts).Include(job => job.Inputs).AsSplitQuery());
         });
       configurator
         .AddSagaStateMachine<RunStateMachine, RunState, RunStateSagaDefinition>()

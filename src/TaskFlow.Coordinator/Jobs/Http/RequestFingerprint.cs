@@ -11,8 +11,9 @@ public static class RequestFingerprint
     ArgumentNullException.ThrowIfNull(request);
 
     var hasMetadata = request.Name is not null || request.Description is not null || request.Tags is not null;
+    var hasResources = request.Inputs is not null || request.Outputs is not null;
     var canonical = new Fingerprint(
-        Version: hasMetadata ? 2 : 1,
+        Version: hasResources ? 3 : hasMetadata ? 2 : 1,
         Command: request.Command,
         StartAt: request.StartAt?.ToUniversalTime(),
         TimeoutSeconds: request.TimeoutSeconds,
@@ -26,7 +27,9 @@ public static class RequestFingerprint
                 BackoffSeconds: request.Retry.BackoffSeconds),
         Name: request.Name,
         Description: request.Description,
-        Tags: request.Tags is null ? null : [.. request.Tags.Order(StringComparer.Ordinal)]);
+        Tags: request.Tags is null ? null : [.. request.Tags.Order(StringComparer.Ordinal)],
+        Inputs: request.Inputs is null ? null : [.. request.Inputs.Select(input => new InputV3(input.ResourceId, input.Path))],
+        Outputs: request.Outputs is null ? null : [.. request.Outputs.Select(output => new OutputV3(output.Name, output.Path))]);
 
     var json = JsonSerializer.SerializeToUtf8Bytes(canonical, FingerprintJsonContext.Default.Fingerprint);
     return SHA256.HashData(json);
@@ -44,7 +47,15 @@ internal sealed record Fingerprint(
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
   string? Description,
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-  string[]? Tags);
+  string[]? Tags,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  InputV3[]? Inputs = null,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  OutputV3[]? Outputs = null);
+
+internal sealed record InputV3(Guid ResourceId, string? Path);
+
+internal sealed record OutputV3(string Name, string Path);
 
 internal sealed record RetryV1(
   int? MaxAttempts,
