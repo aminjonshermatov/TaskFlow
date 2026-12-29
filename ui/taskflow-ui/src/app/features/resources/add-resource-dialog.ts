@@ -16,6 +16,7 @@ import { NumberPipe } from '@shared/format/number.pipe';
 import {
   type PickedItem,
   addResourceProblem,
+  droppedItems,
   pickedFiles,
   pickedFolder,
   resourceFilesOf,
@@ -53,20 +54,42 @@ export const ADD_RESOURCE_MESSAGES = {
         Файлы и папки уйдут одним архивом: файлы — в корень, папки — под своими именами. Job получит
         их в inputs/ (или в заданный путь).
       </p>
-      <div class="tf-add-resource__pickers">
-        <button matButton="tonal" type="button" (click)="filePicker.click()">
-          <mat-icon svgIcon="tf:upload" />
-          <span i18n="@@addResource.addFiles">Добавить файлы</span>
-        </button>
-        <button matButton="tonal" type="button" (click)="folderPicker.click()">
-          <mat-icon svgIcon="tf:folder" />
-          <span i18n="@@addResource.addFolder">Добавить папку</span>
-        </button>
+      <div
+        class="tf-add-resource__drop"
+        [class.tf-add-resource__drop--over]="dragging()"
+        role="button"
+        tabindex="0"
+        i18n-aria-label="@@addResource.dropLabel"
+        aria-label="Выбрать файлы или перетащить файлы и папки"
+        (click)="filePicker.click()"
+        (keydown.enter)="filePicker.click()"
+        (keydown.space)="$event.preventDefault(); filePicker.click()"
+        (dragenter)="onDragOver($event)"
+        (dragover)="onDragOver($event)"
+        (dragleave)="onDragLeave($event)"
+        (drop)="onDrop($event)"
+      >
+        <mat-icon svgIcon="tf:upload" />
+        <span class="tf-add-resource__drop-title" i18n="@@addResource.drop"
+          >Перетащите сюда файлы и папки — сколько угодно и вперемешку</span
+        >
+        <span class="tf-add-resource__drop-hint">
+          <span i18n="@@addResource.dropClick">или нажмите, чтобы выбрать файлы,</span>
+          <button
+            type="button"
+            class="tf-add-resource__folder-link"
+            (click)="$event.stopPropagation(); folderPicker.click()"
+            i18n="@@addResource.pickFolder"
+          >
+            выбрать папку
+          </button>
+        </span>
         <input
           #filePicker
           class="tf-add-resource__picker"
           type="file"
           multiple
+          (click)="$event.stopPropagation()"
           (change)="onFiles($event)"
         />
         <input
@@ -74,6 +97,7 @@ export const ADD_RESOURCE_MESSAGES = {
           class="tf-add-resource__picker"
           type="file"
           webkitdirectory
+          (click)="$event.stopPropagation()"
           (change)="onFolder($event)"
         />
       </div>
@@ -178,10 +202,46 @@ export const ADD_RESOURCE_MESSAGES = {
       font: var(--mat-sys-body-medium);
     }
 
-    .tf-add-resource__pickers {
+    .tf-add-resource__drop {
       display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 1.5rem 1rem;
+      border: 2px dashed var(--mat-sys-outline-variant);
+      border-radius: var(--mat-sys-corner-medium);
+      color: var(--mat-sys-on-surface-variant);
+      text-align: center;
+      cursor: pointer;
+
+      &:focus-visible {
+        outline: 2px solid var(--mat-sys-primary);
+      }
+    }
+
+    .tf-add-resource__drop--over {
+      border-color: var(--mat-sys-primary);
+      background: var(--mat-sys-secondary-container);
+      color: var(--mat-sys-on-secondary-container);
+    }
+
+    .tf-add-resource__drop-title {
+      font: var(--mat-sys-title-small);
+    }
+
+    .tf-add-resource__drop-hint {
+      font: var(--mat-sys-body-small);
+    }
+
+    .tf-add-resource__folder-link {
+      margin-left: 0.25em;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--mat-sys-primary);
+      font: inherit;
+      text-decoration: underline;
+      cursor: pointer;
     }
 
     .tf-add-resource__picker {
@@ -245,6 +305,7 @@ export class AddResourceDialog {
   protected readonly items = signal<readonly PickedItem[]>([]);
   protected readonly ttlDays = signal<number>(RESOURCE_TTL_DAYS.default);
   private readonly typedName = signal<string | null>(null);
+  protected readonly dragging = signal(false);
 
   protected readonly name = computed(() => this.typedName() ?? this.items()[0]?.name ?? '');
   protected readonly fileCount = computed(() => resourceFilesOf(this.items()).length);
@@ -276,6 +337,33 @@ export class AddResourceDialog {
     if (folder !== null) {
       this.items.update((items) => [...items, folder]);
     }
+  }
+
+  protected onDragOver(event: DragEvent): void {
+    event.preventDefault();
+    if (event.dataTransfer !== null) {
+      event.dataTransfer.dropEffect = 'copy';
+    }
+    this.dragging.set(true);
+  }
+
+  protected onDragLeave(event: DragEvent): void {
+    const target = event.currentTarget as HTMLElement;
+    if (!(event.relatedTarget instanceof Node) || !target.contains(event.relatedTarget)) {
+      this.dragging.set(false);
+    }
+  }
+
+  protected onDrop(event: DragEvent): void {
+    event.preventDefault();
+    this.dragging.set(false);
+    const entries = Array.from(event.dataTransfer?.items ?? [])
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.webkitGetAsEntry())
+      .filter((entry): entry is FileSystemEntry => entry !== null);
+    void droppedItems(entries).then((items) => {
+      this.items.update((current) => [...current, ...items]);
+    });
   }
 
   protected remove(id: string): void {

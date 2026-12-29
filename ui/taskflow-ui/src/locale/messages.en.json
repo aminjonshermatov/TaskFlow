@@ -378,8 +378,6 @@
     "addResource.name": "The name is 1 to 100 characters, without “/” and “\\”.",
     "addResource.title": "Add resource",
     "addResource.hint": " Files and folders go as one archive: files at the root, folders under their names. A job gets them in inputs/ (or the path you set). ",
-    "addResource.addFiles": "Add files",
-    "addResource.addFolder": "Add folder",
     "addResource.folderFiles": "{VAR_PLURAL, plural, one {{INTERPOLATION} file} other {{INTERPOLATION} files}}",
     "addResource.remove": "Remove",
     "addResource.total": "{VAR_PLURAL, plural, one {{INTERPOLATION} file} other {{INTERPOLATION} files}}",
@@ -388,6 +386,10 @@
     "addResource.cancel": " Cancel ",
     "addResource.submit": " Upload ",
     "resources.add": "Add resource",
-    "resources.column.files": "Files"
+    "resources.column.files": "Files",
+    "addResource.dropLabel": "Pick files, or drop files and folders",
+    "addResource.drop": "Drop files and folders here — any number, mixed",
+    "addResource.dropClick": "or click to pick files,",
+    "addResource.pickFolder": " pick a folder "
   }
 }

@@ -156,6 +156,76 @@ describe('ResourcesPage', () => {
     ]);
   });
 
+  it('takes files and several folders dropped at once and highlights the zone while dragging', async () => {
+    const fixture = await render();
+    backend
+      .expectOne((request) => request.url === '/api/resources')
+      .flush({ items: [], nextAfter: null });
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('.tf-resources__add')
+      ?.click();
+    await fixture.whenStable();
+    const zone = document.querySelector<HTMLElement>('.tf-add-resource__drop');
+    if (zone === null) {
+      throw new Error('no drop zone');
+    }
+    const fileEntry = (fullPath: string) => {
+      const name = fullPath.slice(fullPath.lastIndexOf('/') + 1);
+      const file = new File(['x'], name);
+      return {
+        name,
+        fullPath,
+        isFile: true,
+        isDirectory: false,
+        file: (ok: (f: File) => void) => {
+          ok(file);
+        },
+      };
+    };
+    const folder = (name: string, files: string[]) => {
+      let read = false;
+      return {
+        name,
+        fullPath: `/${name}`,
+        isFile: false,
+        isDirectory: true,
+        createReader: () => ({
+          readEntries: (ok: (entries: unknown[]) => void) => {
+            ok(read ? [] : files.map((file) => fileEntry(`/${name}/${file}`)));
+            read = true;
+          },
+        }),
+      };
+    };
+    const dragEvent = (type: string, entries: unknown[] = []) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', {
+        value: {
+          dropEffect: 'none',
+          items: entries.map((entry) => ({ kind: 'file', webkitGetAsEntry: () => entry })),
+        },
+      });
+      return event;
+    };
+
+    zone.dispatchEvent(dragEvent('dragover'));
+    await fixture.whenStable();
+    expect(zone.classList.contains('tf-add-resource__drop--over')).toBe(true);
+
+    zone.dispatchEvent(
+      dragEvent('drop', [fileEntry('/a.txt'), folder('xxx', ['a.txt']), folder('bbb', ['a.txt'])]),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await fixture.whenStable();
+
+    expect(zone.classList.contains('tf-add-resource__drop--over')).toBe(false);
+    expect(document.querySelectorAll('.tf-add-resource__item')).toHaveLength(3);
+    expect(document.querySelectorAll('.tf-add-resource__item--folder')).toHaveLength(2);
+    expect(document.querySelector<HTMLButtonElement>('.tf-add-resource__submit')?.disabled).toBe(
+      false,
+    );
+  });
+
   it('does not let the same file be added twice', async () => {
     const fixture = await render();
     backend

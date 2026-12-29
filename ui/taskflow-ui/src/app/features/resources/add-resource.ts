@@ -82,3 +82,75 @@ export function addResourceProblem(
   }
   return null;
 }
+
+export interface DroppedEntry {
+  readonly name: string;
+  readonly fullPath: string;
+  readonly isFile: boolean;
+  readonly isDirectory: boolean;
+}
+
+export interface DroppedFileEntry extends DroppedEntry {
+  file(success: (file: File) => void, failure?: (error: unknown) => void): void;
+}
+
+export interface DroppedDirectoryEntry extends DroppedEntry {
+  createReader(): {
+    readEntries(
+      success: (entries: DroppedEntry[]) => void,
+      failure?: (error: unknown) => void,
+    ): void;
+  };
+}
+
+function fileOf(entry: DroppedFileEntry): Promise<File> {
+  return new Promise((resolve, reject) => {
+    entry.file(resolve, reject);
+  });
+}
+
+async function childrenOf(entry: DroppedDirectoryEntry): Promise<DroppedEntry[]> {
+  const reader = entry.createReader();
+  const children: DroppedEntry[] = [];
+  for (;;) {
+    const batch = await new Promise<DroppedEntry[]>((resolve, reject) => {
+      reader.readEntries(resolve, reject);
+    });
+    if (batch.length === 0) {
+      return children;
+    }
+    children.push(...batch);
+  }
+}
+
+async function filesUnder(entry: DroppedEntry): Promise<ResourceFile[]> {
+  if (entry.isFile) {
+    return [
+      { path: entry.fullPath.replace(/^\//, ''), file: await fileOf(entry as DroppedFileEntry) },
+    ];
+  }
+  if (!entry.isDirectory) {
+    return [];
+  }
+  const nested = await Promise.all(
+    (await childrenOf(entry as DroppedDirectoryEntry)).map(filesUnder),
+  );
+  return nested.flat();
+}
+
+export async function droppedItems(entries: readonly DroppedEntry[]): Promise<PickedItem[]> {
+  const items: PickedItem[] = [];
+  for (const entry of entries) {
+    if (entry.isFile) {
+      items.push(...pickedFiles([await fileOf(entry as DroppedFileEntry)]));
+    } else if (entry.isDirectory) {
+      const files = (await filesUnder(entry)).sort((a, b) =>
+        a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+      );
+      if (files.length > 0) {
+        items.push({ id: `item-${String(++nextItemId)}`, name: entry.name, folder: true, files });
+      }
+    }
+  }
+  return items;
+}
