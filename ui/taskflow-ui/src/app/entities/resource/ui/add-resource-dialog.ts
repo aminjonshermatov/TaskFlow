@@ -1,12 +1,15 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import {
+  MAT_DIALOG_DATA,
+  type MatDialog,
   MatDialogActions,
   MatDialogClose,
   MatDialogContent,
   MatDialogRef,
   MatDialogTitle,
 } from '@angular/material/dialog';
+import { type Observable, filter } from 'rxjs';
 import { MatIcon } from '@angular/material/icon';
 import type { PrepareSource } from '@entities/resource/data/prepare-protocol';
 import { fileConflictMessage } from '@entities/resource/data/resource-uploader';
@@ -25,6 +28,31 @@ import {
 export interface AddResourceResult {
   readonly source: PrepareSource;
   readonly ttlDays: number;
+}
+
+export interface AddResourceData {
+  readonly items: readonly PickedItem[];
+}
+
+export function openAddResource(
+  dialog: MatDialog,
+  items: readonly PickedItem[] = [],
+): Observable<AddResourceResult> {
+  return dialog
+    .open<AddResourceDialog, AddResourceData, AddResourceResult>(AddResourceDialog, {
+      data: { items },
+      autoFocus: 'dialog',
+      restoreFocus: true,
+    })
+    .afterClosed()
+    .pipe(filter((result): result is AddResourceResult => result !== undefined));
+}
+
+export function droppedEntries(event: DragEvent): FileSystemEntry[] {
+  return Array.from(event.dataTransfer?.items ?? [])
+    .filter((item) => item.kind === 'file')
+    .map((item) => item.webkitGetAsEntry())
+    .filter((entry): entry is FileSystemEntry => entry !== null);
 }
 
 export const ADD_RESOURCE_MESSAGES = {
@@ -318,7 +346,9 @@ export class AddResourceDialog {
 
   protected readonly ttl = RESOURCE_TTL_DAYS;
   protected readonly nameMaxLength = RESOURCE_NAME_MAX_LENGTH;
-  protected readonly items = signal<readonly PickedItem[]>([]);
+  protected readonly items = signal<readonly PickedItem[]>(
+    inject<AddResourceData | null>(MAT_DIALOG_DATA, { optional: true })?.items ?? [],
+  );
   protected readonly ttlDays = signal<number>(RESOURCE_TTL_DAYS.default);
   private readonly typedName = signal<string | null>(null);
   protected readonly dragging = signal(false);
@@ -375,11 +405,7 @@ export class AddResourceDialog {
     event.preventDefault();
     this.dragging.set(false);
     this.choosing.set(false);
-    const entries = Array.from(event.dataTransfer?.items ?? [])
-      .filter((item) => item.kind === 'file')
-      .map((item) => item.webkitGetAsEntry())
-      .filter((entry): entry is FileSystemEntry => entry !== null);
-    void droppedItems(entries).then((items) => {
+    void droppedItems(droppedEntries(event)).then((items) => {
       this.items.update((current) => [...current, ...items]);
     });
   }

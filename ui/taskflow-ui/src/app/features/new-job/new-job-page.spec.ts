@@ -28,7 +28,8 @@ import {
 } from './new-job-page';
 import { PICKER_DEBOUNCE_MS } from '@entities/resource/ui/resource-picker';
 import { resource } from '@entities/resource/testing/resource-fixtures';
-import { firstValueFrom } from 'rxjs';
+import { Subject, firstValueFrom } from 'rxjs';
+import { ResourceUploader, type UploadProgress } from '@entities/resource/data/resource-uploader';
 
 @Component({ template: '' })
 class JobCardStub {}
@@ -45,11 +46,15 @@ describe('NewJobPage', () => {
   let confirm: ReturnType<typeof vi.fn<(message: string) => boolean>>;
   let notifier: { error: ReturnType<typeof vi.fn> };
   let settingsStorage: Map<string, string>;
+  let uploading: Subject<UploadProgress>;
+  let upload: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     confirm = vi.fn<(message: string) => boolean>(() => false);
     notifier = { error: vi.fn() };
     settingsStorage = new Map([[EDITOR_SETTINGS_KEY, '{"template":""}']]);
+    uploading = new Subject();
+    upload = vi.fn(() => uploading);
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
       providers: [
@@ -78,12 +83,16 @@ describe('NewJobPage', () => {
           },
         },
         { provide: EDITOR_SETTINGS_EVENTS, useValue: null },
+        { provide: ResourceUploader, useValue: { upload } },
       ],
     });
     backend = TestBed.inject(HttpTestingController);
   });
 
   afterEach(() => {
+    document.querySelectorAll('.cdk-overlay-container').forEach((overlay) => {
+      overlay.remove();
+    });
     backend.verify();
     vi.restoreAllMocks();
   });
@@ -341,6 +350,55 @@ describe('NewJobPage', () => {
       inputs: [{ resourceId: 'r1' }],
       outputs: [{ name: 'result', path: 'out/result' }],
     });
+    request.flush(jobFixture({ id: JOB_ID }), { status: 201, statusText: 'Created' });
+    await settle();
+  });
+
+  it('uploads a new input from the form and sends the job only once it is ready', async () => {
+    const { typeCommand, clickCreate, settle, query } = await open();
+    await typeCommand('cat inputs/data.csv');
+
+    query('.tf-job-resources-fields__upload').click();
+    await settle();
+    const dialog = (): HTMLElement => {
+      const found = document.querySelector<HTMLElement>('tf-add-resource-dialog');
+      if (found === null) {
+        throw new Error('dialog not open');
+      }
+      return found;
+    };
+    const picker = dialog().querySelector<HTMLInputElement>('input[type="file"]');
+    const file = new File(['1,2'], 'data.csv');
+    if (picker !== null) {
+      Object.defineProperty(picker, 'files', { value: [file], configurable: true });
+      picker.dispatchEvent(new Event('change'));
+    }
+    await settle();
+    dialog().querySelector<HTMLButtonElement>('.tf-add-resource__submit')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await settle();
+
+    expect(upload).toHaveBeenCalledWith(
+      { name: 'data.csv', files: [{ path: 'data.csv', file }] },
+      7,
+    );
+    expect(pageElement().querySelectorAll('.tf-job-resources-fields__row--input')).toHaveLength(1);
+    uploading.next({ phase: 'uploading', loaded: 1, total: 2 });
+    await settle();
+    expect(pageElement().querySelector('.tf-job-resources-fields__progress')).not.toBeNull();
+
+    clickCreate();
+    await settle();
+    backend.expectNone({ method: 'POST', url: '/api/jobs' });
+
+    uploading.next({ phase: 'done', resource: resource('r-new', { name: 'data.csv' }) });
+    uploading.complete();
+    await settle();
+    expect(pageElement().querySelector('.tf-job-resources-fields__progress')).toBeNull();
+
+    clickCreate();
+    const request = submitRequest();
+    expect(request.request.body).toMatchObject({ inputs: [{ resourceId: 'r-new' }] });
     request.flush(jobFixture({ id: JOB_ID }), { status: 201, statusText: 'Created' });
     await settle();
   });

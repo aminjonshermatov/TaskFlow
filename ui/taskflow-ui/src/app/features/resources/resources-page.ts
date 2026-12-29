@@ -14,7 +14,7 @@ import { TimeTitlePipe } from '@shared/format/time-title.pipe';
 import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dialog';
 import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
-import { type AddResourceResult, AddResourceDialog } from './add-resource-dialog';
+import { openAddResource } from '@entities/resource/ui/add-resource-dialog';
 import { type ResourceRow, resourceRow } from './resource-row';
 import { ResourcesStore } from './resources.store';
 import { UploadsStore } from './uploads.store';
@@ -57,16 +57,9 @@ export default class ResourcesPage {
   }
 
   protected addResource(): void {
-    this.dialog
-      .open<AddResourceDialog, unknown, AddResourceResult>(AddResourceDialog, {
-        autoFocus: 'dialog',
-        restoreFocus: true,
-      })
-      .afterClosed()
-      .pipe(filter((result) => result !== undefined))
-      .subscribe(({ source, ttlDays }) => {
-        this.uploads.start(source, ttlDays);
-      });
+    openAddResource(this.dialog).subscribe(({ source, ttlDays }) => {
+      this.uploads.start(source, ttlDays);
+    });
   }
 
   protected remove(row: ResourceRow): void {

@@ -357,7 +357,7 @@
     "jobSpec.input.remove": "Remove input",
     "jobSpec.inputs.pick": "Add an input: search ready resources by name",
     "jobSpec.inputs.placeholder": "Add an input — resource name",
-    "jobSpec.inputs.hint": " Without a path the input goes to inputs/resource-name. Inputs are downloaded before the command starts and are read-only; the list is in $TASKFLOW_INPUTS. ",
+    "jobSpec.inputs.hint": " Without a path, the resource files are unpacked into inputs/. Drop files and folders here to upload them as a new resource. Inputs are downloaded before the command starts and are read-only; the list is in $TASKFLOW_INPUTS. ",
     "jobSpec.outputs": " Outputs ",
     "jobSpec.output.nameLabel": "Output name",
     "jobSpec.output.namePlaceholder": "name",
@@ -392,6 +392,8 @@
     "addResource.dropClick": "or click to pick files or a folder",
     "addResource.chooseFiles": "Files",
     "addResource.chooseFolder": "Folder",
-    "addResource.chooseHint": "The browser picks either files or one folder — click again to add the next one."
+    "addResource.chooseHint": "The browser picks either files or one folder — click again to add the next one.",
+    "jobSpec.inputs.uploading": "Waiting for the inputs to upload: the job is created once all of them are ready. Remove an input that failed or upload it again.",
+    "jobSpec.inputs.upload": "Upload new"
   }
 }
