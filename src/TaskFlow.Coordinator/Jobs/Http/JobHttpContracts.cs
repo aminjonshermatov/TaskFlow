@@ -218,7 +218,13 @@ public sealed record JobInputHttpRequest(Guid ResourceId, string? Path = null);
 
 public sealed record JobOutputHttpRequest(string Name, string Path);
 
-public sealed record JobInputHttpResponse(Guid? ResourceId, string Path, string? ParentKey, string? Output, string? ParentStatus);
+public sealed record JobInputHttpResponse(
+  Guid? ResourceId,
+  string Path,
+  string? ParentKey,
+  string? Output,
+  string? ParentStatus,
+  ResourceHttpResponse? Resource = null);
 
 public sealed record JobOutputHttpResponse(string Name, string Path, ResourceHttpResponse? Resource);
 
@@ -283,20 +289,34 @@ public sealed record JobHttpResponse(
 
   public static JobHttpResponse FromDomain(JobState job) => Compiled.Value(job);
 
-  public static JobHttpResponse WithAttempts(JobState job, IReadOnlyList<Resource>? outputResources = null) => FromDomain(job) with
+  public static JobHttpResponse WithAttempts(
+    JobState job,
+    IReadOnlyList<Resource>? outputResources = null,
+    IReadOnlyList<Resource>? inputResources = null)
   {
-    Description = job.Description,
-    Attempts = [.. job.Attempts.OrderBy(attempt => attempt.Attempt).Select(JobAttemptHttpResponse.FromDomain)],
-    Inputs = [.. job.Inputs
-      .OrderBy(input => input.Path, StringComparer.Ordinal)
-      .Select(input => new JobInputHttpResponse(input.ResourceId, input.Path, input.ParentKey, input.OutputName, input.ParentStatus))],
-    Outputs = [.. job.Outputs.Select(output => new JobOutputHttpResponse(
-      output.Name,
-      output.Path,
-      outputResources?.FirstOrDefault(resource => resource.OutputName == output.Name) is { } resource
-        ? ResourceHttpResponse.From(resource)
-        : null))],
-  };
+    var inputsById = (inputResources ?? []).ToDictionary(resource => resource.Id);
+    return FromDomain(job) with
+    {
+      Description = job.Description,
+      Attempts = [.. job.Attempts.OrderBy(attempt => attempt.Attempt).Select(JobAttemptHttpResponse.FromDomain)],
+      Inputs = [.. job.Inputs.OrderBy(input => input.Path, StringComparer.Ordinal).Select(input => InputOf(input, inputsById))],
+      Outputs = [.. job.Outputs.Select(output => new JobOutputHttpResponse(
+        output.Name,
+        output.Path,
+        outputResources?.FirstOrDefault(resource => resource.OutputName == output.Name) is { } resource
+          ? ResourceHttpResponse.From(resource)
+          : null))],
+    };
+  }
+
+  private static JobInputHttpResponse InputOf(JobInput input, Dictionary<Guid, Resource> resources) =>
+    new(
+      input.ResourceId,
+      input.Path,
+      input.ParentKey,
+      input.OutputName,
+      input.ParentStatus,
+      input.ResourceId is { } id && resources.TryGetValue(id, out var resource) ? ResourceHttpResponse.From(resource) : null);
 }
 
 public sealed record JobAttemptHttpResponse(

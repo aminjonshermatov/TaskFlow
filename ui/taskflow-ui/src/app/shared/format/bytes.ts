@@ -11,7 +11,7 @@ export function bytesFormatter(locale: string): FormatBytes {
       new Intl.NumberFormat(locale, {
         style: 'unit',
         unit,
-        unitDisplay: 'short',
+        unitDisplay: unit === 'byte' ? 'narrow' : 'short',
         maximumFractionDigits: unit === 'byte' ? 0 : 1,
       }),
   );

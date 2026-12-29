@@ -107,6 +107,13 @@
 
   <tf-job-card-fields [fields]="fields" />
 
+  <tf-job-card-resources
+    [inputs]="store.inputs()"
+    [outputs]="store.outputs()"
+    [labelId]="id"
+    [attempted]="currentAttempt() > 0"
+  />
+
   <section class="tf-job-card__attempts" [attr.aria-labelledby]="id + '-attempts'">
     <h2 [id]="id + '-attempts'" class="tf-job-card__title" i18n="@@jobCard.attempts">Попытки</h2>
     @if (store.attempts().length > 0) {

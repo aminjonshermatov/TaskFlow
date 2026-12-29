@@ -336,6 +336,15 @@
     "resources.delete.title": "Delete resource “{$name}”?",
     "resources.delete.message": "The file will be removed from the storage. Jobs that already downloaded it are not affected.",
     "resources.delete.confirm": "Delete",
-    "resources.pageTitle": "Resources"
+    "resources.pageTitle": "Resources",
+    "jobResources.inputs": " Inputs ",
+    "jobResources.downloadInput": "Download input",
+    "jobResources.noOutput": "the parent did not leave this output",
+    "jobResources.outputs": " Outputs ",
+    "jobResources.downloadOutput": "Download output",
+    "jobResources.pending": "not uploaded yet",
+    "jobResources.failed": "upload failed",
+    "jobResources.none": "no attempt yet",
+    "jobResources.notLeft": "the attempt did not leave this output"
   }
 }

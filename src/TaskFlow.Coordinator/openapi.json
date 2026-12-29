@@ -1713,6 +1713,16 @@
               "null",
               "string"
             ]
+          },
+          "resource": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ResourceHttpResponse"
+              }
+            ]
           }
         }
       },

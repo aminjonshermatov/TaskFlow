@@ -27,6 +27,10 @@ const STATUS_RANK = {
 
 const TERMINAL_RANK = 5;
 
+export function isJobStatus(value: string): value is JobStatus {
+  return Object.hasOwn(STATUS_RANK, value);
+}
+
 export function isTerminal(status: JobStatus): boolean {
   return STATUS_RANK[status] === TERMINAL_RANK;
 }

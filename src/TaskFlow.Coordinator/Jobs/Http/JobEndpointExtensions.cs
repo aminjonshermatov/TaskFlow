@@ -310,7 +310,14 @@ public static class JobEndpointRouteBuilderExtensions
           && resource.CreatedByJobId == jobId
           && resource.CreatedByAttempt == job.CurrentAttempt)
         .ToListAsync(ct);
-    return TypedResults.Ok(JobHttpResponse.WithAttempts(job, outputs));
+    List<Guid> inputIds = [.. job.Inputs.Where(input => input.ResourceId is not null).Select(input => input.ResourceId!.Value)];
+    var inputs = inputIds.Count == 0
+      ? []
+      : await dbContext.Resources
+        .AsNoTracking()
+        .Where(resource => inputIds.Contains(resource.Id))
+        .ToListAsync(ct);
+    return TypedResults.Ok(JobHttpResponse.WithAttempts(job, outputs, inputs));
   }
 
   private static async Task<Results<AcceptedAtRoute, NotFound, ProblemHttpResult>> CancelAsync(
