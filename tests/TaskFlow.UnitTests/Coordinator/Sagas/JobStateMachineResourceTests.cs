@@ -149,4 +149,25 @@ public sealed class JobStateMachineResourceTests
 
     Assert.Equal(["complete 1 1", "expire 2"], resources.Calls);
   }
+
+  [Theory]
+  [InlineData(true)]
+  [InlineData(false)]
+  public async Task RunJob_tells_the_worker_whether_the_job_uses_resources(bool withResources)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync(new FakeResources());
+    var jobId = Seed(harness, m => m.Scheduled, attempt: 0, job =>
+    {
+      if (!withResources)
+      {
+        job.Inputs.Clear();
+        job.Outputs.Clear();
+      }
+    });
+
+    await PublishAndWaitAsync(harness, new JobDue(jobId));
+
+    var sent = harness.Harness.Sent.Select<RunJob>(x => x.Context.Message.JobId == jobId, Ct).Single().Context.Message;
+    Assert.Equal(withResources, sent.UsesResources);
+  }
 }

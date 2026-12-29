@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Resources;
 using TaskFlow.ServiceDefaults;
 using TaskFlow.UnitTests.Fixtures;
 using TaskFlow.Worker.Cancellation;
@@ -402,6 +403,75 @@ public sealed class RunJobConsumerTests
   }
 
   [Fact]
+  public async Task No_answer_for_a_job_with_resources_is_reported_as_AttemptLost_and_not_executed()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    await using var provider = BuildProvider(runner, out _, answers: new StartAnswers { Verdict = null });
+    using var attemptsLost = AttemptsLostCollector(provider);
+    var harness = await provider.StartTestHarness();
+    var jobId = Guid.CreateVersion7();
+
+    await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds, UsesResources: true));
+
+    Assert.Empty(runner.Requests);
+    Assert.Equal(new AttemptLost(jobId, Attempt, WorkerId), Assert.Single(Published<AttemptLost>(harness)));
+    Assert.Empty(Published<JobStarted>(harness));
+    Assert.Empty(Published<JobFinished>(harness));
+    Assert.Single(attemptsLost.GetMeasurementSnapshot());
+  }
+
+  [Fact]
+  public async Task Inputs_and_outputs_from_the_saga_go_to_the_runner_and_JobStarted_waits_for_the_inputs()
+  {
+    var input = new InputDownload(Guid.CreateVersion7(), "inputs/a.csv", ResourceKind.File, new string('a', 64), new Uri("http://storage/in"), "a.csv");
+    var output = new OutputUpload("report", "out/report.txt", Guid.CreateVersion7(), new Uri("http://storage/out"));
+    var uploaded = new UploadedOutput("report", output.ResourceId, ResourceKind.File, 10, new string('b', 64), null);
+    ITestHarness? harness = null;
+    var startedBeforeInputs = true;
+    var runner = new ScriptedProcessRunner(async (request, _, _) =>
+    {
+      using var glance = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+      try
+      {
+        startedBeforeInputs = harness!.Published.Select<JobStarted>(glance.Token).Any();
+      }
+      catch (OperationCanceledException)
+      {
+        startedBeforeInputs = false;
+      }
+      await request.BeforeStart!();
+      return new ProcessRunResult(JobResult.Failed, 1, null) { Outputs = [uploaded] };
+    });
+    await using var provider = BuildProvider(runner, out _, answers: new StartAnswers { Inputs = [input], Outputs = [output] });
+    harness = await provider.StartTestHarness();
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds, UsesResources: true));
+
+    Assert.False(startedBeforeInputs, "JobStarted must wait until the inputs are downloaded.");
+    Assert.Single(Published<JobStarted>(harness));
+    var finished = Assert.Single(Published<JobFinished>(harness));
+    Assert.Equal(JobResult.Failed, finished.Result);
+    Assert.Equal([uploaded], finished.Outputs);
+  }
+
+  [Fact]
+  public async Task Inputs_that_were_not_downloaded_are_reported_as_AttemptLost()
+  {
+    var input = new InputDownload(Guid.CreateVersion7(), "inputs/a.csv", ResourceKind.File, new string('a', 64), new Uri("http://storage/in"));
+    var runner = new ScriptedProcessRunner((_, _, _) =>
+      Task.FromResult(new ProcessRunResult(JobResult.Failed, null, "sha mismatch") { InputsError = "sha mismatch" }));
+    await using var provider = BuildProvider(runner, out _, answers: new StartAnswers { Inputs = [input] });
+    var harness = await provider.StartTestHarness();
+    var jobId = Guid.CreateVersion7();
+
+    await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds, UsesResources: true));
+
+    Assert.Equal(new AttemptLost(jobId, Attempt, WorkerId), Assert.Single(Published<AttemptLost>(harness)));
+    Assert.Empty(Published<JobStarted>(harness));
+    Assert.Empty(Published<JobFinished>(harness));
+  }
+
+  [Fact]
   public async Task CancelJob_while_waiting_for_the_answer_keeps_the_attempt_from_starting()
   {
     var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
@@ -764,6 +834,10 @@ public sealed class RunJobConsumerTests
   {
     public AttemptStartVerdict? Verdict { get; init; } = AttemptStartVerdict.Start;
 
+    public IReadOnlyList<InputDownload>? Inputs { get; init; }
+
+    public IReadOnlyList<OutputUpload>? Outputs { get; init; }
+
     public List<AttemptStarting> Requests { get; } = [];
 
     public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -777,7 +851,7 @@ public sealed class RunJobConsumerTests
       answers.Asked.TrySetResult();
       if (answers.Verdict is { } verdict)
       {
-        await context.RespondAsync(new AttemptStartDecision(context.Message.JobId, context.Message.Attempt, verdict));
+        await context.RespondAsync(new AttemptStartDecision(context.Message.JobId, context.Message.Attempt, verdict, answers.Inputs, answers.Outputs));
       }
     }
   }
