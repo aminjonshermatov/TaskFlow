@@ -100,6 +100,7 @@
 }
 
 .tf-resources__percent,
+.tf-resources__files,
 .tf-resources__size {
   font-variant-numeric: tabular-nums;
 }
@@ -119,7 +120,7 @@
 .tf-resources__table {
   display: grid;
   grid-template-columns:
-    minmax(12rem, 3fr) max-content max-content minmax(8rem, 1fr)
+    minmax(12rem, 3fr) max-content max-content max-content minmax(8rem, 1fr)
     max-content max-content max-content;
   column-gap: 1rem;
 }

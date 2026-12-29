@@ -113,6 +113,16 @@ internal sealed partial class RunJobConsumer(
     var result = await runner.RunAsync(request, logs, stopCts.Token, killCts.Token);
     var runDuration = timeProvider.GetElapsedTime(runStartedAt);
 
+    if (result is { InputsError: { } conflict, InputsConflict: true })
+    {
+      LogInputsConflict(conflict);
+      await logs.FinishAsync();
+      await ctx.Publish(
+        new JobFinished(job.JobId, job.Attempt, worker.Id, JobResult.Failed, ExitCode: null, conflict, timeProvider.GetUtcNow()),
+        CancellationToken.None);
+      return;
+    }
+
     if (result.InputsError is not null)
     {
       LogInputsNotDownloaded(result.InputsError);
@@ -249,6 +259,9 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(12, LogLevel.Warning, "No answer to the start check and the job uses resources, so there are no URLs for them; the attempt is reported as lost and not executed.")]
   private partial void LogUnansweredWithResources();
+
+  [LoggerMessage(14, LogLevel.Warning, "The inputs of the attempt conflict ({Reason}); the attempt failed and the command was not run.")]
+  private partial void LogInputsConflict(string reason);
 
   [LoggerMessage(13, LogLevel.Warning, "The inputs of the attempt were not downloaded ({Reason}); the attempt is reported as lost and the command was not run.")]
   private partial void LogInputsNotDownloaded(string reason);

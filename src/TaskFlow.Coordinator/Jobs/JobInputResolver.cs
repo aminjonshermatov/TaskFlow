@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using TaskFlow.Contracts.Resources;
 using TaskFlow.Coordinator.Resources;
 using TaskFlow.Persistence;
 
@@ -11,20 +12,21 @@ public static class JobInputResolver
     TaskFlowDbContext dbContext,
     IReadOnlyList<SubmitJobInput> inputs,
     IReadOnlyList<SubmitJobOutput> outputs,
-    IReadOnlyList<string> reservedPaths,
+    IReadOnlyList<string> parentTargets,
+    IReadOnlyList<string> parentDirectories,
     CancellationToken ct)
   {
-    if (inputs.Count == 0)
-    {
-      return ([], OverlapProblem([], outputs, reservedPaths));
-    }
+    List<(Guid ResourceId, string Path)> resolved =
+      [.. inputs.Select(input => (input.ResourceId, input.Path ?? ResourcePaths.DefaultInputDirectory))];
 
-    var ids = inputs.Select(input => input.ResourceId).Distinct().ToList();
-    var resources = await dbContext.Resources
-      .AsNoTracking()
-      .Where(resource => ids.Contains(resource.Id))
-      .Select(resource => new { resource.Id, resource.Name, resource.Status })
-      .ToDictionaryAsync(resource => resource.Id, ct);
+    var ids = resolved.Select(input => input.ResourceId).Distinct().ToList();
+    var resources = ids.Count == 0
+      ? []
+      : await dbContext.Resources
+        .AsNoTracking()
+        .Where(resource => ids.Contains(resource.Id))
+        .Select(resource => new { resource.Id, resource.Status, resource.Files })
+        .ToDictionaryAsync(resource => resource.Id, ct);
     if (ids.FirstOrDefault(id => !resources.ContainsKey(id)) is var missing && missing != Guid.Empty)
     {
       return ([], $"Resource {missing} does not exist.");
@@ -34,35 +36,28 @@ public static class JobInputResolver
       return ([], $"Resource {notReady.Id} is '{notReady.Status}'; only a ready resource can be an input.");
     }
 
-    List<(Guid ResourceId, string Path)> resolved = [];
-    foreach (var input in inputs)
+    var files = resolved
+      .SelectMany(input => resources[input.ResourceId].Files.Select(file => ResourceFiles.Under(input.Path, file)))
+      .ToList();
+    if (ResourceFiles.FirstConflict(files) is { } conflict)
     {
-      var path = input.Path ?? ResourcePaths.DefaultInputPath(resources[input.ResourceId].Name);
-      if (resolved.Find(other => ResourcePaths.Overlap(other.Path, path)) is { Path: not null } other)
-      {
-        return ([], $"Input path '{path}' overlaps the input path '{other.Path}'; set the paths explicitly.");
-      }
-      resolved.Add((input.ResourceId, path));
+      return ([], $"Two inputs put '{conflict}' into the working directory, or one as a file and another as a directory.");
     }
-    return OverlapProblem(resolved, outputs, reservedPaths) is { } problem ? ([], problem) : (resolved, null);
-  }
-
-  private static string? OverlapProblem(
-    IReadOnlyList<(Guid ResourceId, string Path)> inputs,
-    IReadOnlyList<SubmitJobOutput> outputs,
-    IReadOnlyList<string> reservedPaths)
-  {
-    foreach (var reserved in reservedPaths)
+    foreach (var target in parentTargets)
     {
-      if (inputs.FirstOrDefault(input => ResourcePaths.Overlap(input.Path, reserved)) is { Path: not null } input)
+      if (files.FirstOrDefault(file => ResourcePaths.Overlap(file, target)) is { } clash)
       {
-        return $"Input path '{input.Path}' overlaps the path '{reserved}' of an input from a parent.";
+        return ([], $"Input file '{clash}' is where an output of a parent goes ('{target}').");
       }
     }
-    if (outputs.FirstOrDefault(output => inputs.Any(input => ResourcePaths.Overlap(input.Path, output.Path))) is { } clash)
+    var directories = resolved.Select(input => input.Path).Concat(parentDirectories).ToList();
+    foreach (var output in outputs)
     {
-      return $"Output path '{clash.Path}' overlaps an input path.";
+      if (directories.FirstOrDefault(directory => ResourcePaths.Overlap(directory, output.Path)) is { } directory)
+      {
+        return ([], $"Output path '{output.Path}' overlaps the input directory '{directory}'.");
+      }
     }
-    return null;
+    return (resolved, null);
   }
 }

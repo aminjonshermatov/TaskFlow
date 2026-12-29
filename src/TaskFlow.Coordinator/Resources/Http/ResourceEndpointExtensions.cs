@@ -69,7 +69,7 @@ public static partial class ResourceEndpointRouteBuilderExtensions
     TimeProvider timeProvider,
     CancellationToken ct)
   {
-    if (!CreateResourceHttpRequest.TryValidate(request, out var kind, out var errors))
+    if (!CreateResourceHttpRequest.TryValidate(request, out var files, out var errors))
     {
       return TypedResults.ValidationProblem(errors);
     }
@@ -79,7 +79,7 @@ public static partial class ResourceEndpointRouteBuilderExtensions
     {
       Id = Guid.CreateVersion7(now),
       Name = request.Name,
-      Kind = kind,
+      Files = [.. files],
       Status = ResourceStatus.Pending,
       Size = request.Size,
       Sha256 = request.Sha256,
@@ -169,7 +169,7 @@ public static partial class ResourceEndpointRouteBuilderExtensions
       resources.RemoveAt(pageSize);
     }
 
-    return TypedResults.Ok(new ResourcePageHttpResponse([.. resources.Select(ResourceHttpResponse.From)], nextAfter));
+    return TypedResults.Ok(new ResourcePageHttpResponse([.. resources.Select(resource => ResourceHttpResponse.From(resource))], nextAfter));
   }
 
   private static async Task<Results<Ok<ResourceHttpResponse>, NotFound>> GetAsync(
@@ -179,7 +179,7 @@ public static partial class ResourceEndpointRouteBuilderExtensions
   {
     TagResource(resourceId);
     var resource = await dbContext.Resources.AsNoTracking().SingleOrDefaultAsync(r => r.Id == resourceId, ct);
-    return resource is null ? TypedResults.NotFound() : TypedResults.Ok(ResourceHttpResponse.From(resource));
+    return resource is null ? TypedResults.NotFound() : TypedResults.Ok(ResourceHttpResponse.From(resource, withFiles: true));
   }
 
   private static async Task<Results<Ok<ResourceUploadHttpResponse>, NotFound, ProblemHttpResult>> RenewUploadAsync(
@@ -273,7 +273,7 @@ public static partial class ResourceEndpointRouteBuilderExtensions
         detail: $"Resource {resourceId} is '{resource.Status}'.");
     }
 
-    var name = resource.Kind == ResourceKindNames.Directory ? $"{resource.Name}.tar" : resource.Name;
+    var name = $"{resource.Name}.tar";
     var url = await storage.PresignAsync(
       ResourceObjects.KeyOf(resourceId),
       StorageAccess.Read,

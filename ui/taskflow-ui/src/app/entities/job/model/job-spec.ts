@@ -14,15 +14,17 @@ import type { RetryHttpRequest } from '@core/api/generated/models/retry-http-req
 import type { SubmitJobHttpRequest } from '@core/api/generated/models/submit-job-http-request';
 import type { FormatNumber } from '@shared/format/number';
 import type { JobHttpResponse } from '@core/api/generated/models/job-http-response';
-import type { ResourceKind } from '@entities/resource/model/resource';
 import {
   MAX_INPUTS,
   MAX_OUTPUTS,
   OUTPUT_NAME_PATTERN,
   type PathProblem,
-  defaultInputPath,
+  DEFAULT_INPUT_DIRECTORY,
+  baseName,
+  firstFileConflict,
   pathProblem,
   pathsOverlap,
+  under,
 } from '@entities/resource/model/resource-paths';
 import { DESCRIPTION_MAX_LENGTH, MAX_TAGS, NAME_MAX_LENGTH } from './job-tags';
 
@@ -52,7 +54,7 @@ export interface JobRetry {
 export interface JobInputSpec {
   readonly resourceId: string;
   readonly name: string;
-  readonly kind: ResourceKind;
+  readonly files: readonly string[] | null;
   readonly path: string | null;
 }
 
@@ -76,7 +78,7 @@ export interface JobSpec {
 export interface JobInputDraft {
   resourceId: string;
   name: string;
-  kind: ResourceKind;
+  files: readonly string[] | null;
   path: string;
 }
 
@@ -121,9 +123,9 @@ export function defaultJobSpecDraft(command = ''): JobSpecDraft {
   };
 }
 
-export function inputPathOf(input: Pick<JobInputDraft, 'name' | 'path'>): string {
+export function inputPathOf(input: Pick<JobInputDraft, 'path'>): string {
   const path = input.path.trim();
-  return path === '' ? defaultInputPath(input.name) : path;
+  return path === '' ? DEFAULT_INPUT_DIRECTORY : path;
 }
 
 const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
@@ -178,7 +180,7 @@ export function draftToSpec(draft: JobSpecDraft): JobSpec {
       return {
         resourceId: input.resourceId,
         name: input.name,
-        kind: input.kind,
+        files: input.files,
         path: path === '' ? null : path,
       };
     }),
@@ -221,7 +223,7 @@ export function cloneSpec(job: ClonableJob, now: number): JobSpec {
             {
               resourceId: input.resourceId,
               name: input.resource?.name ?? input.resourceId,
-              kind: input.resource?.kind === 'directory' ? 'directory' : 'file',
+              files: input.resource?.files ?? null,
               path: input.path,
             },
           ]
@@ -255,7 +257,7 @@ export function specToDraft(spec: JobSpec): JobSpecDraft {
     inputs: spec.inputs.map((input) => ({
       resourceId: input.resourceId,
       name: input.name,
-      kind: input.kind,
+      files: input.files,
       path: input.path ?? '',
     })),
     outputs: spec.outputs.map((output) => ({ ...output })),
@@ -341,15 +343,14 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
         message: $localize`:@@jobSpec.inputs.tooMany:Не больше ${MAX_INPUTS}:max: входов.`,
       };
     }
-    const paths = inputs.map(inputPathOf);
-    const clash = paths.find((path, index) =>
-      paths.some((other, at) => at < index && pathsOverlap(path, other)),
+    const clash = firstFileConflict(
+      inputs.flatMap((input) => (input.files ?? []).map((file) => under(inputPathOf(input), file))),
     );
-    return clash === undefined
+    return clash === null
       ? undefined
       : {
-          kind: 'inputsOverlap',
-          message: $localize`:@@jobSpec.inputs.overlap:Пути входов пересекаются: ${clash}:path:.`,
+          kind: 'inputsConflict',
+          message: $localize`:@@jobSpec.inputs.conflict:Два входа кладут ${clash}:path: в рабочий каталог — или один как файл, а другой как папку. Задайте одному из них другой путь.`,
         };
   });
 
@@ -380,6 +381,16 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
         message: $localize`:@@jobSpec.outputs.duplicate:Два выхода с именем ${duplicate}:name:.`,
       };
     }
+    const bases = outputs
+      .map((output) => baseName(output.path.trim()))
+      .filter((base) => base !== '');
+    const sameBase = bases.find((base, index) => bases.indexOf(base) !== index);
+    if (sameBase !== undefined) {
+      return {
+        kind: 'outputsSameName',
+        message: $localize`:@@jobSpec.outputs.sameName:Два выхода заканчиваются на ${sameBase}:name:: выход упаковывается под своим именем, имена должны различаться.`,
+      };
+    }
     const inputPaths = valueOf(spec.inputs).map(inputPathOf);
     const clash = outputs
       .map((output) => output.path.trim())
@@ -388,7 +399,7 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
       ? undefined
       : {
           kind: 'outputOverlapsInput',
-          message: $localize`:@@jobSpec.outputs.overlap:Путь выхода ${clash}:path: пересекается с путём входа.`,
+          message: $localize`:@@jobSpec.outputs.overlap:Путь выхода ${clash}:path: пересекается с каталогом входа.`,
         };
   });
 

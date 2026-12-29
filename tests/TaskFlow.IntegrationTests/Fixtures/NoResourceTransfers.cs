@@ -5,8 +5,8 @@ namespace TaskFlow.IntegrationTests.Fixtures;
 
 internal sealed class NoResourceTransfers : IResourceTransfers
 {
-  public Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct) =>
-    Task.FromResult<string?>(null);
+  public Task<InputsProblem?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct) =>
+    Task.FromResult<InputsProblem?>(null);
 
   public Task<IReadOnlyList<UploadedOutput>> UploadOutputsAsync(IReadOnlyList<OutputUpload> outputs, string workdir, CancellationToken ct) =>
     Task.FromResult<IReadOnlyList<UploadedOutput>>([]);

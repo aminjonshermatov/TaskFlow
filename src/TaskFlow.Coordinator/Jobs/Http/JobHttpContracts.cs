@@ -137,22 +137,14 @@ public sealed record SubmitJobHttpRequest(
     List<string> paths = [];
     for (var i = 0; i < inputList.Length; i++)
     {
-      var input = inputList[i];
-      if (input.Path is null)
-      {
-        continue;
-      }
-      if (ResourcePaths.Error("Path", input.Path) is { } pathError)
+      var path = inputList[i].Path ?? ResourcePaths.DefaultInputDirectory;
+      if (ResourcePaths.Error("Path", path) is { } pathError)
       {
         errors[$"{prefix}Inputs[{i}].Path"] = [pathError];
       }
-      else if (paths.FirstOrDefault(other => ResourcePaths.Overlap(other, input.Path)) is { } other)
-      {
-        errors[$"{prefix}Inputs[{i}].Path"] = [$"Path '{input.Path}' overlaps the input path '{other}'."];
-      }
       else
       {
-        paths.Add(input.Path);
+        paths.Add(path);
       }
     }
 
@@ -162,6 +154,7 @@ public sealed record SubmitJobHttpRequest(
       errors[$"{prefix}Outputs"] = [$"A job has at most {ResourceLimits.MaxOutputsPerJob} outputs."];
     }
     HashSet<string> names = new(StringComparer.Ordinal);
+    HashSet<string> baseNames = new(StringComparer.Ordinal);
     for (var i = 0; i < outputList.Length; i++)
     {
       var output = outputList[i];
@@ -179,7 +172,11 @@ public sealed record SubmitJobHttpRequest(
       }
       else if (paths.FirstOrDefault(other => ResourcePaths.Overlap(other, output.Path)) is { } other)
       {
-        errors[$"{prefix}Outputs[{i}].Path"] = [$"Path '{output.Path}' overlaps the input path '{other}'."];
+        errors[$"{prefix}Outputs[{i}].Path"] = [$"Path '{output.Path}' overlaps the input directory '{other}'."];
+      }
+      else if (!baseNames.Add(ResourcePaths.BaseName(output.Path)))
+      {
+        errors[$"{prefix}Outputs[{i}].Path"] = [$"Another output also ends with '{ResourcePaths.BaseName(output.Path)}'; an output is packed under its own name, so these names must differ."];
       }
     }
   }
@@ -299,7 +296,7 @@ public sealed record JobHttpResponse(
     {
       Description = job.Description,
       Attempts = [.. job.Attempts.OrderBy(attempt => attempt.Attempt).Select(JobAttemptHttpResponse.FromDomain)],
-      Inputs = [.. job.Inputs.OrderBy(input => input.Path, StringComparer.Ordinal).Select(input => InputOf(input, inputsById))],
+      Inputs = [.. job.Inputs.OrderBy(input => input.Ordinal).Select(input => InputOf(input, inputsById))],
       Outputs = [.. job.Outputs.Select(output => new JobOutputHttpResponse(
         output.Name,
         output.Path,
@@ -316,7 +313,7 @@ public sealed record JobHttpResponse(
       input.ParentKey,
       input.OutputName,
       input.ParentStatus,
-      input.ResourceId is { } id && resources.TryGetValue(id, out var resource) ? ResourceHttpResponse.From(resource) : null);
+      input.ResourceId is { } id && resources.TryGetValue(id, out var resource) ? ResourceHttpResponse.From(resource, withFiles: true) : null);
 }
 
 public sealed record JobAttemptHttpResponse(

@@ -1,16 +1,25 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input } from '@angular/core';
 import { type FieldTree, FormField } from '@angular/forms/signals';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
-import { type Resource, resourceKind } from '@entities/resource/model/resource';
-import { MAX_INPUTS, MAX_OUTPUTS, defaultInputPath } from '@entities/resource/model/resource-paths';
+import type { Resource } from '@entities/resource/model/resource';
+import {
+  DEFAULT_INPUT_DIRECTORY,
+  MAX_INPUTS,
+  MAX_OUTPUTS,
+} from '@entities/resource/model/resource-paths';
+import { Api } from '@core/api/generated/api';
+import { getResource } from '@core/api/generated/fn/resources/get-resource';
+import { BACKGROUND_REQUEST } from '@core/http/request-options';
+import { NumberPipe } from '@shared/format/number.pipe';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ResourcePicker } from '@entities/resource/ui/resource-picker';
 import { FieldErrors } from '@shared/forms/field-errors';
 import type { JobSpecDraft } from '../model/job-spec';
 
 @Component({
   selector: 'tf-job-resources-fields',
-  imports: [FieldErrors, FormField, MatButton, MatIcon, MatIconButton, ResourcePicker],
+  imports: [FieldErrors, FormField, MatButton, MatIcon, MatIconButton, NumberPipe, ResourcePicker],
   host: { class: 'tf-job-resources-fields' },
   template: `
     <section class="tf-job-resources-fields__block" [attr.aria-labelledby]="idPrefix() + '-inputs'">
@@ -23,19 +32,29 @@ import type { JobSpecDraft } from '../model/job-spec';
       </h2>
       @for (item of spec().inputs; track $index; let index = $index) {
         <div class="tf-job-resources-fields__row tf-job-resources-fields__row--input">
-          <mat-icon
-            [svgIcon]="item.kind().value() === 'directory' ? 'tf:folder' : 'tf:description'"
-          />
+          <mat-icon svgIcon="tf:inventory_2" />
           <span class="tf-job-resources-fields__name" [title]="item.name().value()">{{
             item.name().value()
           }}</span>
+          @if (item.files().value(); as files) {
+            <span
+              class="tf-job-resources-fields__count"
+              i18n="@@jobSpec.input.files"
+              >{files.length, plural,
+                one {{{ files.length | tfNumber }} файл}
+                few {{{ files.length | tfNumber }} файла}
+                many {{{ files.length | tfNumber }} файлов}
+                other {{{ files.length | tfNumber }} файла}
+              }</span
+            >
+          }
           <input
             class="tf-job-resources-fields__path tf-mono"
             type="text"
             spellcheck="false"
             i18n-aria-label="@@jobSpec.input.path"
             aria-label="Путь входа"
-            [placeholder]="defaultPath(item.name().value())"
+            [placeholder]="defaultPath"
             [formField]="item.path"
             [attr.aria-describedby]="idPrefix() + '-input-' + index"
           />
@@ -63,7 +82,7 @@ import type { JobSpecDraft } from '../model/job-spec';
       />
       <tf-field-errors [field]="spec().inputs" [id]="idPrefix() + '-inputs-errors'" />
       <p class="tf-job-resources-fields__hint" i18n="@@jobSpec.inputs.hint">
-        Без пути вход ляжет в inputs/имя-ресурса. Входы скачиваются до старта команды и доступны
+        Без пути файлы ресурса распакуются в inputs/. Входы скачиваются до старта команды и доступны
         только на чтение; список — в $TASKFLOW_INPUTS.
       </p>
     </section>
@@ -185,6 +204,11 @@ import type { JobSpecDraft } from '../model/job-spec';
       }
     }
 
+    .tf-job-resources-fields__count {
+      color: var(--mat-sys-on-surface-variant);
+      white-space: nowrap;
+    }
+
     .tf-job-resources-fields__path {
       flex: 1 1 12rem;
     }
@@ -212,15 +236,38 @@ export class JobResourcesFields {
   protected readonly outputsFull = computed(
     () => this.spec().outputs().value().length >= MAX_OUTPUTS,
   );
-  protected readonly defaultPath = defaultInputPath;
+  protected readonly defaultPath = DEFAULT_INPUT_DIRECTORY;
+
+  private readonly api = inject(Api);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected addInput(resource: Resource): void {
     this.spec()
       .inputs()
       .value.update((inputs) => [
         ...inputs,
-        { resourceId: resource.id, name: resource.name, kind: resourceKind(resource), path: '' },
+        { resourceId: resource.id, name: resource.name, files: resource.files, path: '' },
       ]);
+    if (resource.files !== null) {
+      return;
+    }
+    this.api
+      .invoke(getResource, { resourceId: resource.id }, BACKGROUND_REQUEST)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (loaded) => {
+          this.spec()
+            .inputs()
+            .value.update((inputs) =>
+              inputs.map((input) =>
+                input.resourceId === loaded.id && input.files === null
+                  ? { ...input, files: loaded.files }
+                  : input,
+              ),
+            );
+        },
+        error: () => undefined,
+      });
   }
 
   protected removeInput(index: number): void {

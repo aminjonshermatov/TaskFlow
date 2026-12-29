@@ -317,10 +317,9 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("job_id");
 
-                    b.Property<string>("Path")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("path");
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
 
                     b.Property<string>("OutputName")
                         .HasMaxLength(64)
@@ -337,11 +336,17 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("parent_status");
 
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("path");
+
                     b.Property<Guid?>("ResourceId")
                         .HasColumnType("uuid")
                         .HasColumnName("resource_id");
 
-                    b.HasKey("JobId", "Path")
+                    b.HasKey("JobId", "Ordinal")
                         .HasName("pk_job_inputs");
 
                     b.HasIndex("ResourceId")
@@ -584,11 +589,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
-                    b.Property<string>("Kind")
+                    b.PrimitiveCollection<List<string>>("Files")
                         .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasColumnName("kind");
+                        .HasColumnType("text[]")
+                        .HasColumnName("files");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -630,8 +634,6 @@ namespace TaskFlow.Persistence.Migrations
                     b.ToTable("resources", null, t =>
                         {
                             t.HasCheckConstraint("ck_resources_created_by", "(created_by_kind = 'user' and created_by_job_id is null and created_by_attempt is null and output_name is null) or (created_by_kind = 'job' and created_by_job_id is not null and created_by_attempt is not null and output_name is not null)");
-
-                            t.HasCheckConstraint("ck_resources_kind", "kind in ('file', 'directory')");
 
                             t.HasCheckConstraint("ck_resources_status", "status in ('pending', 'ready', 'failed')");
                         });

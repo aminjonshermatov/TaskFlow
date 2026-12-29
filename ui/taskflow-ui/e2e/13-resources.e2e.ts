@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
+import { addResource, untar } from './resources';
 
 const SIZE_100_MIB = 100 * 1024 * 1024;
 const LONG_TASK_BUDGET_MS = 200;
@@ -56,8 +57,7 @@ test('a 100 MiB file uploads from the browser with progress and downloads with t
   writeFileSync(path, content);
   await watchLongTasks(page);
 
-  await page.goto('/resources');
-  await page.locator('.tf-resources__picker').first().setInputFiles(path);
+  await addResource(page, { files: [path] });
 
   const upload = page.locator('.tf-resources__uploading', { hasText: name });
   await expect(upload).toBeVisible();
@@ -66,27 +66,31 @@ test('a 100 MiB file uploads from the browser with progress and downloads with t
   await expect(row(page, name).locator('.tf-resources__status--ready')).toBeVisible();
 
   expect(await longestTask(page)).toBeLessThan(LONG_TASK_BUDGET_MS);
-  const downloaded = await download(page, name);
+  const downloaded = untar(await download(page, name)).get(name) ?? Buffer.alloc(0);
   expect(createHash('sha256').update(downloaded).digest('hex')).toBe(
     createHash('sha256').update(content).digest('hex'),
   );
 });
 
-test('a directory uploads as a tar of its content', async ({ page }) => {
+test('files and a folder upload as one resource with the folder under its name', async ({
+  page,
+}) => {
   const name = `site-${String(Date.now())}`;
   const root = join(dir, name);
   mkdirSync(join(root, 'assets'), { recursive: true });
   writeFileSync(join(root, 'index.html'), '<h1>hi</h1>');
   writeFileSync(join(root, 'assets', 'app.js'), 'console.log(1);');
 
-  await page.goto('/resources');
-  await page.locator('.tf-resources__picker').nth(1).setInputFiles(root);
+  const readme = join(dir, `readme-${String(Date.now())}.md`);
+  writeFileSync(readme, '# hi');
+  await addResource(page, { files: [readme], folder: root }, name);
 
   await expect(row(page, name).locator('.tf-resources__status--ready')).toBeVisible({
     timeout: 30_000,
   });
-  const tar = (await download(page, name)).toString('latin1');
-  expect(tar).toContain('assets/app.js');
-  expect(tar).toContain('index.html');
-  expect(tar).toContain('console.log(1);');
+  const entries = untar(await download(page, name));
+  expect([...entries.keys()].sort()).toEqual(
+    [`${name}/assets/app.js`, `${name}/index.html`, basename(readme)].sort(),
+  );
+  expect(entries.get(`${name}/assets/app.js`)?.toString()).toBe('console.log(1);');
 });

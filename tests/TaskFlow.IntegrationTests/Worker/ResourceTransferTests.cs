@@ -71,24 +71,29 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
   }
 
   [Fact]
-  public async Task Inputs_are_in_place_and_read_only_and_outputs_are_uploaded_after_a_failed_command()
+  public async Task Inputs_unpack_into_their_directories_read_only_and_outputs_are_packed_under_their_names()
   {
-    var file = await StoreAsync(Encoding.UTF8.GetBytes("id,value\n1,42\n"));
-    var directory = await StoreAsync(Tar(("a.txt", "alpha"), ("nested/b.txt", "beta")));
+    var data = await StoreAsync(Tar(("data.csv", "id,value\n1,42\n")));
+    var site = await StoreAsync(Tar(("site/index.html", "<h1>"), ("site/assets/a.js", "js")));
+    var config = await StoreAsync(Tar(("app.yaml", "k: v")));
     var report = await OutputAsync("report", "out/report.txt");
     var dist = await OutputAsync("dist", "dist");
     var request = NewRequest(
       """
-      cat inputs/data.csv
-      cat inputs/dir/a.txt inputs/dir/nested/b.txt; echo
-      echo x > inputs/data.csv 2>/dev/null || echo file-ro
-      touch inputs/dir/new 2>/dev/null || echo dir-ro
+      cat inputs/data.csv inputs/site/index.html inputs/site/assets/a.js cfg/app.yaml; echo
+      echo x > inputs/data.csv 2>/dev/null || echo input-ro
+      touch cfg/new 2>/dev/null || echo dir-ro
       cp "$TASKFLOW_INPUTS" manifest.json
       mkdir -p out dist/sub && echo done > out/report.txt && echo one > dist/sub/one.txt
       exit 3
       """) with
     {
-      Inputs = [await InputAsync(file, "inputs/data.csv", ResourceKind.File, "data.csv"), await InputAsync(directory, "inputs/dir", ResourceKind.Directory)],
+      Inputs =
+      [
+        await InputAsync(data, "inputs", ["data.csv"], "data"),
+        await InputAsync(site, "inputs", ["site/index.html", "site/assets/a.js"]),
+        await InputAsync(config, "cfg", ["app.yaml"]),
+      ],
       Outputs = [report, dist, await OutputAsync("missing", "nope")],
     };
     var sink = new CollectingOutputSink();
@@ -96,45 +101,65 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
 
     var result = await CreateRunner(dir => manifest = File.ReadAllText(Path.Combine(dir, "manifest.json"))).RunAsync(request, sink, Ct);
 
-    Assert.Equal(JobResult.Failed, result.Result);
-    Assert.Equal(3, result.ExitCode);
-    Assert.Null(result.InputsError);
-    Assert.Equal(["id,value", "1,42", "alphabeta", "file-ro", "dir-ro"], sink.Stdout);
+    Assert.Equal((JobResult.Failed, 3, (string?)null), (result.Result, result.ExitCode, result.InputsError));
+    Assert.Equal(["id,value", "1,42", "<h1>jsk: v", "input-ro", "dir-ro"], sink.Stdout);
     using (var json = JsonDocument.Parse(manifest!))
     {
-      var first = json.RootElement[0];
-      Assert.Equal("inputs/data.csv", first.GetProperty("path").GetString());
-      Assert.Equal("data.csv", first.GetProperty("name").GetString());
-      Assert.Equal("directory", json.RootElement[1].GetProperty("kind").GetString());
+      Assert.Equal(["cfg", "inputs", "inputs"], json.RootElement.EnumerateArray().Select(entry => entry.GetProperty("path").GetString()));
+      Assert.Equal("data", json.RootElement[1].GetProperty("name").GetString());
+      Assert.Equal(["site/index.html", "site/assets/a.js"], json.RootElement[2].GetProperty("files").EnumerateArray().Select(file => file.GetString()));
     }
 
     Assert.Equal(["dist", "report"], result.Outputs!.Select(o => o.Name).Order());
     var uploadedReport = result.Outputs!.Single(o => o.Name == "report");
     Assert.Null(uploadedReport.Error);
-    Assert.Equal(ResourceKind.File, uploadedReport.Kind);
+    Assert.Equal(["report.txt"], uploadedReport.Files);
     var reportBytes = await ReadAsync(report.ResourceId);
-    Assert.Equal("done\n", Encoding.UTF8.GetString(reportBytes));
+    Assert.Equal(["report.txt: done"], await TarEntriesAsync(reportBytes));
     Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(reportBytes)), uploadedReport.Sha256);
     Assert.Equal(reportBytes.Length, uploadedReport.Size);
 
     var uploadedDist = result.Outputs!.Single(o => o.Name == "dist");
-    Assert.Equal(ResourceKind.Directory, uploadedDist.Kind);
-    Assert.Equal(["sub/one.txt: one"], await TarEntriesAsync(await ReadAsync(dist.ResourceId)));
+    Assert.Equal(["dist/sub/one.txt"], uploadedDist.Files);
+    Assert.Equal(["dist/sub/one.txt: one"], await TarEntriesAsync(await ReadAsync(dist.ResourceId)));
+  }
+
+  [Fact]
+  public async Task Inputs_whose_files_collide_fail_without_downloading()
+  {
+    var first = await StoreAsync(Tar(("config.yaml", "a")));
+    var second = await StoreAsync(Tar(("config.yaml", "b")));
+    var request = NewRequest("echo SHOULD-NOT-RUN") with
+    {
+      Inputs =
+      [
+        await InputAsync(first, "inputs", ["config.yaml"]),
+        (await InputAsync(second, "inputs", ["config.yaml"])) with { Url = new Uri("http://127.0.0.1:9/never") },
+      ],
+    };
+    var sink = new CollectingOutputSink();
+
+    var result = await CreateRunner().RunAsync(request, sink, Ct);
+
+    Assert.True(result.InputsConflict);
+    Assert.Contains("inputs/config.yaml", result.InputsError);
+    Assert.Empty(sink.Stdout);
   }
 
   [Fact]
   public async Task Input_with_another_sha256_is_not_run()
   {
-    var key = await StoreAsync(Encoding.UTF8.GetBytes("real"));
+    var key = await StoreAsync(Tar(("in.txt", "real")));
     var request = NewRequest("echo SHOULD-NOT-RUN") with
     {
-      Inputs = [await InputAsync(key, "in.txt", ResourceKind.File) with { Sha256 = new string('0', 64) }],
+      Inputs = [await InputAsync(key, "inputs", ["in.txt"]) with { Sha256 = new string('0', 64) }],
     };
     var sink = new CollectingOutputSink();
 
     var result = await CreateRunner().RunAsync(request, sink, Ct);
 
     Assert.Contains("SHA-256", result.InputsError);
+    Assert.False(result.InputsConflict);
     Assert.Empty(sink.Stdout);
   }
 
@@ -142,7 +167,7 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
   public async Task Directory_input_with_an_entry_outside_it_is_not_run()
   {
     var key = await StoreAsync(Tar(("../escape.txt", "x")));
-    var request = NewRequest("echo SHOULD-NOT-RUN") with { Inputs = [await InputAsync(key, "inputs/dir", ResourceKind.Directory)] };
+    var request = NewRequest("echo SHOULD-NOT-RUN") with { Inputs = [await InputAsync(key, "inputs", ["escape.txt"])] };
     var sink = new CollectingOutputSink();
 
     var result = await CreateRunner().RunAsync(request, sink, Ct);
@@ -175,8 +200,8 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
     return id;
   }
 
-  private async Task<InputDownload> InputAsync(Guid id, string path, ResourceKind kind, string? name = null) =>
-    new(id, path, kind, _stored[id], await Storage.PresignAsync(KeyOf(id), StorageAccess.Read, ValidFor), name);
+  private async Task<InputDownload> InputAsync(Guid id, string path, string[] files, string? name = null) =>
+    new(id, path, _stored[id], await Storage.PresignAsync(KeyOf(id), StorageAccess.Read, ValidFor), files, name);
 
   private async Task<OutputUpload> OutputAsync(string name, string path)
   {
@@ -234,7 +259,7 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
 
   private sealed class Peek(IResourceTransfers inner, Action<string> peek) : IResourceTransfers
   {
-    public Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct) =>
+    public Task<InputsProblem?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct) =>
       inner.DownloadInputsAsync(inputs, missing, workdir, ct);
 
     public Task<IReadOnlyList<UploadedOutput>> UploadOutputsAsync(IReadOnlyList<OutputUpload> outputs, string workdir, CancellationToken ct)

@@ -1,4 +1,5 @@
 using System.Formats.Tar;
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -13,7 +14,7 @@ namespace TaskFlow.Worker.Resources;
 
 internal interface IResourceTransfers
 {
-  Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct);
+  Task<InputsProblem?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct);
 
   Task<IReadOnlyList<UploadedOutput>> UploadOutputsAsync(IReadOnlyList<OutputUpload> outputs, string workdir, CancellationToken ct);
 }
@@ -31,52 +32,84 @@ internal sealed partial class ResourceTransfers(
 
   private readonly ResourceTransferOptions _options = options.Value;
 
-  public async Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct)
+  public async Task<InputsProblem?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct)
   {
+    if (ConflictOf(inputs, workdir) is { } conflict)
+    {
+      LogInputsConflict(conflict.Message);
+      return conflict;
+    }
+
     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
     timeout.CancelAfter(_options.DownloadTimeout);
     var scratch = ScratchOf(workdir);
     try
     {
-      await Parallel.ForEachAsync(
-        inputs,
+      Directory.CreateDirectory(scratch);
+      await Parallel.ForAsync(
+        0,
+        inputs.Count,
         new ParallelOptions { MaxDegreeOfParallelism = _options.TransferConcurrency, CancellationToken = timeout.Token },
-        async (input, token) =>
+        async (index, token) =>
         {
-          var target = Inside(workdir, input.Path);
-          Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-          if (input.Kind == ResourceKind.File)
-          {
-            await DownloadToAsync(input, target, token);
-          }
-          else
-          {
-            Directory.CreateDirectory(scratch);
-            var archive = Path.Combine(scratch, $"{input.ResourceId}.tar");
-            await DownloadToAsync(input, archive, token);
-            Directory.CreateDirectory(target);
-            await TarFile.ExtractToDirectoryAsync(archive, target, overwriteFiles: false, token);
-            File.Delete(archive);
-          }
+          await DownloadToAsync(inputs[index], ArchiveOf(scratch, index), token);
           metrics.Transfer(WorkerMetrics.Download, WorkerMetrics.TransferOk);
         });
-
-      await WriteManifestAsync(inputs, missing, workdir, timeout.Token);
-      return null;
     }
     catch (Exception exception) when (IsTransferError(exception) || (exception is OperationCanceledException && !ct.IsCancellationRequested))
     {
+      DeleteScratch(scratch);
       metrics.Transfer(WorkerMetrics.Download, WorkerMetrics.TransferFailed);
       LogDownloadFailed(exception);
-      return exception is OperationCanceledException
-        ? $"Inputs were not downloaded within {_options.DownloadTimeout}."
-        : $"Inputs were not downloaded: {exception.Message}";
+      return new InputsProblem(
+        exception is OperationCanceledException
+          ? $"Inputs were not downloaded within {_options.DownloadTimeout}."
+          : $"Inputs were not downloaded: {exception.Message}",
+        Conflict: false);
+    }
+
+    try
+    {
+      for (var index = 0; index < inputs.Count; index++)
+      {
+        var target = Inside(workdir, inputs[index].Path);
+        Directory.CreateDirectory(target);
+        await TarFile.ExtractToDirectoryAsync(ArchiveOf(scratch, index), target, overwriteFiles: false, timeout.Token);
+      }
+      await WriteManifestAsync(inputs, missing, workdir, timeout.Token);
+      return null;
+    }
+    catch (Exception exception) when (IsTransferError(exception))
+    {
+      LogInputsConflict(exception.Message);
+      return new InputsProblem($"Inputs were not unpacked: {exception.Message}", Conflict: true);
     }
     finally
     {
       DeleteScratch(scratch);
     }
   }
+
+  private static InputsProblem? ConflictOf(IReadOnlyList<InputDownload> inputs, string workdir)
+  {
+    try
+    {
+      foreach (var input in inputs)
+      {
+        Inside(workdir, input.Path);
+      }
+    }
+    catch (InvalidDataException exception)
+    {
+      return new InputsProblem(exception.Message, Conflict: true);
+    }
+    var conflict = ResourceFiles.FirstConflict(inputs.SelectMany(input => input.Files.Select(file => ResourceFiles.Under(input.Path, file))));
+    return conflict is null
+      ? null
+      : new InputsProblem($"Two inputs put '{conflict}' into the working directory, or one as a file and another as a directory.", Conflict: true);
+  }
+
+  private static string ArchiveOf(string scratch, int index) => Path.Combine(scratch, $"input-{index.ToString(CultureInfo.InvariantCulture)}.tar");
 
   public async Task<IReadOnlyList<UploadedOutput>> UploadOutputsAsync(IReadOnlyList<OutputUpload> outputs, string workdir, CancellationToken ct)
   {
@@ -101,35 +134,44 @@ internal sealed partial class ResourceTransfers(
 
   private async Task<UploadedOutput?> UploadOneAsync(OutputUpload output, string workdir, string scratch, CancellationToken ct)
   {
-    var kind = ResourceKind.File;
     try
     {
       var source = Inside(workdir, output.Path);
-      string file;
-      if (File.Exists(source) && new FileInfo(source).LinkTarget is null)
+      var isFile = File.Exists(source) && new FileInfo(source).LinkTarget is null;
+      var isDirectory = !isFile && Directory.Exists(source) && new DirectoryInfo(source).LinkTarget is null;
+      if (!isFile && !isDirectory)
       {
-        file = source;
+        return Path.Exists(source)
+          ? Failed(output, "The output is a symbolic link; outputs must be regular files or directories.")
+          : null;
       }
-      else if (Directory.Exists(source) && new DirectoryInfo(source).LinkTarget is null)
+
+      Directory.CreateDirectory(scratch);
+      var file = Path.Combine(scratch, $"{output.ResourceId}.tar");
+      if (isFile)
       {
-        kind = ResourceKind.Directory;
-        Directory.CreateDirectory(scratch);
-        file = Path.Combine(scratch, $"{output.ResourceId}.tar");
-        await TarFile.CreateFromDirectoryAsync(source, file, includeBaseDirectory: false, ct);
-      }
-      else if (Path.Exists(source))
-      {
-        return Failed(output, kind, "The output is a symbolic link; outputs must be regular files or directories.");
+        await using var archive = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, useAsync: true);
+        await using var writer = new TarWriter(archive, TarEntryFormat.Pax, leaveOpen: false);
+        await writer.WriteEntryAsync(source, Path.GetFileName(source), ct);
       }
       else
       {
-        return null;
+        await TarFile.CreateFromDirectoryAsync(source, file, includeBaseDirectory: true, ct);
       }
 
       var size = new FileInfo(file).Length;
       if (size > _options.MaxSizeBytes)
       {
-        return Failed(output, kind, $"The output is {size} bytes; at most {_options.MaxSizeBytes} bytes are allowed.");
+        return Failed(output, $"The output is {size} bytes; at most {_options.MaxSizeBytes} bytes are allowed.");
+      }
+      var files = await FilesOfAsync(file, ct);
+      if (files.Count > ResourceLimits.MaxFiles)
+      {
+        return Failed(output, $"The output has {files.Count} files; at most {ResourceLimits.MaxFiles} are allowed.");
+      }
+      if (files.Count == 0)
+      {
+        return Failed(output, "The output directory has no files.");
       }
 
       var sha256 = await Sha256HexAsync(file, ct);
@@ -142,13 +184,13 @@ internal sealed partial class ResourceTransfers(
         response.EnsureSuccessStatusCode();
       }
       metrics.Transfer(WorkerMetrics.Upload, WorkerMetrics.TransferOk, size);
-      return new UploadedOutput(output.Name, output.ResourceId, kind, size, sha256, null);
+      return new UploadedOutput(output.Name, output.ResourceId, size, sha256, files, null);
     }
     catch (Exception exception) when (IsTransferError(exception) || exception is OperationCanceledException)
     {
       metrics.Transfer(WorkerMetrics.Upload, WorkerMetrics.TransferFailed);
       LogUploadFailed(exception, output.Name);
-      return Failed(output, kind, exception is OperationCanceledException
+      return Failed(output, exception is OperationCanceledException
         ? $"The output was not uploaded within {_options.UploadTimeout}."
         : $"The output was not uploaded: {exception.Message}");
     }
@@ -205,7 +247,7 @@ internal sealed partial class ResourceTransfers(
         input.Path,
         input.ResourceId,
         input.Name,
-        input.Kind == ResourceKind.Directory ? "directory" : "file",
+        input.Files,
         input.Sha256,
         input.Parent?.ParentKey,
         input.Parent?.Output,
@@ -255,8 +297,23 @@ internal sealed partial class ResourceTransfers(
     }
   }
 
-  private static UploadedOutput Failed(OutputUpload output, ResourceKind kind, string error) =>
-    new(output.Name, output.ResourceId, kind, 0, "", error);
+  private static UploadedOutput Failed(OutputUpload output, string error) =>
+    new(output.Name, output.ResourceId, 0, "", [], error);
+
+  private static async Task<IReadOnlyList<string>> FilesOfAsync(string archive, CancellationToken ct)
+  {
+    List<string> files = [];
+    await using var stream = new FileStream(archive, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true);
+    await using var reader = new TarReader(stream);
+    while (await reader.GetNextEntryAsync(copyData: false, ct) is { } entry)
+    {
+      if (entry.EntryType is not (TarEntryType.Directory or TarEntryType.ExtendedAttributes or TarEntryType.GlobalExtendedAttributes))
+      {
+        files.Add(entry.Name.TrimEnd('/'));
+      }
+    }
+    return files;
+  }
 
   private static bool IsTransferError(Exception exception) =>
     exception is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException;
@@ -267,6 +324,9 @@ internal sealed partial class ResourceTransfers(
   [LoggerMessage(2, LogLevel.Warning, "Uploading output {Output} failed; it is reported as failed.")]
   private partial void LogUploadFailed(Exception exception, string output);
 
+  [LoggerMessage(4, LogLevel.Warning, "The inputs of the attempt conflict ({Reason}); the attempt fails without running the command.")]
+  private partial void LogInputsConflict(string reason);
+
   [LoggerMessage(3, LogLevel.Warning, "The transfer scratch directory {Path} was not deleted.")]
   private partial void LogScratchNotDeleted(Exception exception, string path);
 }
@@ -275,7 +335,7 @@ internal sealed record InputManifestEntry(
   string Path,
   Guid? ResourceId,
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name,
-  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Files,
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Sha256,
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParentKey,
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Output,
@@ -284,3 +344,5 @@ internal sealed record InputManifestEntry(
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(InputManifestEntry[]))]
 internal sealed partial class InputManifestJsonContext : JsonSerializerContext;
+
+internal sealed record InputsProblem(string Message, bool Conflict);

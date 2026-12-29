@@ -29,10 +29,12 @@ import {
   throwError,
 } from 'rxjs';
 import {
+  RESOURCE_MAX_FILES,
   RESOURCE_MAX_SIZE_BYTES,
   RESOURCE_NAME_MAX_LENGTH,
   type Resource,
 } from '../model/resource';
+import { firstFileConflict } from '../model/resource-paths';
 import type { PrepareSource } from './prepare-protocol';
 import { PrepareFailedError, ResourcePreparer } from './resource-preparer';
 
@@ -45,9 +47,14 @@ export const UPLOAD_MESSAGES = {
   tooLarge: $localize`:@@resourceUpload.tooLarge:Ресурс больше 1 ГиБ — такой не загрузить.`,
   nameTooLong: $localize`:@@resourceUpload.nameTooLong:Имя длиннее 100 символов — переименуйте файл или каталог.`,
   emptyDirectory: $localize`:@@resourceUpload.emptyDirectory:В каталоге нет файлов.`,
+  tooManyFiles: $localize`:@@resourceUpload.tooManyFiles:В ресурсе больше 10 000 файлов — такой не загрузить.`,
   prepareFailed: $localize`:@@resourceUpload.prepareFailed:Не удалось прочитать файл в браузере.`,
   storageRejected: $localize`:@@resourceUpload.storageRejected:Хранилище не приняло файл. Повторите загрузку.`,
 } as const;
+
+export function fileConflictMessage(path: string): string {
+  return $localize`:@@resourceUpload.conflict:Путь ${path}:path: выбран дважды или и как файл, и как папка.`;
+}
 
 export class UploadError extends Error {
   override readonly name = 'UploadError';
@@ -79,9 +86,7 @@ function rejected(message: string): Observable<never> {
 }
 
 function sourceSize(source: PrepareSource): number {
-  return source.kind === 'file'
-    ? source.file.size
-    : source.files.reduce((total, { file }) => total + file.size, 0);
+  return source.files.reduce((total, { file }) => total + file.size, 0);
 }
 
 @Injectable({ providedIn: 'root' })
@@ -95,8 +100,16 @@ export class ResourceUploader {
       if (source.name.length > RESOURCE_NAME_MAX_LENGTH) {
         return rejected(UPLOAD_MESSAGES.nameTooLong);
       }
-      if (source.kind === 'directory' && source.files.length === 0) {
+      if (source.files.length === 0) {
         return rejected(UPLOAD_MESSAGES.emptyDirectory);
+      }
+      if (source.files.length > RESOURCE_MAX_FILES) {
+        return rejected(UPLOAD_MESSAGES.tooManyFiles);
+      }
+      const paths = source.files.map(({ path }) => path);
+      const conflict = firstFileConflict(paths);
+      if (conflict !== null) {
+        return rejected(fileConflictMessage(conflict));
       }
       if (sourceSize(source) > RESOURCE_MAX_SIZE_BYTES) {
         return rejected(UPLOAD_MESSAGES.tooLarge);
@@ -118,7 +131,7 @@ export class ResourceUploader {
               {
                 body: {
                   name: source.name,
-                  kind: source.kind,
+                  files: paths,
                   size: event.blob.size,
                   sha256: event.sha256,
                   ttlDays,

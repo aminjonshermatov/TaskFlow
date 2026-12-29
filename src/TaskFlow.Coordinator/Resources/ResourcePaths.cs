@@ -6,7 +6,7 @@ namespace TaskFlow.Coordinator.Resources;
 
 public static partial class ResourcePaths
 {
-  public const string DefaultInputDirectory = "inputs";
+  public const string DefaultInputDirectory = ResourceLimits.DefaultInputPath;
 
   public static string? Error(string field, string? path)
   {
@@ -32,7 +32,7 @@ public static partial class ResourcePaths
   public static bool Overlap(string a, string b) =>
     a == b || a.StartsWith(b + "/", StringComparison.Ordinal) || b.StartsWith(a + "/", StringComparison.Ordinal);
 
-  public static string DefaultInputPath(string resourceName) => $"{DefaultInputDirectory}/{resourceName}";
+  public static string BaseName(string path) => path[(path.LastIndexOf('/') + 1)..];
 
   public static bool IsOutputName(string name) => OutputName().IsMatch(name);
 

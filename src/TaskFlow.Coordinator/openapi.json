@@ -1367,6 +1367,7 @@
       "CreateResourceHttpRequest": {
         "required": [
           "name",
+          "files",
           "size",
           "sha256"
         ],
@@ -1374,6 +1375,15 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "files": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "size": {
             "type": [
@@ -1383,12 +1393,6 @@
             "format": "int64"
           },
           "sha256": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "kind": {
             "type": [
               "null",
               "string"
@@ -2089,7 +2093,8 @@
         "required": [
           "id",
           "name",
-          "kind",
+          "fileCount",
+          "files",
           "status",
           "size",
           "sha256",
@@ -2106,8 +2111,18 @@
           "name": {
             "type": "string"
           },
-          "kind": {
-            "type": "string"
+          "fileCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "files": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "status": {
             "type": "string"

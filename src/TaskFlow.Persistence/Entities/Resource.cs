@@ -16,7 +16,6 @@ internal sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
         "(created_by_kind = 'user' and created_by_job_id is null and created_by_attempt is null and output_name is null)"
         + " or (created_by_kind = 'job' and created_by_job_id is not null and created_by_attempt is not null and output_name is not null)");
       table.HasCheckConstraint("ck_resources_status", "status in ('pending', 'ready', 'failed')");
-      table.HasCheckConstraint("ck_resources_kind", "kind in ('file', 'directory')");
     });
 
     builder.HasKey(resource => resource.Id);
@@ -27,7 +26,6 @@ internal sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
     builder.HasIndex(resource => resource.ExpiresAt);
 
     builder.Property(resource => resource.Name).HasMaxLength(ResourceLimits.NameMaxLength);
-    builder.Property(resource => resource.Kind).HasMaxLength(16);
     builder.Property(resource => resource.Status).HasMaxLength(16);
     builder.Property(resource => resource.CreatedByKind).HasMaxLength(16);
     builder.Property(resource => resource.OutputName).HasMaxLength(64);
@@ -39,10 +37,10 @@ public sealed class Resource
 {
   public Guid Id { get; set; }
   public string Name { get; set; } = null!;
-  public string Kind { get; set; } = null!;
   public string Status { get; set; } = null!;
   public long? Size { get; set; }
   public string? Sha256 { get; set; }
+  public List<string> Files { get; set; } = [];
 
   public string CreatedByKind { get; set; } = null!;
   public Guid? CreatedByJobId { get; set; }

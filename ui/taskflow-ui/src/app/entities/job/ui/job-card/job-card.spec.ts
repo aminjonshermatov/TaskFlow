@@ -126,7 +126,7 @@ describe('JobCard', () => {
           parentKey: 'build',
           output: 'dist',
           parentStatus: 'succeeded',
-          resource: resource('r-dist', { kind: 'directory' }),
+          resource: resource('r-dist', { fileCount: 3 }),
         },
         {
           path: 'inputs/data.csv',

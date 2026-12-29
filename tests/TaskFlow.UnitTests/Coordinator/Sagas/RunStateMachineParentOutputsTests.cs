@@ -75,12 +75,12 @@ public sealed class RunStateMachineParentOutputsTests
       Unblocked(h, run).Inputs);
     Assert.Equal(
       [
-        ("inputs/build/dist", Dist, "build", "dist", JobStatus.Succeeded),
-        ("inputs/test/coverage", (Guid?)null, "test", "coverage", JobStatus.Failed),
-        ("inputs/test/report", Report, "test", "report", JobStatus.Failed),
+        ("inputs/build", Dist, "build", "dist", JobStatus.Succeeded),
+        ("inputs/test", (Guid?)null, "test", "coverage", JobStatus.Failed),
+        ("inputs/test", Report, "test", "report", JobStatus.Failed),
       ],
       Job(h, run, "report").Inputs
-        .OrderBy(input => input.Path, StringComparer.Ordinal)
+        .OrderBy(input => input.Ordinal)
         .Select(input => (input.Path, input.ResourceId, input.ParentKey!, input.OutputName!, input.ParentStatus!)));
     Assert.Equal(
       [("coverage", null), ("dist", Dist), ("report", Report)],
@@ -156,6 +156,6 @@ public sealed class RunStateMachineParentOutputsTests
     Assert.Equal(run["report"], await h.Jobs.Exists(run["report"], m => m.Scheduled));
 
     var input = Assert.Single(Job(h, run, "report").Inputs);
-    Assert.Equal(("inputs/test/report", newReport, JobStatus.Succeeded), (input.Path, input.ResourceId, input.ParentStatus));
+    Assert.Equal(("inputs/test", newReport, JobStatus.Succeeded), (input.Path, input.ResourceId, input.ParentStatus));
   }
 }

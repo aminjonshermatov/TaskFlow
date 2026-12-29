@@ -39,4 +39,22 @@ describe('LogTerminal', () => {
     expect(tabs.every((tab) => tab.getAttribute('aria-controls') === panel?.id)).toBe(true);
     expect(panel?.getAttribute('aria-labelledby')).toBe(selected?.id);
   });
+
+  it('selects the newest attempt again after switching to another job with as many attempts', async () => {
+    const fixture = TestBed.createComponent(LogTerminal);
+    fixture.componentRef.setInput('jobId', '0194f3a2-0000-7000-8000-0000000000f1');
+    fixture.componentRef.setInput('currentAttempt', 1);
+    await fixture.whenStable();
+    const element = fixture.nativeElement as HTMLElement;
+    const selected = () =>
+      [...element.querySelectorAll<HTMLElement>('[role="tab"]')].map(
+        (tab) => tab.getAttribute('aria-selected') === 'true',
+      );
+    expect(selected()).toEqual([true]);
+
+    fixture.componentRef.setInput('jobId', '0194f3a2-0000-7000-8000-0000000000f2');
+    await fixture.whenStable();
+
+    expect(selected()).toEqual([true]);
+  });
 });

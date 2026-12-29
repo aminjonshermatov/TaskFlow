@@ -52,7 +52,7 @@ internal sealed class JobResources(
       .ToDictionaryAsync(resource => resource.Id, ct);
     List<InputDownload> inputs = [];
     List<MissingInput> missing = [];
-    foreach (var input in job.Inputs.OrderBy(input => input.Path, StringComparer.Ordinal))
+    foreach (var input in job.Inputs.OrderBy(input => input.Ordinal))
     {
       var parent = input.ParentKey is { } parentKey
         ? new ParentOrigin(parentKey, input.OutputName!, input.ParentStatus!)
@@ -60,7 +60,7 @@ internal sealed class JobResources(
       if (input.ResourceId is { } id && ready.TryGetValue(id, out var resource))
       {
         var url = await storage.PresignAsync(ResourceObjects.KeyOf(resource.Id), StorageAccess.Read, validFor);
-        inputs.Add(new InputDownload(resource.Id, input.Path, KindOf(resource.Kind), resource.Sha256!, url, resource.Name, parent));
+        inputs.Add(new InputDownload(resource.Id, input.Path, resource.Sha256!, url, resource.Files, resource.Name, parent));
       }
       else if (parent is not null)
       {
@@ -82,7 +82,6 @@ internal sealed class JobResources(
         {
           Id = Guid.CreateVersion7(now),
           Name = output.Name,
-          Kind = ResourceKindNames.File,
           Status = ResourceStatus.Pending,
           CreatedByKind = ResourceCreator.Job,
           CreatedByJobId = job.CorrelationId,
@@ -140,8 +139,14 @@ internal sealed class JobResources(
         continue;
       }
 
+      if (output.Files.Count is 0 or > ResourceLimits.MaxFiles || output.Files.Any(file => ResourcePaths.Error("File", file) is not null))
+      {
+        resource.Status = ResourceStatus.Failed;
+        continue;
+      }
+
       resource.Status = ResourceStatus.Ready;
-      resource.Kind = output.Kind == ResourceKind.Directory ? ResourceKindNames.Directory : ResourceKindNames.File;
+      resource.Files = [.. output.Files];
       resource.Size = output.Size;
       resource.Sha256 = output.Sha256;
     }
@@ -180,9 +185,6 @@ internal sealed class JobResources(
       .OrderBy(resource => resource.OutputName, StringComparer.Ordinal)
       .Select(resource => new CompletedOutput(resource.OutputName!, resource.Id))];
   }
-
-  private static ResourceKind KindOf(string kind) =>
-    kind == ResourceKindNames.Directory ? ResourceKind.Directory : ResourceKind.File;
 
   private static bool IsSha256Hex(string value) =>
     value.Length == 64 && value.All(c => char.IsAsciiHexDigitLower(c) || char.IsAsciiDigit(c));

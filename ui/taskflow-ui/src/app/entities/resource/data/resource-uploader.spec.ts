@@ -14,6 +14,7 @@ import {
   UPLOAD_MESSAGES,
   ResourceUploader,
   type UploadProgress,
+  fileConflictMessage,
   uploadUserError,
 } from './resource-uploader';
 
@@ -24,7 +25,7 @@ describe('ResourceUploader', () => {
   let uploader: ResourceUploader;
 
   const file = new File(['hello'], 'data.csv');
-  const source: PrepareSource = { kind: 'file', name: 'data.csv', file };
+  const source: PrepareSource = { name: 'data.csv', files: [{ path: 'data.csv', file }] };
 
   beforeEach(() => {
     prepared = new Subject();
@@ -74,7 +75,7 @@ describe('ResourceUploader', () => {
     const create = backend.expectOne({ method: 'POST', url: '/api/resources' });
     expect(create.request.body).toEqual({
       name: 'data.csv',
-      kind: 'file',
+      files: ['data.csv'],
       size: 5,
       sha256: 'ab'.repeat(32),
       ttlDays: 3,
@@ -130,19 +131,35 @@ describe('ResourceUploader', () => {
 
   it('refuses too large or badly named sources before hashing', () => {
     const errors: unknown[] = [];
-    const big = { ...source, file: { size: RESOURCE_MAX_SIZE_BYTES + 1 } as File };
+    const big = {
+      ...source,
+      files: [{ path: 'big', file: { size: RESOURCE_MAX_SIZE_BYTES + 1 } as File }],
+    };
     uploader.upload(big, 7).subscribe({ error: (e: unknown) => errors.push(e) });
     uploader
       .upload({ ...source, name: 'x'.repeat(101) }, 7)
       .subscribe({ error: (e: unknown) => errors.push(e) });
     uploader
-      .upload({ kind: 'directory', name: 'empty', files: [] }, 7)
+      .upload({ name: 'empty', files: [] }, 7)
+      .subscribe({ error: (e: unknown) => errors.push(e) });
+    uploader
+      .upload(
+        {
+          name: 'twice',
+          files: [
+            { path: 'a', file },
+            { path: 'a/b', file },
+          ],
+        },
+        7,
+      )
       .subscribe({ error: (e: unknown) => errors.push(e) });
 
     expect(errors.map((e) => uploadUserError(e).message)).toEqual([
       UPLOAD_MESSAGES.tooLarge,
       UPLOAD_MESSAGES.nameTooLong,
       UPLOAD_MESSAGES.emptyDirectory,
+      fileConflictMessage('a'),
     ]);
     expect(prepare).not.toHaveBeenCalled();
   });

@@ -60,18 +60,18 @@ internal sealed partial class ProcessRunner(
       if (request.HasInputs)
       {
         using var download = CancellationTokenSource.CreateLinkedTokenSource(ct, kill);
-        string? inputsError;
+        InputsProblem? inputsProblem;
         try
         {
-          inputsError = await transfers.DownloadInputsAsync(request.Inputs, request.Missing, workdir, download.Token);
+          inputsProblem = await transfers.DownloadInputsAsync(request.Inputs, request.Missing, workdir, download.Token);
         }
         catch (OperationCanceledException) when (download.IsCancellationRequested)
         {
           return Canceled();
         }
-        if (inputsError is not null)
+        if (inputsProblem is not null)
         {
-          return Failed(inputsError) with { InputsError = inputsError };
+          return Failed(inputsProblem.Message) with { InputsError = inputsProblem.Message, InputsConflict = inputsProblem.Conflict };
         }
       }
 
@@ -280,7 +280,7 @@ internal sealed partial class ProcessRunner(
   private static IReadOnlyList<string> ReadOnlyPaths(ProcessRunRequest request, string workdir) =>
     !request.HasInputs
       ? []
-      : [.. request.Inputs.Select(input => Path.Combine(workdir, input.Path)),
+      : [.. request.Inputs.Select(input => Path.Combine(workdir, input.Path)).Distinct(StringComparer.Ordinal),
          Path.GetDirectoryName(Path.Combine(workdir, ResourceTransfers.InputsManifest))!];
 
   private static void PrepareWorkdir(string workdir)

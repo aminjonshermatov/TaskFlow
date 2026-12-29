@@ -1,5 +1,5 @@
-import type { Resource, ResourceKind, ResourceStatus } from '@entities/resource/model/resource';
-import { resourceKind, resourceStatus } from '@entities/resource/model/resource';
+import type { Resource, ResourceStatus } from '@entities/resource/model/resource';
+import { resourceStatus } from '@entities/resource/model/resource';
 
 export type ResourceCreatorView =
   | { readonly kind: 'user' }
@@ -13,7 +13,7 @@ export type ResourceCreatorView =
 export interface ResourceRow {
   readonly id: string;
   readonly name: string;
-  readonly kind: ResourceKind;
+  readonly fileCount: number;
   readonly status: ResourceStatus;
   readonly size: number | null;
   readonly creator: ResourceCreatorView;
@@ -33,7 +33,7 @@ export function resourceRow(
   return {
     id: resource.id,
     name: resource.name,
-    kind: resourceKind(resource),
+    fileCount: resource.fileCount,
     status,
     size: resource.size,
     creator:

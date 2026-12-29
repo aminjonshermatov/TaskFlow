@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { addResource, untar } from './resources';
 import { cardStatus, expectStatus } from './ui';
 
 let dir: string;
@@ -23,8 +24,7 @@ test('an uploaded file becomes an input, the job copies it to an output, and the
   const path = join(dir, name);
   writeFileSync(path, content);
 
-  await page.goto('/resources');
-  await page.locator('.tf-resources__picker').first().setInputFiles(path);
+  await addResource(page, { files: [path] });
   await expect(
     page.locator('.tf-resources__row', { hasText: name }).locator('.tf-resources__status--ready'),
   ).toBeVisible({ timeout: 30_000 });
@@ -53,5 +53,9 @@ test('an uploaded file becomes an input, the job copies it to an output, and the
   const href = await download.getAttribute('href');
   const response = await page.request.get(href ?? '');
   expect(response.ok()).toBe(true);
-  expect(await response.text()).toBe(content);
+  expect(
+    untar(await response.body())
+      .get('result')
+      ?.toString(),
+  ).toBe(content);
 });

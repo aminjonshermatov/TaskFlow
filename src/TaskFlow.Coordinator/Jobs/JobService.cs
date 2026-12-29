@@ -27,7 +27,7 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
     ArgumentException.ThrowIfNullOrWhiteSpace(command.Command);
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(command.TimeoutSeconds);
 
-    var (inputs, inputsProblem) = await JobInputResolver.ResolveAsync(dbContext, command.Inputs ?? [], command.Outputs ?? [], [], cancellationToken);
+    var (inputs, inputsProblem) = await JobInputResolver.ResolveAsync(dbContext, command.Inputs ?? [], command.Outputs ?? [], [], [], cancellationToken);
     if (inputsProblem is not null)
     {
       return new SubmitJobResult.InputsNotReady(inputsProblem);
@@ -59,7 +59,7 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
       UpdatedAt = now,
       Outputs = [.. (command.Outputs ?? []).Select(output => new JobOutput { Name = output.Name, Path = output.Path })],
     };
-    job.Inputs = [.. inputs.Select(input => new JobInput { JobId = job.CorrelationId, ResourceId = input.ResourceId, Path = input.Path })];
+    job.Inputs = [.. inputs.Select((input, ordinal) => new JobInput { JobId = job.CorrelationId, Ordinal = ordinal, ResourceId = input.ResourceId, Path = input.Path })];
 
     var strategy = dbContext.Database.CreateExecutionStrategy();
     return await strategy.ExecuteAsync(

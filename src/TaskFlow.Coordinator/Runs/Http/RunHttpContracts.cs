@@ -210,19 +210,12 @@ public sealed partial record SubmitRunHttpRequest(
         }
       }
 
-      var reserved = ParentOutputSelection.ReservedPaths(task, byKey);
+      var parentDirectories = ParentOutputSelection.ParentDirectories(task, byKey);
       foreach (var output in task.Job.Outputs ?? [])
       {
-        if (reserved.FirstOrDefault(path => ResourcePaths.Overlap(path, output.Path)) is { } clash)
+        if (parentDirectories.FirstOrDefault(path => ResourcePaths.Overlap(path, output.Path)) is { } clash)
         {
-          errors[$"Tasks[{i}].Outputs"] = [$"Output path '{output.Path}' overlaps '{clash}', where an output of a parent goes."];
-        }
-      }
-      foreach (var input in task.Job.Inputs ?? [])
-      {
-        if (input.Path is { } path && reserved.FirstOrDefault(other => ResourcePaths.Overlap(other, path)) is { } clash)
-        {
-          errors[$"Tasks[{i}].Inputs"] = [$"Input path '{path}' overlaps '{clash}', where an output of a parent goes."];
+          errors[$"Tasks[{i}].Outputs"] = [$"Output path '{output.Path}' overlaps '{clash}', where the outputs of a parent go."];
         }
       }
     }

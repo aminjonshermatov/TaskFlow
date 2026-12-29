@@ -49,7 +49,7 @@ let nextId = 0;
             tabindex="-1"
             (mousedown)="onOptionDown($event, option)"
           >
-            <mat-icon [svgIcon]="option.kind === 'directory' ? 'tf:folder' : 'tf:description'" />
+            <mat-icon svgIcon="tf:inventory_2" />
             <span class="tf-resource-picker__name">{{ option.name }}</span>
             <span class="tf-resource-picker__size">{{ option.size | tfBytes }}</span>
           </li>
