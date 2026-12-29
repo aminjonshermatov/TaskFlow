@@ -31,7 +31,12 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
     foreach (var task in command.Tasks)
     {
       var (resolved, problem) = await JobInputResolver.ResolveAsync(
-        dbContext, task.Job.Inputs ?? [], task.Job.Outputs ?? [], ParentOutputSelection.ReservedPaths(task, byKey), cancellationToken);
+        dbContext,
+        task.Job.Inputs ?? [],
+        task.Job.Outputs ?? [],
+        ParentOutputSelection.ParentTargets(task, byKey),
+        ParentOutputSelection.ParentDirectories(task, byKey),
+        cancellationToken);
       if (problem is not null)
       {
         return new SubmitRunResult.InputsNotReady($"Task '{task.Key}': {problem}");
@@ -100,7 +105,7 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       RunId = run.CorrelationId,
       TaskKey = task.Key,
       TriggerRule = task.TriggerRule,
-      Inputs = [.. inputs.Select(input => new JobInput { JobId = jobId, ResourceId = input.ResourceId, Path = input.Path })],
+      Inputs = [.. inputs.Select((input, ordinal) => new JobInput { JobId = jobId, Ordinal = ordinal, ResourceId = input.ResourceId, Path = input.Path })],
       Outputs = [.. (task.Job.Outputs ?? []).Select(output => new JobOutput { Name = output.Name, Path = output.Path })],
     };
   }

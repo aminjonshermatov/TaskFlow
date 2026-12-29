@@ -10,5 +10,7 @@ internal sealed record ProcessRunResult(
 {
   public string? InputsError { get; init; }
 
+  public bool InputsConflict { get; init; }
+
   public IReadOnlyList<UploadedOutput>? Outputs { get; init; }
 }

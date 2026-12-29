@@ -29,7 +29,7 @@ public sealed class JobStateMachineResourceTests
     {
       Calls.Enqueue($"prepare {job.CurrentAttempt}");
       return Task.FromResult(new AttemptResources(
-        [new InputDownload(job.Inputs[0].ResourceId!.Value, job.Inputs[0].Path, ResourceKind.File, new string('a', 64), InputUrl)],
+        [new InputDownload(job.Inputs[0].ResourceId!.Value, job.Inputs[0].Path, new string('a', 64), InputUrl, ["data.csv"])],
         [new OutputUpload(job.Outputs[0].Name, job.Outputs[0].Path, Guid.CreateVersion7(), OutputUrl)],
         []));
     }
@@ -150,7 +150,7 @@ public sealed class JobStateMachineResourceTests
     var resources = new FakeResources();
     await using var harness = await JobStateMachineHarness.StartAsync(resources);
     var jobId = Seed(harness, m => m.Running, attempt: 1);
-    var uploaded = new UploadedOutput("dist", Guid.CreateVersion7(), ResourceKind.Directory, 10, new string('b', 64), null);
+    var uploaded = new UploadedOutput("dist", Guid.CreateVersion7(), 10, new string('b', 64), ["dist/app"], null);
 
     await PublishAndWaitAsync(harness, new JobFinished(jobId, 1, WorkerId, JobResult.Failed, 1, null, harness.Time.GetUtcNow(), [uploaded]));
     Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Retrying));
@@ -190,22 +190,22 @@ public sealed class JobStateMachineResourceTests
     {
       job.RunId = Guid.CreateVersion7();
       job.Inputs.Clear();
-      job.Inputs.Add(new JobInput { JobId = job.CorrelationId, ResourceId = own, Path = "inputs/own" });
-      job.Inputs.Add(new JobInput { JobId = job.CorrelationId, ResourceId = Guid.CreateVersion7(), Path = "inputs/old/gone", ParentKey = "old", OutputName = "gone", ParentStatus = "failed" });
+      job.Inputs.Add(new JobInput { JobId = job.CorrelationId, Ordinal = 0, ResourceId = own, Path = "inputs" });
+      job.Inputs.Add(new JobInput { JobId = job.CorrelationId, Ordinal = 1, ResourceId = Guid.CreateVersion7(), Path = "inputs/old", ParentKey = "old", OutputName = "gone", ParentStatus = "failed" });
     });
     var dist = Guid.CreateVersion7();
 
     await PublishAndWaitAsync(harness, new UnblockJob(jobId, [new ParentInput("build", "dist", "succeeded", dist), new ParentInput("test", "report", "canceled", null)]));
     Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Scheduled));
 
-    var inputs = harness.Saga.Sagas.Contains(jobId)!.Inputs.OrderBy(input => input.Path, StringComparer.Ordinal).ToList();
+    var inputs = harness.Saga.Sagas.Contains(jobId)!.Inputs.OrderBy(input => input.Ordinal).ToList();
     Assert.Equal(
       [
-        ("inputs/build/dist", (Guid?)dist, (string?)"build", (string?)"succeeded"),
-        ("inputs/own", own, null, null),
-        ("inputs/test/report", null, "test", "canceled"),
+        (0, "inputs", (Guid?)own, (string?)null, (string?)null),
+        (2, "inputs/build", dist, "build", "succeeded"),
+        (3, "inputs/test", null, "test", "canceled"),
       ],
-      inputs.Select(input => (input.Path, input.ResourceId, input.ParentKey, input.ParentStatus)));
+      inputs.Select(input => (input.Ordinal, input.Path, input.ResourceId, input.ParentKey, input.ParentStatus)));
   }
 
   [Fact]

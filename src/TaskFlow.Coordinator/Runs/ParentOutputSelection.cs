@@ -1,4 +1,5 @@
 using TaskFlow.Contracts.Resources;
+using TaskFlow.Coordinator.Resources;
 
 namespace TaskFlow.Coordinator.Runs;
 
@@ -13,9 +14,15 @@ public static class ParentOutputSelection
     || selection.Contains(parentKey)
     || selection.Contains($"{parentKey}{Separator}{output}");
 
-  public static IReadOnlyList<string> ReservedPaths(SubmitRunTaskCommand task, IReadOnlyDictionary<string, SubmitRunTaskCommand> byKey) =>
-    [.. task.DependsOn
-      .SelectMany(parent => (byKey[parent].Job.Outputs ?? []).Select(output => (Parent: parent, Output: output.Name)))
-      .Where(pair => Selects(task.ParentOutputs, pair.Parent, pair.Output))
-      .Select(pair => ParentInput.PathOf(pair.Parent, pair.Output))];
+  public static IReadOnlyList<string> ParentTargets(SubmitRunTaskCommand task, IReadOnlyDictionary<string, SubmitRunTaskCommand> byKey) =>
+    [.. Selected(task, byKey).Select(pair => ResourceFiles.Under(ParentInput.DirectoryOf(pair.Parent), ResourcePaths.BaseName(pair.Path)))];
+
+  public static IReadOnlyList<string> ParentDirectories(SubmitRunTaskCommand task, IReadOnlyDictionary<string, SubmitRunTaskCommand> byKey) =>
+    [.. Selected(task, byKey).Select(pair => ParentInput.DirectoryOf(pair.Parent)).Distinct(StringComparer.Ordinal)];
+
+  private static IEnumerable<(string Parent, string Path)> Selected(SubmitRunTaskCommand task, IReadOnlyDictionary<string, SubmitRunTaskCommand> byKey) =>
+    task.DependsOn
+      .SelectMany(parent => (byKey[parent].Job.Outputs ?? []).Select(output => (Parent: parent, Output: output)))
+      .Where(pair => Selects(task.ParentOutputs, pair.Parent, pair.Output.Name))
+      .Select(pair => (pair.Parent, pair.Output.Path));
 }

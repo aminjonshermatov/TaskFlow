@@ -4,7 +4,8 @@ export function resource(id: string, overrides: Partial<Resource> = {}): Resourc
   return {
     id,
     name: `${id}.bin`,
-    kind: 'file',
+    fileCount: 1,
+    files: null,
     status: 'ready',
     size: 1024,
     sha256: 'a'.repeat(64),

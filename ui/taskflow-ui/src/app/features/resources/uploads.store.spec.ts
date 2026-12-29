@@ -26,7 +26,7 @@ describe('UploadsStore', () => {
   it('shows throttled progress by phase and drops a finished upload with a notice', () => {
     let uploaded = 0;
     store.uploaded$.subscribe(() => uploaded++);
-    store.start({ kind: 'file', name: 'x.bin', file }, 7);
+    store.start({ name: 'x.bin', files: [{ path: 'x.bin', file }] }, 7);
 
     progress.next({ phase: 'preparing', loaded: 1, total: 4 });
     progress.next({ phase: 'preparing', loaded: 2, total: 4 });
@@ -47,7 +47,7 @@ describe('UploadsStore', () => {
   });
 
   it('keeps a failed upload with its error until dismissed, and cancel stops a running one', () => {
-    store.start({ kind: 'file', name: 'x.bin', file }, 7);
+    store.start({ name: 'x.bin', files: [{ path: 'x.bin', file }] }, 7);
     progress.error(new Error('boom'));
     expect(store.uploads()[0]?.phase).toBe('failed');
     expect(store.uploads()[0]?.error).not.toBeNull();
@@ -57,7 +57,7 @@ describe('UploadsStore', () => {
     const running = new Subject<UploadProgress>();
     progress = running;
     TestBed.inject(ResourceUploader).upload = () => running;
-    store.start({ kind: 'file', name: 'x.bin', file }, 7);
+    store.start({ name: 'x.bin', files: [{ path: 'x.bin', file }] }, 7);
     store.cancel(store.uploads()[0]?.id ?? '');
     expect(store.uploads()).toEqual([]);
     expect(running.observed).toBe(false);

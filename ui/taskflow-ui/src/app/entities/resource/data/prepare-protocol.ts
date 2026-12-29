@@ -1,11 +1,12 @@
-export interface DirectoryFile {
+export interface ResourceFile {
   readonly path: string;
   readonly file: File;
 }
 
-export type PrepareSource =
-  | { readonly kind: 'file'; readonly name: string; readonly file: File }
-  | { readonly kind: 'directory'; readonly name: string; readonly files: readonly DirectoryFile[] };
+export interface PrepareSource {
+  readonly name: string;
+  readonly files: readonly ResourceFile[];
+}
 
 export type PrepareMessage =
   | { readonly type: 'progress'; readonly hashed: number; readonly total: number }

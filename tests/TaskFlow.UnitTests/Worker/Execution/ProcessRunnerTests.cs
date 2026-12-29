@@ -29,8 +29,8 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
 
   private static readonly Uri SomeUrl = new("http://storage/x");
 
-  private static InputDownload Input(string path) =>
-    new(Guid.CreateVersion7(), path, ResourceKind.File, new string('a', 64), SomeUrl);
+  private static InputDownload Input(string directory, params string[] files) =>
+    new(Guid.CreateVersion7(), directory, new string('a', 64), SomeUrl, files);
 
   private static OutputUpload Output(string name, string path) => new(name, path, Guid.CreateVersion7(), SomeUrl);
 
@@ -41,7 +41,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     var started = 0;
     var request = NewRequest("cat inputs/data.csv; cat \"$TASKFLOW_INPUTS\" | head -c 1; echo; echo changed > inputs/data.csv || echo refused") with
     {
-      Inputs = [Input("inputs/data.csv")],
+      Inputs = [Input("inputs", "data.csv")],
       BeforeStart = () =>
       {
         started++;
@@ -59,11 +59,11 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   [Fact]
   public async Task Inputs_that_were_not_downloaded_do_not_run_the_command()
   {
-    Transfers.DownloadError = "network down";
+    Transfers.DownloadProblem = new InputsProblem("network down", Conflict: false);
     var started = 0;
     var request = NewRequest("echo SHOULD-NOT-RUN") with
     {
-      Inputs = [Input("inputs/data.csv")],
+      Inputs = [Input("inputs", "data.csv")],
       BeforeStart = () =>
       {
         started++;
@@ -694,21 +694,24 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
 
   private sealed class FakeTransfers : IResourceTransfers
   {
-    public string? DownloadError { get; set; }
+    public InputsProblem? DownloadProblem { get; set; }
 
     public List<string> SeenOutputs { get; } = [];
 
-    public async Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct)
+    public async Task<InputsProblem?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct)
     {
-      if (DownloadError is not null)
+      if (DownloadProblem is not null)
       {
-        return DownloadError;
+        return DownloadProblem;
       }
       foreach (var input in inputs)
       {
-        var path = Path.Combine(workdir, input.Path);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await File.WriteAllTextAsync(path, $"content of {input.Path}\n", ct);
+        foreach (var file in input.Files)
+        {
+          var path = Path.Combine(workdir, input.Path, file);
+          Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+          await File.WriteAllTextAsync(path, $"content of {input.Path}/{file}\n", ct);
+        }
       }
       var manifest = Path.Combine(workdir, ResourceTransfers.InputsManifest);
       Directory.CreateDirectory(Path.GetDirectoryName(manifest)!);
@@ -726,7 +729,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
         {
           SeenOutputs.Add($"{Path.GetRelativePath(workdir, file)}: {(await File.ReadAllTextAsync(file, ct)).Trim()}");
         }
-        uploaded.Add(new UploadedOutput(output.Name, output.ResourceId, ResourceKind.Directory, 1, new string('b', 64), null));
+        uploaded.Add(new UploadedOutput(output.Name, output.ResourceId, 1, new string('b', 64), ["x"], null));
       }
       return uploaded;
     }

@@ -11,7 +11,7 @@ internal sealed class JobInputConfiguration : IEntityTypeConfiguration<JobInput>
   {
     builder.ToTable("job_inputs");
 
-    builder.HasKey(input => new { input.JobId, input.Path });
+    builder.HasKey(input => new { input.JobId, input.Ordinal });
     builder.HasIndex(input => input.ResourceId);
     builder.HasOne<JobState>().WithMany(job => job.Inputs).HasForeignKey(input => input.JobId).OnDelete(DeleteBehavior.Cascade);
 
@@ -25,6 +25,7 @@ internal sealed class JobInputConfiguration : IEntityTypeConfiguration<JobInput>
 public sealed class JobInput
 {
   public Guid JobId { get; set; }
+  public int Ordinal { get; set; }
   public Guid? ResourceId { get; set; }
   public string Path { get; set; } = null!;
   public string? ParentKey { get; set; }

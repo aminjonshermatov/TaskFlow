@@ -1,40 +1,17 @@
 <h1 class="tf-page-title" i18n="@@resources.title">Ресурсы</h1>
 
-<section class="tf-resources__upload" i18n-aria-label="@@resources.upload" aria-label="Загрузка">
-  <label class="tf-resources__ttl">
-    <span i18n="@@resources.ttl">Хранить, дней</span>
-    <input
-      type="number"
-      [min]="ttl.min"
-      [max]="ttl.max"
-      step="1"
-      [value]="ttlDays()"
-      (change)="onTtl($event)"
-    />
-  </label>
-  <button matButton="filled" type="button" (click)="filePicker.click()">
-    <mat-icon svgIcon="tf:upload" />
-    <span i18n="@@resources.uploadFile">Загрузить файлы</span>
+<div class="tf-resources__upload">
+  <button matButton="filled" type="button" class="tf-resources__add" (click)="addResource()">
+    <mat-icon svgIcon="tf:add" />
+    <span i18n="@@resources.add">Добавить ресурс</span>
   </button>
-  <button matButton="tonal" type="button" (click)="directoryPicker.click()">
-    <mat-icon svgIcon="tf:folder" />
-    <span i18n="@@resources.uploadDirectory">Загрузить каталог</span>
-  </button>
-  <input #filePicker class="tf-resources__picker" type="file" multiple (change)="onFiles($event)" />
-  <input
-    #directoryPicker
-    class="tf-resources__picker"
-    type="file"
-    webkitdirectory
-    (change)="onDirectory($event)"
-  />
-</section>
+</div>
 
 @if (uploads.uploads().length > 0) {
   <ul class="tf-resources__uploads" i18n-aria-label="@@resources.uploads" aria-label="Загрузки">
     @for (upload of uploads.uploads(); track upload.id) {
       <li class="tf-resources__uploading" [class]="'tf-resources__uploading--' + upload.phase">
-        <mat-icon [svgIcon]="upload.kind === 'directory' ? 'tf:folder' : 'tf:description'" />
+        <mat-icon svgIcon="tf:inventory_2" />
         <span class="tf-resources__upload-name">{{ upload.name }}</span>
         @switch (upload.phase) {
           @case ('preparing') {
@@ -153,6 +130,7 @@
     <div class="tf-resources__row tf-resources__row--head" role="row">
       <span role="columnheader" i18n="@@resources.column.name">Имя</span>
       <span role="columnheader" i18n="@@resources.column.status">Статус</span>
+      <span role="columnheader" i18n="@@resources.column.files">Файлов</span>
       <span role="columnheader" i18n="@@resources.column.size">Размер</span>
       <span role="columnheader" i18n="@@resources.column.creator">Создал</span>
       <span role="columnheader" i18n="@@resources.column.created">Создан</span>
@@ -164,7 +142,7 @@
     @for (row of rows(); track row.id) {
       <div class="tf-resources__row" role="row">
         <span role="cell" class="tf-resources__name" [title]="row.name">
-          <mat-icon [svgIcon]="row.kind === 'directory' ? 'tf:folder' : 'tf:description'" />
+          <mat-icon svgIcon="tf:inventory_2" />
           <span class="tf-resources__name-text">{{ row.name }}</span>
         </span>
         <span role="cell">
@@ -182,6 +160,7 @@
             }
           </span>
         </span>
+        <span role="cell" class="tf-resources__files">{{ row.fileCount | tfNumber }}</span>
         <span role="cell" class="tf-resources__size">{{ row.size | tfBytes }}</span>
         <span role="cell">
           @if (row.creator.kind === 'job') {

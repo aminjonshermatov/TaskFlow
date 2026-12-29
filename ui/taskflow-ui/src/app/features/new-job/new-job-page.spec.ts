@@ -316,6 +316,10 @@ describe('NewJobPage', () => {
     picker.dispatchEvent(new Event('blur'));
     await settle();
     await new Promise((resolve) => setTimeout(resolve, PICKER_DEBOUNCE_MS + 20));
+    backend
+      .expectOne('/api/resources/r1')
+      .flush(resource('r1', { name: 'data.csv', files: ['data.csv'] }));
+    await settle();
     backend.expectNone((request) => request.url === '/api/resources');
     expect(pageElement().querySelectorAll('.tf-job-resources-fields__row--input')).toHaveLength(1);
 

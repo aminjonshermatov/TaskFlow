@@ -1,4 +1,4 @@
-import { defaultInputPath, pathProblem, pathsOverlap } from './resource-paths';
+import { baseName, firstFileConflict, pathProblem, pathsOverlap } from './resource-paths';
 
 describe('resource paths', () => {
   it('accepts relative paths and names what is wrong otherwise', () => {
@@ -24,6 +24,15 @@ describe('resource paths', () => {
       pathsOverlap('dist', 'dist/app'),
       pathsOverlap('dist', 'distro'),
     ]).toEqual([true, true, false]);
-    expect(defaultInputPath('model.bin')).toBe('inputs/model.bin');
+    expect(baseName('out/report.txt')).toBe('report.txt');
+  });
+
+  it('finds a file listed twice or a file where a directory is', () => {
+    expect([
+      firstFileConflict(['inputs/a', 'inputs/site/index.html']),
+      firstFileConflict(['inputs/a', 'inputs/a']),
+      firstFileConflict(['inputs/x/y', 'inputs/x']),
+      firstFileConflict(['inputs/ab', 'inputs/a/b']),
+    ]).toEqual([null, 'inputs/a', 'inputs/x', null]);
   });
 });

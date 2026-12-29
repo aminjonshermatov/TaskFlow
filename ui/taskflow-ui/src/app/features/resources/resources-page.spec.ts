@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideApi } from '@core/api/provide-api';
 import { APP_CONFIG } from '@core/config/app-config';
+import { provideIcons } from '@core/icons/icons';
 import { JobEvents } from '@entities/job/data/job-events';
 import { resource } from '@entities/resource/testing/resource-fixtures';
 import { NEVER, Subject } from 'rxjs';
@@ -26,6 +27,7 @@ describe('ResourcesPage', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         provideApi(),
+        provideIcons(),
         {
           provide: APP_CONFIG,
           useValue: { apiBaseUrl: '', httpRetryDelaysMs: [], workersPollIntervalMs: 60_000 },
@@ -47,6 +49,12 @@ describe('ResourcesPage', () => {
     backend = TestBed.inject(HttpTestingController);
   });
 
+  afterEach(() => {
+    document.querySelectorAll('.cdk-overlay-container').forEach((overlay) => {
+      overlay.remove();
+    });
+  });
+
   async function render() {
     const fixture = TestBed.createComponent(ResourcesPage);
     await fixture.whenStable();
@@ -62,7 +70,7 @@ describe('ResourcesPage', () => {
           resource('ready'),
           resource('pending', { status: 'pending', size: null }),
           resource('out', {
-            kind: 'directory',
+            fileCount: 12,
             createdBy: { kind: 'job', jobId: 'job-1', attempt: 2, output: 'dist' },
           }),
         ],
@@ -90,38 +98,87 @@ describe('ResourcesPage', () => {
     expect(element.querySelectorAll('.tf-resources__creator--user')).toHaveLength(2);
   });
 
-  it('starts one upload per picked file and one for a picked directory without its root', async () => {
+  it('adds files and a folder in the dialog and uploads them as one resource under the typed name', async () => {
     const fixture = await render();
     backend
       .expectOne((request) => request.url === '/api/resources')
       .flush({ items: [], nextAfter: null });
     const element = fixture.nativeElement as HTMLElement;
-    const [filePicker, directoryPicker] = Array.from(
-      element.querySelectorAll<HTMLInputElement>('input[type="file"]'),
-    );
 
+    element.querySelector<HTMLButtonElement>('.tf-resources__add')?.click();
+    await fixture.whenStable();
+    const dialog = (): HTMLElement => {
+      const found = document.querySelector<HTMLElement>('tf-add-resource-dialog');
+      if (found === null) {
+        throw new Error('dialog not open');
+      }
+      return found;
+    };
+    const [filePicker, folderPicker] = Array.from(
+      dialog().querySelectorAll<HTMLInputElement>('input[type="file"]'),
+    );
     const a = new File(['a'], 'a.txt');
     const b = new File(['b'], 'b.txt');
     pick(filePicker, [a, b]);
     const nested = withPath(new File(['n'], 'n.txt'), 'site/assets/n.txt');
     const index = withPath(new File(['i'], 'index.html'), 'site/index.html');
-    pick(directoryPicker, [nested, index]);
+    pick(folderPicker, [nested, index]);
+    await fixture.whenStable();
+    expect(dialog().querySelectorAll('.tf-add-resource__item')).toHaveLength(3);
+    expect(dialog().querySelectorAll('.tf-add-resource__item--folder')).toHaveLength(1);
+
+    const name = dialog().querySelector<HTMLInputElement>(
+      '.tf-add-resource__field input[type="text"]',
+    );
+    expect(name?.value).toBe('a.txt');
+    if (name !== null) {
+      name.value = 'bundle';
+      name.dispatchEvent(new Event('input'));
+    }
+    await fixture.whenStable();
+    dialog().querySelector<HTMLButtonElement>('.tf-add-resource__submit')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await fixture.whenStable();
 
     expect(start.mock.calls).toEqual([
-      [{ kind: 'file', name: 'a.txt', file: a }, 7],
-      [{ kind: 'file', name: 'b.txt', file: b }, 7],
       [
         {
-          kind: 'directory',
-          name: 'site',
+          name: 'bundle',
           files: [
-            { path: 'assets/n.txt', file: nested },
-            { path: 'index.html', file: index },
+            { path: 'a.txt', file: a },
+            { path: 'b.txt', file: b },
+            { path: 'site/assets/n.txt', file: nested },
+            { path: 'site/index.html', file: index },
           ],
         },
         7,
       ],
     ]);
+  });
+
+  it('does not let the same file be added twice', async () => {
+    const fixture = await render();
+    backend
+      .expectOne((request) => request.url === '/api/resources')
+      .flush({ items: [], nextAfter: null });
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('.tf-resources__add')
+      ?.click();
+    await fixture.whenStable();
+    const dialog = document.querySelector<HTMLElement>('tf-add-resource-dialog');
+    const filePicker = dialog?.querySelector<HTMLInputElement>('input[type="file"]') ?? undefined;
+    pick(filePicker, [new File(['a'], 'a.txt')]);
+    pick(filePicker, [new File(['b'], 'a.txt')]);
+    await fixture.whenStable();
+
+    expect(dialog?.querySelector<HTMLButtonElement>('.tf-add-resource__submit')?.disabled).toBe(
+      true,
+    );
+    expect(dialog?.querySelector('.tf-add-resource__problem')).not.toBeNull();
+    dialog?.querySelector<HTMLButtonElement>('button[mat-dialog-close]')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await fixture.whenStable();
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('shows the phase and progress of running uploads and the error of a failed one', async () => {
@@ -130,11 +187,11 @@ describe('ResourcesPage', () => {
       .expectOne((request) => request.url === '/api/resources')
       .flush({ items: [], nextAfter: null });
     uploads.set([
-      { id: 'u1', name: 'big.bin', kind: 'file', phase: 'uploading', percent: 42, error: null },
+      { id: 'u1', name: 'big.bin', fileCount: 1, phase: 'uploading', percent: 42, error: null },
       {
         id: 'u2',
         name: 'bad.bin',
-        kind: 'file',
+        fileCount: 1,
         phase: 'failed',
         percent: 0,
         error: { message: 'm', detail: null },

@@ -272,7 +272,8 @@ describe('job spec', () => {
           resource: {
             id: 'r2',
             name: 'model.bin',
-            kind: 'directory',
+            fileCount: 1,
+            files: ['model.bin'],
             status: 'ready',
             size: 1,
             sha256: null,
@@ -288,7 +289,7 @@ describe('job spec', () => {
     const spec = cloneSpec(job, 0);
 
     expect(spec.inputs).toEqual([
-      { resourceId: 'r2', name: 'model.bin', kind: 'directory', path: 'data/model.bin' },
+      { resourceId: 'r2', name: 'model.bin', files: ['model.bin'], path: 'data/model.bin' },
     ]);
     expect(spec.outputs).toEqual([{ name: 'dist', path: 'dist' }]);
     expect(toSubmitRequest(spec)).toMatchObject({
@@ -300,7 +301,7 @@ describe('job spec', () => {
   it('sends an input without a path when it is left empty, and nothing without resources', () => {
     const spec = draftToSpec(
       draft({
-        inputs: [{ resourceId: 'r', name: 'data.csv', kind: 'file', path: '  ' }],
+        inputs: [{ resourceId: 'r', name: 'data.csv', files: ['data.csv'], path: '  ' }],
         outputs: [],
       }),
     );
@@ -310,16 +311,16 @@ describe('job spec', () => {
     expect('inputs' in plain || 'outputs' in plain).toBe(false);
   });
 
-  it('checks input and output paths, output names and overlaps like the server', () => {
+  it('checks input and output paths, output names and conflicts like the server', () => {
     const spec = formOf(
       draft({
         inputs: [
-          { resourceId: 'a', name: 'data', kind: 'directory', path: '' },
-          { resourceId: 'b', name: 'other', kind: 'file', path: 'inputs/data/x' },
-          { resourceId: 'c', name: 'bad', kind: 'file', path: '../etc' },
+          { resourceId: 'a', name: 'data', files: ['data/x'], path: '' },
+          { resourceId: 'b', name: 'other', files: ['x'], path: 'inputs/data' },
+          { resourceId: 'c', name: 'bad', files: null, path: '../etc' },
         ],
         outputs: [
-          { name: 'Dist', path: 'inputs/data' },
+          { name: 'Dist', path: 'out/dist' },
           { name: 'log', path: '' },
           { name: 'log', path: 'out/log' },
         ],
@@ -330,7 +331,7 @@ describe('job spec', () => {
         .errors()
         .map((e) => e.kind);
 
-    expect(kinds(spec.inputs)).toEqual(['inputsOverlap']);
+    expect(kinds(spec.inputs)).toEqual(['inputsConflict']);
     expect([0, 1, 2].map((index) => kinds(spec.inputs[index]?.path ?? spec.inputs))).toEqual([
       [],
       [],
@@ -344,7 +345,7 @@ describe('job spec', () => {
   it('puts server errors of an input or output path on that field', () => {
     const spec = formOf(
       draft({
-        inputs: [{ resourceId: 'a', name: 'data', kind: 'file', path: 'x' }],
+        inputs: [{ resourceId: 'a', name: 'data', files: ['data'], path: 'x' }],
         outputs: [{ name: 'dist', path: 'dist' }],
       }),
     );
@@ -387,5 +388,32 @@ describe('job spec', () => {
     const spec = draftToSpec(draft({ name: 'n', description: 'd', tags: ['t'] }));
 
     expect(draftToSpec(specToDraft(spec))).toEqual(spec);
+  });
+
+  it('refuses outputs with the same last name and an output inside an input directory', () => {
+    const kinds = (value: JobSpecDraft) =>
+      formOf(value)
+        .outputs()
+        .errors()
+        .map((e) => e.kind);
+
+    expect(
+      kinds(
+        draft({
+          outputs: [
+            { name: 'a', path: 'one/report.txt' },
+            { name: 'b', path: 'two/report.txt' },
+          ],
+        }),
+      ),
+    ).toEqual(['outputsSameName']);
+    expect(
+      kinds(
+        draft({
+          inputs: [{ resourceId: 'r', name: 'data', files: ['x'], path: '' }],
+          outputs: [{ name: 'a', path: 'inputs/out' }],
+        }),
+      ),
+    ).toEqual(['outputOverlapsInput']);
   });
 });

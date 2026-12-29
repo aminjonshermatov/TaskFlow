@@ -380,16 +380,18 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 
   private static void ReplaceParentInputs(JobState job, IReadOnlyList<ParentInput>? inputs)
   {
-    var wanted = (inputs ?? []).ToDictionary(input => ParentInput.PathOf(input.ParentKey, input.Output), StringComparer.Ordinal);
-    job.Inputs.RemoveAll(input => input.ParentKey is not null && !wanted.ContainsKey(input.Path));
-    foreach (var (path, input) in wanted)
+    var wanted = (inputs ?? []).ToDictionary(input => (input.ParentKey, input.Output));
+    var next = job.Inputs.Count == 0 ? 0 : job.Inputs.Max(existing => existing.Ordinal) + 1;
+    job.Inputs.RemoveAll(input => input.ParentKey is not null && !wanted.ContainsKey((input.ParentKey, input.OutputName!)));
+    foreach (var (key, input) in wanted)
     {
-      var row = job.Inputs.Find(existing => existing.Path == path);
+      var row = job.Inputs.Find(existing => existing.ParentKey == key.ParentKey && existing.OutputName == key.Output);
       if (row is null)
       {
-        row = new JobInput { JobId = job.CorrelationId, Path = path };
+        row = new JobInput { JobId = job.CorrelationId, Ordinal = next++ };
         job.Inputs.Add(row);
       }
+      row.Path = ParentInput.DirectoryOf(input.ParentKey);
       row.ResourceId = input.ResourceId;
       row.ParentKey = input.ParentKey;
       row.OutputName = input.Output;

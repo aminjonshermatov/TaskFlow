@@ -7,11 +7,16 @@ using TaskFlow.Persistence.Entities;
 
 namespace TaskFlow.Coordinator.Resources.Http;
 
-public sealed partial record CreateResourceHttpRequest(string Name, long? Size, string? Sha256, string? Kind = null, int? TtlDays = null)
+public sealed partial record CreateResourceHttpRequest(
+  string Name,
+  string[]? Files,
+  long? Size,
+  string? Sha256,
+  int? TtlDays = null)
 {
   public static bool TryValidate(
     CreateResourceHttpRequest request,
-    [NotNullWhen(true)] out string? kind,
+    [NotNullWhen(true)] out IReadOnlyList<string>? files,
     [NotNullWhen(false)] out Dictionary<string, string[]>? errors)
   {
     errors = [];
@@ -28,10 +33,18 @@ public sealed partial record CreateResourceHttpRequest(string Name, long? Size, 
       errors["Name"] = ["Name must be a file name: no '/' or '\\', not '.' or '..'."];
     }
 
-    kind = request.Kind ?? ResourceKindNames.File;
-    if (!ResourceKindNames.All.Contains(kind))
+    files = request.Files;
+    if (request.Files is not { Length: > 0 and <= ResourceLimits.MaxFiles } list)
     {
-      errors["Kind"] = [$"Unknown kind '{kind}'. Allowed: {ResourceKindNames.Directory}, {ResourceKindNames.File}."];
+      errors["Files"] = [$"Files must list 1–{ResourceLimits.MaxFiles} paths of the files in the archive."];
+    }
+    else if (list.Select((file, index) => (Error: ResourcePaths.Error($"Files[{index}]", file), Index: index)).FirstOrDefault(item => item.Error is not null) is { Error: { } fileError })
+    {
+      errors["Files"] = [fileError];
+    }
+    else if (ResourceFiles.FirstConflict(list) is { } conflict)
+    {
+      errors["Files"] = [$"'{conflict}' is listed twice, or both as a file and as a directory."];
     }
 
     if (request.Size is not { } size)
@@ -53,11 +66,12 @@ public sealed partial record CreateResourceHttpRequest(string Name, long? Size, 
       errors["TtlDays"] = [$"TtlDays must be between {ResourceLimits.TtlDaysMin} and {ResourceLimits.TtlDaysMax}."];
     }
 
-    if (errors.Count > 0)
+    if (errors.Count > 0 || request.Files is null)
     {
-      kind = null;
+      files = null;
       return false;
     }
+    files = request.Files;
     errors = null;
     return true;
   }
@@ -82,7 +96,8 @@ public sealed record ResourceCreatorHttpResponse(string Kind, Guid? JobId, int? 
 public sealed record ResourceHttpResponse(
   Guid Id,
   string Name,
-  string Kind,
+  int FileCount,
+  IReadOnlyList<string>? Files,
   string Status,
   long? Size,
   string? Sha256,
@@ -90,11 +105,12 @@ public sealed record ResourceHttpResponse(
   DateTimeOffset CreatedAt,
   DateTimeOffset ExpiresAt)
 {
-  internal static ResourceHttpResponse From(Resource resource) =>
+  internal static ResourceHttpResponse From(Resource resource, bool withFiles = false) =>
     new(
       resource.Id,
       resource.Name,
-      resource.Kind,
+      resource.Files.Count,
+      withFiles ? resource.Files : null,
       resource.Status,
       resource.Size,
       resource.Sha256,

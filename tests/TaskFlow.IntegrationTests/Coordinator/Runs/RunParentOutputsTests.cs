@@ -77,9 +77,9 @@ public sealed class RunParentOutputsTests(CoordinatorFixture coordinator, InfraF
 
       var seen = Assert.Single(runner.Reports);
       Assert.Equal("app v1", seen.Files["inputs/build/dist/app"]);
-      Assert.Equal("report of attempt 1", seen.Files["inputs/test/report"]);
+      Assert.Equal("report of attempt 1", seen.Files["inputs/test/report.txt"]);
       Assert.Equal(
-        [("inputs/build/dist", "build", "dist", "succeeded"), ("inputs/test/report", "test", "report", "failed")],
+        [("inputs/build", "build", "dist", "succeeded"), ("inputs/test", "test", "report", "failed")],
         seen.Manifest);
 
       var testId = failed.Tasks.Single(task => task.Key == "test").JobId;
@@ -89,8 +89,8 @@ public sealed class RunParentOutputsTests(CoordinatorFixture coordinator, InfraF
       await WaitForRunAsync(run.Id, r => r.Status == "succeeded");
       var again = runner.Reports.Last();
       Assert.Equal(2, runner.Reports.Count);
-      Assert.Equal("report of attempt 2", again.Files["inputs/test/report"]);
-      Assert.Contains(("inputs/test/report", "test", "report", "succeeded"), again.Manifest);
+      Assert.Equal("report of attempt 2", again.Files["inputs/test/report.txt"]);
+      Assert.Contains(("inputs/test", "test", "report", "succeeded"), again.Manifest);
     }
     finally
     {
@@ -132,9 +132,9 @@ public sealed class RunParentOutputsTests(CoordinatorFixture coordinator, InfraF
       var transfers = _transfers ?? throw new InvalidOperationException("Transfers are not set.");
       var workdir = Path.Combine(root, request.JobId.ToString(), request.Attempt.ToString(CultureInfo.InvariantCulture));
       Directory.CreateDirectory(workdir);
-      if (request.HasInputs && await transfers.DownloadInputsAsync(request.Inputs, request.Missing, workdir, ct) is { } error)
+      if (request.HasInputs && await transfers.DownloadInputsAsync(request.Inputs, request.Missing, workdir, ct) is { } problem)
       {
-        return new ProcessRunResult(JobResult.Failed, null, error) { InputsError = error };
+        return new ProcessRunResult(JobResult.Failed, null, problem.Message) { InputsError = problem.Message, InputsConflict = problem.Conflict };
       }
       if (request.BeforeStart is { } beforeStart)
       {

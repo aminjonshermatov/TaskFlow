@@ -23,7 +23,7 @@ export type UploadPhase = 'preparing' | 'uploading' | 'checking' | 'failed';
 export interface Upload {
   readonly id: string;
   readonly name: string;
-  readonly kind: PrepareSource['kind'];
+  readonly fileCount: number;
   readonly phase: UploadPhase;
   readonly percent: number;
   readonly error: UserError | null;
@@ -66,7 +66,7 @@ export const UploadsStore = signalStore(
             {
               id,
               name: source.name,
-              kind: source.kind,
+              fileCount: source.files.length,
               phase: 'preparing',
               percent: 0,
               error: null,

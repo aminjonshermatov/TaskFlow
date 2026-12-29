@@ -2,9 +2,7 @@ import type { JobInputHttpResponse } from '@core/api/generated/models/job-input-
 import type { JobOutputHttpResponse } from '@core/api/generated/models/job-output-http-response';
 import {
   type Resource,
-  type ResourceKind,
   type ResourceStatus,
-  resourceKind,
   resourceStatus,
 } from '@entities/resource/model/resource';
 import { type JobStatus, isJobStatus } from './job';
@@ -12,7 +10,7 @@ import { type JobStatus, isJobStatus } from './job';
 export interface ResourceSummary {
   readonly id: string;
   readonly name: string;
-  readonly kind: ResourceKind;
+  readonly fileCount: number;
   readonly status: ResourceStatus;
   readonly size: number | null;
 }
@@ -39,7 +37,7 @@ function summary(resource: Resource | null | undefined): ResourceSummary | null 
     : {
         id: resource.id,
         name: resource.name,
-        kind: resourceKind(resource),
+        fileCount: resource.fileCount,
         status: resourceStatus(resource),
         size: resource.size,
       };
@@ -84,7 +82,7 @@ function sameSummary(a: ResourceSummary | null, b: ResourceSummary | null): bool
     a.status === b.status &&
     a.size === b.size &&
     a.name === b.name &&
-    a.kind === b.kind
+    a.fileCount === b.fileCount
   );
 }
 

@@ -13,4 +13,6 @@ public static class ResourceLimits
   public const int PathMaxLength = 255;
   public const int OutputNameMaxLength = 64;
   public const int OutputTtlDays = 7;
+  public const int MaxFiles = 10_000;
+  public const string DefaultInputPath = "inputs";
 }

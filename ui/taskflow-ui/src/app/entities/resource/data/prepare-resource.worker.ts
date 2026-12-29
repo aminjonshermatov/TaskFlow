@@ -9,19 +9,12 @@ function post(message: PrepareMessage): void {
 }
 
 async function prepare(source: PrepareSource): Promise<void> {
-  const blob =
-    source.kind === 'file'
-      ? source.file
-      : new Blob(
-          tarParts(
-            source.files.map(({ path, file }) => ({
-              path,
-              data: file,
-              mtimeMs: file.lastModified,
-            })),
-          ),
-          { type: 'application/x-tar' },
-        );
+  const blob = new Blob(
+    tarParts(
+      source.files.map(({ path, file }) => ({ path, data: file, mtimeMs: file.lastModified })),
+    ),
+    { type: 'application/x-tar' },
+  );
   const hasher = await createSHA256();
   hasher.init();
   const reader = blob.stream().getReader();

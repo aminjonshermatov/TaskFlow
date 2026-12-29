@@ -27,11 +27,11 @@ public sealed class ResourceEndpointTests(CoordinatorFixture coordinator) : ICla
 
   private static string Sha256Hex(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
-  private async Task<ResourceCreatedHttpResponse> CreateAsync(byte[] content, string name = "data.csv", string? kind = null)
+  private async Task<ResourceCreatedHttpResponse> CreateAsync(byte[] content, string name = "data.csv", string[]? files = null)
   {
     using var response = await Client.PostAsJsonAsync(
       "/api/resources",
-      new { name, size = content.Length, sha256 = Sha256Hex(content), kind },
+      new { name, files = files ?? [name], size = content.Length, sha256 = Sha256Hex(content) },
       Ct);
     Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     return (await response.Content.ReadFromJsonAsync<ResourceCreatedHttpResponse>(Ct))!;
@@ -51,9 +51,9 @@ public sealed class ResourceEndpointTests(CoordinatorFixture coordinator) : ICla
 
   private Task<HttpResponseMessage> CompleteAsync(Guid id) => Client.PostAsync($"/api/resources/{id}/complete", content: null, Ct);
 
-  private async Task<ResourceHttpResponse> UploadedAsync(byte[] content, string name = "data.csv", string? kind = null)
+  private async Task<ResourceHttpResponse> UploadedAsync(byte[] content, string name = "data.csv", string[]? files = null)
   {
-    var created = await CreateAsync(content, name, kind);
+    var created = await CreateAsync(content, name, files);
     Assert.Equal(HttpStatusCode.OK, await UploadAsync(created.Upload, content));
     using var completed = await CompleteAsync(created.Resource.Id);
     Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
@@ -80,7 +80,7 @@ public sealed class ResourceEndpointTests(CoordinatorFixture coordinator) : ICla
     using var http = new HttpClient();
     using var stored = await http.GetAsync(download.Headers.Location, Ct);
     Assert.Equal(content, await stored.Content.ReadAsByteArrayAsync(Ct));
-    Assert.Equal("raw data.csv", stored.Content.Headers.ContentDisposition?.FileNameStar);
+    Assert.Equal("raw data.csv.tar", stored.Content.Headers.ContentDisposition?.FileNameStar);
 
     using var again = await CompleteAsync(ready.Id);
     Assert.Equal(HttpStatusCode.OK, again.StatusCode);
@@ -129,12 +129,12 @@ public sealed class ResourceEndpointTests(CoordinatorFixture coordinator) : ICla
   {
     using var response = await Client.PostAsJsonAsync(
       "/api/resources",
-      new { name = "a/b", size = -1, sha256 = "XYZ", kind = "folder", ttlDays = 400 },
+      new { name = "a/b", files = new List<string> { "x", "x/y" }, size = -1, sha256 = "XYZ", ttlDays = 400 },
       Ct);
 
     Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct);
-    Assert.Equal(["Kind", "Name", "Sha256", "Size", "TtlDays"], problem!.Errors.Keys.Order(StringComparer.Ordinal));
+    Assert.Equal(["Files", "Name", "Sha256", "Size", "TtlDays"], problem!.Errors.Keys.Order(StringComparer.Ordinal));
     using var list = await Client.GetAsync("/api/resources?createdBy=robot", Ct);
     Assert.Equal(HttpStatusCode.BadRequest, list.StatusCode);
   }
@@ -166,7 +166,6 @@ public sealed class ResourceEndpointTests(CoordinatorFixture coordinator) : ICla
       {
         Id = resourceId,
         Name = "dist",
-        Kind = ResourceKindNames.Directory,
         Status = ResourceStatus.Pending,
         CreatedByKind = ResourceCreator.Job,
         CreatedByJobId = jobId,

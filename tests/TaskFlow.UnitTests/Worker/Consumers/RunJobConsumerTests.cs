@@ -423,9 +423,9 @@ public sealed class RunJobConsumerTests
   [Fact]
   public async Task Inputs_and_outputs_from_the_saga_go_to_the_runner_and_JobStarted_waits_for_the_inputs()
   {
-    var input = new InputDownload(Guid.CreateVersion7(), "inputs/a.csv", ResourceKind.File, new string('a', 64), new Uri("http://storage/in"), "a.csv");
+    var input = new InputDownload(Guid.CreateVersion7(), "inputs", new string('a', 64), new Uri("http://storage/in"), ["a.csv"], "a.csv");
     var output = new OutputUpload("report", "out/report.txt", Guid.CreateVersion7(), new Uri("http://storage/out"));
-    var uploaded = new UploadedOutput("report", output.ResourceId, ResourceKind.File, 10, new string('b', 64), null);
+    var uploaded = new UploadedOutput("report", output.ResourceId, 10, new string('b', 64), ["report.txt"], null);
     ITestHarness? harness = null;
     var startedBeforeInputs = true;
     var runner = new ScriptedProcessRunner(async (request, _, _) =>
@@ -457,7 +457,7 @@ public sealed class RunJobConsumerTests
   [Fact]
   public async Task Inputs_that_were_not_downloaded_are_reported_as_AttemptLost()
   {
-    var input = new InputDownload(Guid.CreateVersion7(), "inputs/a.csv", ResourceKind.File, new string('a', 64), new Uri("http://storage/in"));
+    var input = new InputDownload(Guid.CreateVersion7(), "inputs", new string('a', 64), new Uri("http://storage/in"), ["a.csv"]);
     var runner = new ScriptedProcessRunner((_, _, _) =>
       Task.FromResult(new ProcessRunResult(JobResult.Failed, null, "sha mismatch") { InputsError = "sha mismatch" }));
     await using var provider = BuildProvider(runner, out _, answers: new StartAnswers { Inputs = [input] });

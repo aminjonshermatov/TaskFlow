@@ -33,9 +33,9 @@ public sealed class JobResourceTests(CoordinatorFixture coordinator) : IClassFix
 
   private static string Sha256Hex(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
-  private async Task<Guid> ReadyResourceAsync(byte[] content, string name = "data.csv")
+  private async Task<Guid> ReadyResourceAsync(byte[] content, string name = "data.csv", string[]? files = null)
   {
-    using var created = await Client.PostAsJsonAsync("/api/resources", new { name, size = content.Length, sha256 = Sha256Hex(content) }, Ct);
+    using var created = await Client.PostAsJsonAsync("/api/resources", new { name, files = files ?? [name], size = content.Length, sha256 = Sha256Hex(content) }, Ct);
     var body = (await created.Content.ReadFromJsonAsync<ResourceCreatedHttpResponse>(Ct))!;
     using var http = new HttpClient();
     using var put = new HttpRequestMessage(HttpMethod.Put, body.Upload.Url) { Content = new ByteArrayContent(content) };
@@ -68,7 +68,7 @@ public sealed class JobResourceTests(CoordinatorFixture coordinator) : IClassFix
       Outputs = [new JobOutput { Name = outputName, Path = "out/report.txt" }],
     };
     job.Attempts.Add(new JobAttempt { JobId = job.CorrelationId, Attempt = 1 });
-    job.Inputs.Add(new JobInput { JobId = job.CorrelationId, ResourceId = inputId, Path = "inputs/data.csv" });
+    job.Inputs.Add(new JobInput { JobId = job.CorrelationId, ResourceId = inputId, Path = "inputs" });
     await using var scope = Factory.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>();
     db.Jobs.Add(job);
@@ -111,7 +111,8 @@ public sealed class JobResourceTests(CoordinatorFixture coordinator) : IClassFix
 
     Assert.Equal(AttemptStartVerdict.Start, decision.Verdict);
     var download = Assert.Single(decision.Inputs!);
-    Assert.Equal((inputId, "inputs/data.csv", ResourceKind.File, Sha256Hex(input)), (download.ResourceId, download.Path, download.Kind, download.Sha256));
+    Assert.Equal((inputId, "inputs", Sha256Hex(input)), (download.ResourceId, download.Path, download.Sha256));
+    Assert.Equal(["data.csv"], download.Files);
     using var http = new HttpClient();
     Assert.Equal(input, await http.GetByteArrayAsync(download.Url, Ct));
     var upload = Assert.Single(decision.Outputs!);
@@ -123,7 +124,7 @@ public sealed class JobResourceTests(CoordinatorFixture coordinator) : IClassFix
       put.EnsureSuccessStatusCode();
     }
     await bus.Publish(new JobFinished(jobId, 1, WorkerId, JobResult.Failed, 2, null, TimeProvider.System.GetUtcNow(),
-      [new UploadedOutput("report", upload.ResourceId, ResourceKind.File, report.Length, Sha256Hex(report), null)]), Ct);
+      [new UploadedOutput("report", upload.ResourceId, report.Length, Sha256Hex(report), ["report.txt"], null)]), Ct);
 
     var output = await WaitForOutputAsync(jobId, ResourceStatus.Ready);
     Assert.Equal((upload.ResourceId, "report", 1, report.Length, Sha256Hex(report)),
@@ -131,7 +132,7 @@ public sealed class JobResourceTests(CoordinatorFixture coordinator) : IClassFix
     var job = await Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{jobId}", Ct);
     Assert.Equal(ResourceStatus.Ready, Assert.Single(job!.Outputs!).Resource?.Status);
     var listed = Assert.Single(job.Inputs!);
-    Assert.Equal((inputId, "inputs/data.csv", (string?)null), (listed.ResourceId, listed.Path, listed.ParentKey));
+    Assert.Equal((inputId, "inputs", (string?)null), (listed.ResourceId, listed.Path, listed.ParentKey));
     Assert.Equal(("data.csv", ResourceStatus.Ready), (listed.Resource?.Name, listed.Resource?.Status));
   }
 
@@ -145,7 +146,7 @@ public sealed class JobResourceTests(CoordinatorFixture coordinator) : IClassFix
     var upload = Assert.Single(decision.Outputs!);
 
     await bus.Publish(new JobFinished(jobId, 1, WorkerId, JobResult.Succeeded, 0, null, TimeProvider.System.GetUtcNow(),
-      [new UploadedOutput("report", upload.ResourceId, ResourceKind.File, 10, new string('0', 64), null)]), Ct);
+      [new UploadedOutput("report", upload.ResourceId, 10, new string('0', 64), ["report.txt"], null)]), Ct);
 
     Assert.Equal(upload.ResourceId, (await WaitForOutputAsync(jobId, ResourceStatus.Failed)).Id);
   }
@@ -154,7 +155,7 @@ public sealed class JobResourceTests(CoordinatorFixture coordinator) : IClassFix
   public async Task Submitted_job_keeps_its_inputs_and_outputs_and_needs_ready_inputs()
   {
     var inputId = await ReadyResourceAsync([7, 7, 7], "model.bin");
-    using var pending = await Client.PostAsJsonAsync("/api/resources", new { name = "later.csv", size = 1, sha256 = new string('1', 64) }, Ct);
+    using var pending = await Client.PostAsJsonAsync("/api/resources", new { name = "later.csv", files = new List<string> { "later.csv" }, size = 1, sha256 = new string('1', 64) }, Ct);
     var pendingId = (await pending.Content.ReadFromJsonAsync<ResourceCreatedHttpResponse>(Ct))!.Resource.Id;
 
     using var created = await Client.PostAsJsonAsync("/api/jobs", new
@@ -174,19 +175,34 @@ public sealed class JobResourceTests(CoordinatorFixture coordinator) : IClassFix
     {
       command = "make",
       timeoutSeconds = 60,
-      inputs = new[] { new { resourceId = inputId, path = "../etc" }, new { resourceId = inputId, path = "a" }, new { resourceId = inputId, path = "a/b" } },
-      outputs = new[] { new { name = "Dist", path = "dist" }, new { name = "x", path = "a/c" } },
+      inputs = new[] { new { resourceId = inputId, path = "../etc" }, new { resourceId = inputId, path = "a" } },
+      outputs = new[] { new { name = "Dist", path = "dist" }, new { name = "x", path = "a/c" }, new { name = "y", path = "out/dist" } },
+    }, Ct);
+    using var conflicting = await Client.PostAsJsonAsync("/api/jobs", new
+    {
+      command = "make",
+      timeoutSeconds = 60,
+      inputs = new[] { new { resourceId = inputId }, new { resourceId = await ReadyResourceAsync([8], "other.bin", ["model.bin"]) } },
+    }, Ct);
+    using var nested = await Client.PostAsJsonAsync("/api/jobs", new
+    {
+      command = "make",
+      timeoutSeconds = 60,
+      inputs = new object[] { new { resourceId = inputId }, new { resourceId = await ReadyResourceAsync([9], "conf", ["conf/app.yaml"]), path = "inputs/model.bin" } },
     }, Ct);
 
     Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     var jobId = (await created.Content.ReadFromJsonAsync<JobHttpResponse>(Ct))!.Id;
     var job = await Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{jobId}", Ct);
-    Assert.Equal("inputs/model.bin", Assert.Single(job!.Inputs!).Path);
+    Assert.Equal("inputs", Assert.Single(job!.Inputs!).Path);
     Assert.Equal(new JobOutputHttpResponse("dist", "dist", null), Assert.Single(job.Outputs!));
     Assert.Equal(HttpStatusCode.UnprocessableEntity, notReady.StatusCode);
     Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
     var problem = await invalid.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct);
-    Assert.Equal(["Inputs[0].Path", "Inputs[2].Path", "Outputs[0].Name", "Outputs[1].Path"], problem!.Errors.Keys.Order(StringComparer.Ordinal));
+    Assert.Equal(["Inputs[0].Path", "Outputs[0].Name", "Outputs[1].Path", "Outputs[2].Path"], problem!.Errors.Keys.Order(StringComparer.Ordinal));
+    Assert.Equal(HttpStatusCode.UnprocessableEntity, conflicting.StatusCode);
+    Assert.Contains("inputs/model.bin", (await conflicting.Content.ReadFromJsonAsync<ProblemDetails>(Ct))!.Detail);
+    Assert.Equal(HttpStatusCode.UnprocessableEntity, nested.StatusCode);
   }
 
   [Fact]

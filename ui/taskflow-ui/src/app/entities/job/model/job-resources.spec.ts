@@ -31,7 +31,7 @@ describe('job resources', () => {
     expect(views[1]?.resource).toEqual({
       id: 'r',
       name: 'r.bin',
-      kind: 'file',
+      fileCount: 1,
       status: 'ready',
       size: 1024,
     });
