@@ -9,6 +9,7 @@ using Microsoft.OpenApi;
 using TaskFlow.Coordinator.Events.Http;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
+using TaskFlow.Coordinator.Resources;
 using TaskFlow.Coordinator.Runs;
 using TaskFlow.Coordinator.Runs.Http;
 using TaskFlow.Coordinator.Sse;
@@ -36,14 +37,17 @@ internal static class OpenApiExtensions
           return Task.CompletedTask;
         });
 
-        options.AddOperationTransformer((operation, _, _) =>
+        options.AddOperationTransformer((operation, context, _) =>
         {
+          IEnumerable<string> statuses = context.Description.RelativePath?.StartsWith("api/resources", StringComparison.Ordinal) == true
+            ? ResourceStatus.All
+            : JobStatus.All;
           foreach (var parameter in operation.Parameters ?? [])
           {
             if (parameter is { In: ParameterLocation.Query, Name: StatusName, Schema: OpenApiSchema schema })
             {
               var values = schema.Items as OpenApiSchema ?? schema;
-              values.Enum = OpenApiEnums.Nodes(JobStatus.All, nullable: false);
+              values.Enum = OpenApiEnums.Nodes(statuses, nullable: false);
             }
           }
 

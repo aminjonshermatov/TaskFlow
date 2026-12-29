@@ -42,7 +42,7 @@ describe('App shell', () => {
     const hrefs = Array.from(element.querySelectorAll('mat-nav-list a'), (link) =>
       link.getAttribute('href'),
     );
-    expect(hrefs).toEqual(['/jobs', '/jobs/new', '/runs', '/workers']);
+    expect(hrefs).toEqual(['/jobs', '/jobs/new', '/runs', '/resources', '/workers']);
   });
 
   it.each([

@@ -65,6 +65,19 @@
       </a>
       <a
         mat-list-item
+        routerLink="/resources"
+        routerLinkActive
+        #resourcesLink="routerLinkActive"
+        [routerLinkActiveOptions]="pathPrefix"
+        [activated]="resourcesLink.isActive"
+        tfPreload="resources"
+        (click)="closeNavIfCompact()"
+      >
+        <mat-icon matListItemIcon svgIcon="tf:inventory_2" />
+        <span matListItemTitle i18n="@@nav.resources">Ресурсы</span>
+      </a>
+      <a
+        mat-list-item
         routerLink="/workers"
         routerLinkActive
         #workersLink="routerLinkActive"
