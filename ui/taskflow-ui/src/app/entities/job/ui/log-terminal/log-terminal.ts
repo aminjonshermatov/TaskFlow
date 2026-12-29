@@ -89,9 +89,15 @@ export class LogTerminal {
   constructor() {
     this.store.show(this.jobId);
 
+    let shownJob: string | null = null;
     effect(() => {
+      const job = this.store.jobId();
       const last = Math.max(this.currentAttempt(), this.store.latestSeen());
       untracked(() => {
+        if (job !== shownJob) {
+          shownJob = job;
+          this.pinned.set(false);
+        }
         this.store.setLastAttempt(last);
         const selected = this.store.attempt();
         if (last > 0 && (selected === null || (!this.pinned() && selected < last))) {
