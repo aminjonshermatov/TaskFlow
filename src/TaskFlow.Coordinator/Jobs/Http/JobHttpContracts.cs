@@ -251,6 +251,7 @@ public sealed record JobHttpResponse(
     DateTimeOffset? FinishedAt,
     Guid? RunId,
     string? TaskKey,
+    Guid? TriggerId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<JobAttemptHttpResponse>? Attempts,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -280,6 +281,7 @@ public sealed record JobHttpResponse(
       FinishedAt: job.FinishedAt,
       RunId: job.RunId,
       TaskKey: job.TaskKey,
+      TriggerId: job.TriggerId,
       Attempts: null);
 
   private static readonly Lazy<Func<JobState, JobHttpResponse>> Compiled = new(() => Projection.Compile());

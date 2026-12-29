@@ -30,6 +30,7 @@ internal sealed class JobStateConfiguration : IEntityTypeConfiguration<JobState>
     builder.HasIndex(jobState => jobState.Command).HasMethod("gin").HasOperators("gin_trgm_ops");
 
     builder.HasOne<RunState>().WithMany().HasForeignKey(jobState => jobState.RunId);
+    builder.HasOne<Trigger>().WithMany().HasForeignKey(jobState => jobState.TriggerId).OnDelete(DeleteBehavior.SetNull);
     builder.HasIndex(jobState => new { jobState.RunId, jobState.TaskKey }).IsUnique().HasFilter("run_id is not null");
     builder.HasIndex(jobState => jobState.CorrelationId).IsDescending().HasFilter("run_id is null").HasDatabaseName("ix_jobs_standalone");
     builder.Property(jobState => jobState.TaskKey).HasMaxLength(RunLimits.TaskKeyMaxLength);
@@ -63,6 +64,7 @@ public sealed class JobState : SagaStateMachineInstance
   public string? TraceParent { get; set; }
 
   public Guid? RunId { get; set; }
+  public Guid? TriggerId { get; set; }
   public string? TaskKey { get; set; }
   public TriggerRule? TriggerRule { get; set; }
 

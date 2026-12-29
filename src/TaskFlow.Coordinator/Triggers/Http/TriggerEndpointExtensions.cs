@@ -1,0 +1,185 @@
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+
+using TaskFlow.Persistence;
+using TaskFlow.Persistence.Entities;
+
+namespace TaskFlow.Coordinator.Triggers.Http;
+
+public static class TriggerEndpointRouteBuilderExtensions
+{
+  private const string GetTriggerRouteName = "GetTrigger";
+  private const int DefaultFirePageSize = 50;
+  private const int MaxFirePageSize = 200;
+
+  public static IEndpointRouteBuilder MapTriggerEndpoints(this IEndpointRouteBuilder endpoints)
+  {
+    var group = endpoints.MapGroup("/api/triggers").WithTags("Triggers");
+
+    group.MapPost("", CreateAsync)
+      .WithName("CreateTrigger")
+      .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    group.MapGet("", ListAsync).WithName("ListTriggers");
+    group.MapGet("/{triggerId:guid}", GetAsync).WithName(GetTriggerRouteName);
+    group.MapPut("/{triggerId:guid}", ReplaceAsync).WithName("ReplaceTrigger");
+    group.MapDelete("/{triggerId:guid}", DeleteAsync).WithName("DeleteTrigger");
+    group.MapPost("/{triggerId:guid}/pause", (Guid triggerId, TaskFlowDbContext db, TimeProvider time, CancellationToken ct) =>
+      SetPausedAsync(triggerId, paused: true, db, time, ct)).WithName("PauseTrigger");
+    group.MapPost("/{triggerId:guid}/resume", (Guid triggerId, TaskFlowDbContext db, TimeProvider time, CancellationToken ct) =>
+      SetPausedAsync(triggerId, paused: false, db, time, ct)).WithName("ResumeTrigger");
+    group.MapGet("/{triggerId:guid}/fires", ListFiresAsync).WithName("ListTriggerFires");
+
+    return endpoints;
+  }
+
+  private static async Task<Results<CreatedAtRoute<TriggerHttpResponse>, ValidationProblem, ProblemHttpResult>> CreateAsync(
+    TriggerHttpRequest request,
+    TaskFlowDbContext dbContext,
+    TimeProvider timeProvider,
+    CancellationToken ct)
+  {
+    if (!TriggerHttpRequest.TryValidate(request, out var schedule, out var errors))
+    {
+      return TypedResults.ValidationProblem(errors);
+    }
+    if (await dbContext.Triggers.CountAsync(ct) >= TriggerLimits.MaxTriggers)
+    {
+      return TypedResults.Problem(
+        statusCode: StatusCodes.Status422UnprocessableEntity,
+        title: "Too many triggers.",
+        detail: $"At most {TriggerLimits.MaxTriggers} triggers are allowed; delete one first.");
+    }
+
+    var now = timeProvider.GetUtcNow();
+    var trigger = new Trigger { Id = Guid.CreateVersion7(now), CreatedAt = now };
+    Apply(trigger, request, schedule, now);
+    dbContext.Triggers.Add(trigger);
+    await dbContext.SaveChangesAsync(ct);
+    return TypedResults.CreatedAtRoute(TriggerHttpResponse.From(trigger, now), GetTriggerRouteName, new { triggerId = trigger.Id });
+  }
+
+  private static async Task<Ok<TriggerHttpResponse[]>> ListAsync(
+    TaskFlowDbContext dbContext,
+    TimeProvider timeProvider,
+    CancellationToken ct)
+  {
+    var now = timeProvider.GetUtcNow();
+    var triggers = await dbContext.Triggers.AsNoTracking().OrderByDescending(trigger => trigger.Id).ToListAsync(ct);
+    return TypedResults.Ok(triggers.Select(trigger => TriggerHttpResponse.From(trigger, now)).ToArray());
+  }
+
+  private static async Task<Results<Ok<TriggerHttpResponse>, NotFound>> GetAsync(
+    Guid triggerId,
+    TaskFlowDbContext dbContext,
+    TimeProvider timeProvider,
+    CancellationToken ct)
+  {
+    var trigger = await dbContext.Triggers.AsNoTracking().SingleOrDefaultAsync(t => t.Id == triggerId, ct);
+    return trigger is null ? TypedResults.NotFound() : TypedResults.Ok(TriggerHttpResponse.From(trigger, timeProvider.GetUtcNow()));
+  }
+
+  private static async Task<Results<Ok<TriggerHttpResponse>, ValidationProblem, NotFound>> ReplaceAsync(
+    Guid triggerId,
+    TriggerHttpRequest request,
+    TaskFlowDbContext dbContext,
+    TimeProvider timeProvider,
+    CancellationToken ct)
+  {
+    if (!TriggerHttpRequest.TryValidate(request, out var schedule, out var errors))
+    {
+      return TypedResults.ValidationProblem(errors);
+    }
+    var trigger = await dbContext.Triggers.SingleOrDefaultAsync(t => t.Id == triggerId, ct);
+    if (trigger is null)
+    {
+      return TypedResults.NotFound();
+    }
+
+    var now = timeProvider.GetUtcNow();
+    Apply(trigger, request, schedule, now);
+    await dbContext.SaveChangesAsync(ct);
+    return TypedResults.Ok(TriggerHttpResponse.From(trigger, now));
+  }
+
+  private static async Task<Results<NoContent, NotFound>> DeleteAsync(
+    Guid triggerId,
+    TaskFlowDbContext dbContext,
+    CancellationToken ct)
+  {
+    var deleted = await dbContext.Triggers.Where(t => t.Id == triggerId).ExecuteDeleteAsync(ct);
+    return deleted == 0 ? TypedResults.NotFound() : TypedResults.NoContent();
+  }
+
+  private static async Task<Results<Ok<TriggerHttpResponse>, NotFound>> SetPausedAsync(
+    Guid triggerId,
+    bool paused,
+    TaskFlowDbContext dbContext,
+    TimeProvider timeProvider,
+    CancellationToken ct)
+  {
+    var trigger = await dbContext.Triggers.SingleOrDefaultAsync(t => t.Id == triggerId, ct);
+    if (trigger is null)
+    {
+      return TypedResults.NotFound();
+    }
+
+    var now = timeProvider.GetUtcNow();
+    if (trigger.Paused != paused)
+    {
+      trigger.Paused = paused;
+      trigger.NextFireAt = paused || !TriggerSchedule.TryParse(trigger.Cron, trigger.TimeZone, out var schedule, out _, out _)
+        ? null
+        : schedule.NextAfter(now);
+      trigger.UpdatedAt = now;
+      await dbContext.SaveChangesAsync(ct);
+    }
+    return TypedResults.Ok(TriggerHttpResponse.From(trigger, now));
+  }
+
+  private static async Task<Results<Ok<TriggerFirePageHttpResponse>, ValidationProblem, NotFound>> ListFiresAsync(
+    Guid triggerId,
+    int? limit,
+    Guid? after,
+    TaskFlowDbContext dbContext,
+    CancellationToken ct)
+  {
+    var pageSize = limit ?? DefaultFirePageSize;
+    if (pageSize is < 1 or > MaxFirePageSize)
+    {
+      return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+      {
+        ["limit"] = [$"Limit must be between 1 and {MaxFirePageSize}."],
+      });
+    }
+    if (!await dbContext.Triggers.AnyAsync(t => t.Id == triggerId, ct))
+    {
+      return TypedResults.NotFound();
+    }
+
+    var query = dbContext.TriggerFires.AsNoTracking().Where(fire => fire.TriggerId == triggerId);
+    if (after is { } cursor)
+    {
+      query = query.Where(fire => fire.Id.CompareTo(cursor) < 0);
+    }
+    var fires = await query.OrderByDescending(fire => fire.Id).Take(pageSize + 1).ToListAsync(ct);
+    var nextAfter = fires.Count > pageSize ? fires[pageSize - 1].Id : (Guid?)null;
+    if (nextAfter is not null)
+    {
+      fires.RemoveAt(pageSize);
+    }
+    return TypedResults.Ok(new TriggerFirePageHttpResponse([.. fires.Select(TriggerFireHttpResponse.From)], nextAfter));
+  }
+
+  private static void Apply(Trigger trigger, TriggerHttpRequest request, TriggerSchedule schedule, DateTimeOffset now)
+  {
+    trigger.Name = request.Name;
+    trigger.Cron = request.Cron.Trim();
+    trigger.TimeZone = request.TimeZone ?? TriggerSchedule.DefaultTimeZone;
+    trigger.Overlap = request.Overlap ?? TriggerOverlap.Skip;
+    trigger.Paused = request.Paused ?? false;
+    trigger.Kind = request.Job is not null ? TriggerKind.Job : TriggerKind.Run;
+    trigger.Body = request.Job is { } job ? TriggerBodies.Write(job) : TriggerBodies.Write(request.Run!);
+    trigger.NextFireAt = trigger.Paused ? null : schedule.NextAfter(now);
+    trigger.UpdatedAt = now;
+  }
+}

@@ -503,6 +503,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("trace_parent");
 
+                    b.Property<Guid?>("TriggerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trigger_id");
+
                     b.Property<int?>("TriggerRule")
                         .HasColumnType("integer")
                         .HasColumnName("trigger_rule");
@@ -544,6 +548,9 @@ namespace TaskFlow.Persistence.Migrations
                         .HasDatabaseName("ix_jobs_tags");
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Tags"), "gin");
+
+                    b.HasIndex("TriggerId")
+                        .HasDatabaseName("ix_jobs_trigger_id");
 
                     b.HasIndex("CurrentState", "CorrelationId")
                         .IsDescending(false, true)
@@ -680,6 +687,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("trace_parent");
 
+                    b.Property<Guid?>("TriggerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trigger_id");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -691,6 +702,9 @@ namespace TaskFlow.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_runs_idempotency_key")
                         .HasFilter("idempotency_key is not null");
+
+                    b.HasIndex("TriggerId")
+                        .HasDatabaseName("ix_runs_trigger_id");
 
                     b.HasIndex("CurrentState", "CorrelationId")
                         .IsDescending(false, true)
@@ -768,6 +782,141 @@ namespace TaskFlow.Persistence.Migrations
                         .HasName("pk_run_task_outputs");
 
                     b.ToTable("run_task_outputs", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.Trigger", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("body");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Cron")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("cron");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid?>("LastJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_job_id");
+
+                    b.Property<Guid?>("LastRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_run_id");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset?>("NextFireAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_fire_at");
+
+                    b.Property<string>("Overlap")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("overlap");
+
+                    b.Property<bool>("Paused")
+                        .HasColumnType("boolean")
+                        .HasColumnName("paused");
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_triggers");
+
+                    b.HasIndex("NextFireAt")
+                        .HasDatabaseName("ix_triggers_next_fire_at")
+                        .HasFilter("not paused");
+
+                    b.ToTable("triggers", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_triggers_kind", "kind in ('job', 'run')");
+
+                            t.HasCheckConstraint("ck_triggers_overlap", "overlap in ('skip', 'allow')");
+                        });
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.TriggerFire", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("error");
+
+                    b.Property<DateTimeOffset>("FiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fired_at");
+
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<int>("Missed")
+                        .HasColumnType("integer")
+                        .HasColumnName("missed");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outcome");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<DateTimeOffset>("ScheduledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_at");
+
+                    b.Property<Guid>("TriggerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trigger_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_trigger_fires");
+
+                    b.HasIndex("TriggerId", "Id")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_trigger_fires_trigger_id_id");
+
+                    b.ToTable("trigger_fires", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_trigger_fires_outcome", "outcome in ('created', 'skipped_overlap', 'failed')");
+                        });
                 });
 
             modelBuilder.Entity("TaskFlow.Persistence.Entities.Worker", b =>
@@ -860,6 +1009,12 @@ namespace TaskFlow.Persistence.Migrations
                         .HasForeignKey("RunId")
                         .HasConstraintName("fk_jobs_runs_run_id");
 
+                    b.HasOne("TaskFlow.Persistence.Entities.Trigger", null)
+                        .WithMany()
+                        .HasForeignKey("TriggerId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_jobs_triggers_trigger_id");
+
                     b.OwnsMany("TaskFlow.Persistence.Entities.JobOutput", "Outputs", b1 =>
                         {
                             b1.Property<Guid>("JobStateCorrelationId");
@@ -888,6 +1043,15 @@ namespace TaskFlow.Persistence.Migrations
                         });
 
                     b.Navigation("Outputs");
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.RunState", b =>
+                {
+                    b.HasOne("TaskFlow.Persistence.Entities.Trigger", null)
+                        .WithMany()
+                        .HasForeignKey("TriggerId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_runs_triggers_trigger_id");
                 });
 
             modelBuilder.Entity("TaskFlow.Persistence.Entities.RunTask", b =>
@@ -922,6 +1086,16 @@ namespace TaskFlow.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_run_task_outputs_run_tasks_run_id_job_id");
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.TriggerFire", b =>
+                {
+                    b.HasOne("TaskFlow.Persistence.Entities.Trigger", null)
+                        .WithMany()
+                        .HasForeignKey("TriggerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_trigger_fires_triggers_trigger_id");
                 });
 
             modelBuilder.Entity("TaskFlow.Persistence.Entities.JobState", b =>

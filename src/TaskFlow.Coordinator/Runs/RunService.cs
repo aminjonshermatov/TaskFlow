@@ -26,20 +26,69 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
     ArgumentNullException.ThrowIfNull(command);
     ArgumentOutOfRangeException.ThrowIfZero(command.Tasks.Count);
 
+    var (prepared, problem) = await PrepareAsync(dbContext, idempotencyKey, requestHash, command, triggerId: null, cancellationToken);
+    if (problem is not null)
+    {
+      return problem;
+    }
+
+    var strategy = dbContext.Database.CreateExecutionStrategy();
+    return await strategy.ExecuteAsync(
+      async ct =>
+      {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var scoped = scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>();
+        await using var tx = await scoped.Database.BeginTransactionAsync(ct);
+        var result = await InsertOrReplayAsync(
+          scoped,
+          scope.ServiceProvider.GetRequiredService<IPublishEndpoint>(),
+          prepared!.Run,
+          command,
+          prepared.Jobs,
+          ct);
+        await tx.CommitAsync(ct);
+        return result;
+      },
+      cancellationToken);
+  }
+
+  public async Task<SubmitRunResult> CreateInTransactionAsync(
+    TaskFlowDbContext transaction,
+    IPublishEndpoint publishEndpoint,
+    IdempotencyKey idempotencyKey,
+    byte[] requestHash,
+    SubmitRunCommand command,
+    Guid triggerId,
+    CancellationToken ct)
+  {
+    var (prepared, problem) = await PrepareAsync(transaction, idempotencyKey, requestHash, command, triggerId, ct);
+    return problem ?? await InsertOrReplayAsync(transaction, publishEndpoint, prepared!.Run, command, prepared.Jobs, ct);
+  }
+
+  private sealed record PreparedRun(RunState Run, IReadOnlyDictionary<string, JobState> Jobs);
+
+  private async Task<(PreparedRun? Run, SubmitRunResult? Problem)> PrepareAsync(
+    TaskFlowDbContext db,
+    IdempotencyKey? idempotencyKey,
+    byte[] requestHash,
+    SubmitRunCommand command,
+    Guid? triggerId,
+    CancellationToken cancellationToken)
+  {
     var byKey = command.Tasks.ToDictionary(task => task.Key, StringComparer.Ordinal);
     var inputs = new Dictionary<string, IReadOnlyList<(Guid ResourceId, string Path)>>(StringComparer.Ordinal);
     foreach (var task in command.Tasks)
     {
-      var (resolved, problem) = await JobInputResolver.ResolveAsync(
-        dbContext,
+      var (resolved, inputsProblem) = await JobInputResolver.ResolveAsync(
+        db,
         task.Job.Inputs ?? [],
         task.Job.Outputs ?? [],
         ParentOutputSelection.ParentTargets(task, byKey),
         ParentOutputSelection.ParentDirectories(task, byKey),
         cancellationToken);
-      if (problem is not null)
+      if (inputsProblem is not null)
       {
-        return new SubmitRunResult.InputsNotReady($"Task '{task.Key}': {problem}");
+        return (null, new SubmitRunResult.InputsNotReady($"Task '{task.Key}': {inputsProblem}"));
       }
       inputs[task.Key] = resolved;
     }
@@ -56,23 +105,10 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       TraceParent = traceParent,
       CreatedAt = now,
       UpdatedAt = now,
+      TriggerId = triggerId,
     };
     var jobs = command.Tasks.ToDictionary(task => task.Key, task => NewTask(run, task, inputs[task.Key], now), StringComparer.Ordinal);
-
-    var strategy = dbContext.Database.CreateExecutionStrategy();
-    return await strategy.ExecuteAsync(
-      async ct =>
-      {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        return await InsertOrReplayAsync(
-          scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>(),
-          scope.ServiceProvider.GetRequiredService<IPublishEndpoint>(),
-          run,
-          command,
-          jobs,
-          ct);
-      },
-      cancellationToken);
+    return (new PreparedRun(run, jobs), null);
   }
 
   private static JobState NewTask(
@@ -118,15 +154,13 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
     IReadOnlyDictionary<string, JobState> jobs,
     CancellationToken ct)
   {
-    await using var tx = await dbContext.Database.BeginTransactionAsync(ct);
-
     var inserted = await dbContext.Database
       .SqlQuery<Guid>($"""
         insert into runs (
-          correlation_id, current_state, name, idempotency_key, request_hash, trace_parent, created_at, updated_at)
+          correlation_id, current_state, name, idempotency_key, request_hash, trace_parent, created_at, updated_at, trigger_id)
         values (
           {run.CorrelationId}, {run.CurrentState}, {run.Name}, {run.IdempotencyKey}, {run.RequestHash},
-          {run.TraceParent}, {run.CreatedAt}, {run.UpdatedAt})
+          {run.TraceParent}, {run.CreatedAt}, {run.UpdatedAt}, {run.TriggerId})
         on conflict do nothing
         returning correlation_id as "Value"
         """)
@@ -159,7 +193,6 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       dbContext.Set<JobEdge>().AddRange(edges);
       await publishEndpoint.Publish(new RunStatusChanged(run.CorrelationId, RunStatus.Running), ct);
       await dbContext.SaveChangesAsync(ct);
-      await tx.CommitAsync(ct);
       return new SubmitRunResult.Created(run.CorrelationId, new CreatedRun(run, [.. jobs.Values], edges, outputs));
     }
 

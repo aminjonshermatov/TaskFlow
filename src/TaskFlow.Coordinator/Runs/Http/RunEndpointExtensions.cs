@@ -213,14 +213,15 @@ public static class RunEndpointRouteBuilderExtensions
       created.Run.CorrelationId, created.Run.Name, created.Run.CurrentState, created.Run.CreatedAt, created.Run.FinishedAt,
       [.. created.Tasks.Select(job => new TaskRow(job.CorrelationId, job.TaskKey, job.Name, job.CurrentState, job.TriggerRule, job.CurrentAttempt, job.Reopens))],
       [.. created.Edges.Select(edge => (edge.ParentId, edge.ChildId))],
-      created.Outputs);
+      created.Outputs) with
+    { TriggerId = created.Run.TriggerId };
 
   private static async Task<RunHttpResponse?> LoadAsync(TaskFlowDbContext dbContext, Guid runId, CancellationToken ct)
   {
     var run = await dbContext.Set<RunState>()
       .AsNoTracking()
       .Where(r => r.CorrelationId == runId)
-      .Select(r => new { r.Name, r.CurrentState, r.CreatedAt, r.FinishedAt })
+      .Select(r => new { r.Name, r.CurrentState, r.CreatedAt, r.FinishedAt, r.TriggerId })
       .SingleOrDefaultAsync(ct);
     if (run is null)
     {
@@ -245,7 +246,8 @@ public static class RunEndpointRouteBuilderExtensions
       .ToListAsync(ct);
 
     return Build(runId, run.Name, run.CurrentState, run.CreatedAt, run.FinishedAt, tasks,
-      [.. edges.Select(edge => (edge.ParentId, edge.ChildId))], outputs);
+      [.. edges.Select(edge => (edge.ParentId, edge.ChildId))], outputs) with
+    { TriggerId = run.TriggerId };
   }
 
   private static RunHttpResponse Build(

@@ -47,6 +47,7 @@ public sealed class CoordinatorFactory(string postgresConnectionString, InfraFix
     builder.UseSetting("RabbitMq:StreamAddressResolver", rabbit.StreamAddressResolver.ToString());
     builder.UseSetting("LogArchive:Enabled", "false");
     builder.UseSetting("Resources:CleanupEnabled", "false");
+    builder.UseSetting("Triggers:Enabled", "false");
     foreach (var (key, value) in infra.StorageSettings())
     {
       builder.UseSetting(key, value);
