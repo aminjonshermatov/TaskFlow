@@ -7,6 +7,7 @@ export const routes: Routes = [
   { path: 'jobs', loadChildren: () => import('@features/jobs/jobs.routes') },
   { path: 'runs/:id', loadChildren: () => import('@features/run-details/run-details.routes') },
   { path: 'runs', loadChildren: () => import('@features/runs/runs.routes') },
+  { path: 'resources', loadChildren: () => import('@features/resources/resources.routes') },
   { path: 'workers', loadChildren: () => import('@features/workers/workers.routes') },
   {
     path: '**',

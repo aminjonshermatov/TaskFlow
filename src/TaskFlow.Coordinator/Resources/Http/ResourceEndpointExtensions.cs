@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 using TaskFlow.Contracts.Resources;
+using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
 using TaskFlow.Persistence.Storage;
@@ -100,6 +101,8 @@ public static partial class ResourceEndpointRouteBuilderExtensions
   private static async Task<Results<Ok<ResourcePageHttpResponse>, ValidationProblem>> ListAsync(
     string? createdBy,
     Guid? jobId,
+    string? q,
+    string? status,
     int? limit,
     Guid? after,
     TaskFlowDbContext dbContext,
@@ -109,6 +112,16 @@ public static partial class ResourceEndpointRouteBuilderExtensions
     if (createdBy is not null && !ResourceCreator.All.Contains(createdBy))
     {
       errors["createdBy"] = [$"Unknown creator '{createdBy}'. Allowed: {ResourceCreator.Job}, {ResourceCreator.User}."];
+    }
+
+    var search = string.IsNullOrEmpty(q) ? null : q;
+    if (search is { Length: > ResourceLimits.NameMaxLength })
+    {
+      errors["q"] = [$"Search text must be at most {ResourceLimits.NameMaxLength} characters."];
+    }
+    if (status is not null && !ResourceStatus.All.Contains(status))
+    {
+      errors["status"] = [$"Unknown status '{status}'. Allowed: {string.Join(", ", ResourceStatus.All)}."];
     }
 
     var pageSize = limit ?? DefaultPageSize;
@@ -130,6 +143,15 @@ public static partial class ResourceEndpointRouteBuilderExtensions
     if (jobId is { } job)
     {
       query = query.Where(resource => resource.CreatedByJobId == job);
+    }
+    if (search is not null)
+    {
+      var pattern = SqlLike.Contains(search);
+      query = query.Where(resource => EF.Functions.ILike(resource.Name, pattern, SqlLike.EscapeCharacter));
+    }
+    if (status is not null)
+    {
+      query = query.Where(resource => resource.Status == status);
     }
     if (after is { } cursor)
     {

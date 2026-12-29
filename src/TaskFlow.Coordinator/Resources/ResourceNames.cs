@@ -7,6 +7,8 @@ public static class ResourceStatus
   public const string Pending = "pending";
   public const string Ready = "ready";
   public const string Failed = "failed";
+
+  public static readonly IReadOnlyList<string> All = [Pending, Ready, Failed];
 }
 
 public static class ResourceKindNames

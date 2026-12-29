@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using TaskFlow.Contracts.Resources;
 using TaskFlow.Coordinator.Resources;
 using TaskFlow.Coordinator.Resources.Http;
 using TaskFlow.IntegrationTests.Coordinator.Jobs;
@@ -185,6 +186,26 @@ public sealed class ResourceEndpointTests(CoordinatorFixture coordinator) : ICla
     Assert.Equal(HttpStatusCode.Conflict, complete.StatusCode);
     var listed = Assert.Single(page!.Items);
     Assert.Equal(new ResourceCreatorHttpResponse(ResourceCreator.Job, jobId, 1, "dist"), listed.CreatedBy);
+  }
+
+  [Fact]
+  public async Task List_finds_by_a_name_fragment_and_status()
+  {
+    var marker = Guid.CreateVersion7().ToString("N")[..12];
+    var ready = await UploadedAsync([1, 2], $"model_{marker}%v1.bin");
+    var pending = (await CreateAsync([3], $"MODEL_{marker}%v2.bin")).Resource;
+    await UploadedAsync([4], $"other_{marker}.bin");
+
+    var page = await Client.GetFromJsonAsync<ResourcePageHttpResponse>($"/api/resources?q={Uri.EscapeDataString($"model_{marker}%")}", Ct);
+    Assert.Equal([pending.Id, ready.Id], page!.Items.Select(item => item.Id));
+
+    var readyOnly = await Client.GetFromJsonAsync<ResourcePageHttpResponse>($"/api/resources?q=model_{marker}&status=ready", Ct);
+    Assert.Equal([ready.Id], readyOnly!.Items.Select(item => item.Id));
+
+    using var bad = await Client.GetAsync($"/api/resources?status=done&q={new string('x', ResourceLimits.NameMaxLength + 1)}", Ct);
+    Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    var problem = await bad.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct);
+    Assert.Equal(["q", "status"], problem!.Errors.Keys.Order(StringComparer.Ordinal));
   }
 
   [Fact]
