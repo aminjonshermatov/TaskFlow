@@ -206,9 +206,10 @@ public static class JobEndpointRouteBuilderExtensions
     }
     if (search is not null)
     {
-      var pattern = $"%{EscapeLike(search)}%";
+      var pattern = SqlLike.Contains(search);
       query = query.Where(job =>
-        EF.Functions.ILike(job.Command, pattern, @"\") || (job.Name != null && EF.Functions.ILike(job.Name, pattern, @"\")));
+        EF.Functions.ILike(job.Command, pattern, SqlLike.EscapeCharacter)
+        || (job.Name != null && EF.Functions.ILike(job.Name, pattern, SqlLike.EscapeCharacter)));
     }
     if (tags.Length > 0)
     {
@@ -245,11 +246,6 @@ public static class JobEndpointRouteBuilderExtensions
     items.RemoveAt(pageSize);
     return TypedResults.Ok(new JobPageHttpResponse(items, NextAfter: items[^1].Id));
   }
-
-  private static string EscapeLike(string value) =>
-    value.Replace(@"\", @"\\", StringComparison.Ordinal)
-      .Replace("%", @"\%", StringComparison.Ordinal)
-      .Replace("_", @"\_", StringComparison.Ordinal);
 
   private static async Task<Results<Ok<IReadOnlyList<JobTagHttpResponse>>, ValidationProblem>> ListTagsAsync(
       string? q,

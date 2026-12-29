@@ -1,0 +1,259 @@
+<h1 class="tf-page-title" i18n="@@resources.title">Ресурсы</h1>
+
+<section class="tf-resources__upload" i18n-aria-label="@@resources.upload" aria-label="Загрузка">
+  <label class="tf-resources__ttl">
+    <span i18n="@@resources.ttl">Хранить, дней</span>
+    <input
+      type="number"
+      [min]="ttl.min"
+      [max]="ttl.max"
+      step="1"
+      [value]="ttlDays()"
+      (change)="onTtl($event)"
+    />
+  </label>
+  <button matButton="filled" type="button" (click)="filePicker.click()">
+    <mat-icon svgIcon="tf:upload" />
+    <span i18n="@@resources.uploadFile">Загрузить файлы</span>
+  </button>
+  <button matButton="tonal" type="button" (click)="directoryPicker.click()">
+    <mat-icon svgIcon="tf:folder" />
+    <span i18n="@@resources.uploadDirectory">Загрузить каталог</span>
+  </button>
+  <input #filePicker class="tf-resources__picker" type="file" multiple (change)="onFiles($event)" />
+  <input
+    #directoryPicker
+    class="tf-resources__picker"
+    type="file"
+    webkitdirectory
+    (change)="onDirectory($event)"
+  />
+</section>
+
+@if (uploads.uploads().length > 0) {
+  <ul class="tf-resources__uploads" i18n-aria-label="@@resources.uploads" aria-label="Загрузки">
+    @for (upload of uploads.uploads(); track upload.id) {
+      <li class="tf-resources__uploading" [class]="'tf-resources__uploading--' + upload.phase">
+        <mat-icon [svgIcon]="upload.kind === 'directory' ? 'tf:folder' : 'tf:description'" />
+        <span class="tf-resources__upload-name">{{ upload.name }}</span>
+        @switch (upload.phase) {
+          @case ('preparing') {
+            <span class="tf-resources__phase" i18n="@@resources.phase.preparing"
+              >Считаем SHA-256</span
+            >
+          }
+          @case ('uploading') {
+            <span class="tf-resources__phase" i18n="@@resources.phase.uploading">Загружаем</span>
+          }
+          @case ('checking') {
+            <span class="tf-resources__phase" i18n="@@resources.phase.checking">Проверяем</span>
+          }
+        }
+        @if (upload.error; as error) {
+          <tf-error-text class="tf-resources__upload-error" [error]="error" />
+          <button
+            matIconButton
+            type="button"
+            i18n-aria-label="@@resources.dismissUpload"
+            aria-label="Убрать"
+            (click)="uploads.dismiss(upload.id)"
+          >
+            <mat-icon svgIcon="tf:close" />
+          </button>
+        } @else {
+          <mat-progress-bar
+            class="tf-resources__progress"
+            [mode]="upload.phase === 'checking' ? 'indeterminate' : 'determinate'"
+            [value]="upload.percent"
+          />
+          <span class="tf-resources__percent">{{ upload.percent }}%</span>
+          <button
+            matIconButton
+            type="button"
+            i18n-aria-label="@@resources.cancelUpload"
+            aria-label="Отменить загрузку"
+            (click)="uploads.cancel(upload.id)"
+          >
+            <mat-icon svgIcon="tf:close" />
+          </button>
+        }
+      </li>
+    }
+  </ul>
+}
+
+<search class="tf-resources__filters">
+  <input
+    type="search"
+    class="tf-resources__search"
+    maxlength="100"
+    spellcheck="false"
+    i18n-placeholder="@@resources.search.placeholder"
+    placeholder="Поиск по имени"
+    i18n-aria-label="@@resources.search"
+    aria-label="Поиск по имени"
+    [value]="store.q()"
+    (input)="onSearch($event)"
+  />
+  <div
+    class="tf-resources__creators"
+    role="group"
+    i18n-aria-label="@@resources.filter.creator"
+    aria-label="Кто создал"
+  >
+    @for (creator of creatorFilters; track creator) {
+      <button
+        type="button"
+        class="tf-resources__chip"
+        [class]="'tf-resources__chip--' + creator"
+        [attr.aria-pressed]="store.createdBy() === creator"
+        (click)="store.setCreatedBy(creator)"
+      >
+        @switch (creator) {
+          @case ('all') {
+            <ng-container i18n="@@resources.filter.all">Все</ng-container>
+          }
+          @case ('user') {
+            <ng-container i18n="@@resources.filter.user">Загружены</ng-container>
+          }
+          @case ('job') {
+            <ng-container i18n="@@resources.filter.job">Выходы job-ов</ng-container>
+          }
+        }
+      </button>
+    }
+  </div>
+</search>
+
+@if (store.actionError(); as error) {
+  <div class="tf-resources__action-error" role="alert">
+    <tf-error-text [error]="error" />
+    <button
+      matButton
+      type="button"
+      (click)="store.dismissActionError()"
+      i18n="@@resources.dismissError"
+    >
+      Закрыть
+    </button>
+  </div>
+}
+
+@if (store.error(); as error) {
+  <tf-error-text [error]="error" />
+} @else if (store.loaded() && rows().length === 0) {
+  <p class="tf-resources__empty" i18n="@@resources.empty">Ресурсов не найдено.</p>
+} @else {
+  <div
+    class="tf-resources__table"
+    role="table"
+    i18n-aria-label="@@resources.tableLabel"
+    aria-label="Ресурсы"
+  >
+    <div class="tf-resources__row tf-resources__row--head" role="row">
+      <span role="columnheader" i18n="@@resources.column.name">Имя</span>
+      <span role="columnheader" i18n="@@resources.column.status">Статус</span>
+      <span role="columnheader" i18n="@@resources.column.size">Размер</span>
+      <span role="columnheader" i18n="@@resources.column.creator">Создал</span>
+      <span role="columnheader" i18n="@@resources.column.created">Создан</span>
+      <span role="columnheader" i18n="@@resources.column.expires">Удалится</span>
+      <span role="columnheader"
+        ><span class="tf-visually-hidden" i18n="@@resources.column.actions">Действия</span></span
+      >
+    </div>
+    @for (row of rows(); track row.id) {
+      <div class="tf-resources__row" role="row">
+        <span role="cell" class="tf-resources__name" [title]="row.name">
+          <mat-icon [svgIcon]="row.kind === 'directory' ? 'tf:folder' : 'tf:description'" />
+          <span class="tf-resources__name-text">{{ row.name }}</span>
+        </span>
+        <span role="cell">
+          <span class="tf-resources__status" [class]="'tf-resources__status--' + row.status">
+            @switch (row.status) {
+              @case ('ready') {
+                <ng-container i18n="@@resources.status.ready">готов</ng-container>
+              }
+              @case ('pending') {
+                <ng-container i18n="@@resources.status.pending">загружается</ng-container>
+              }
+              @case ('failed') {
+                <ng-container i18n="@@resources.status.failed">ошибка</ng-container>
+              }
+            }
+          </span>
+        </span>
+        <span role="cell" class="tf-resources__size">{{ row.size | tfBytes }}</span>
+        <span role="cell">
+          @if (row.creator.kind === 'job') {
+            <a
+              class="tf-resources__creator tf-resources__creator--job"
+              [routerLink]="['/jobs', row.creator.jobId]"
+            >
+              <span class="tf-mono">{{ shortId(row.creator.jobId) }}</span>
+              @if (row.creator.output; as output) {
+                <span>· {{ output }}</span>
+              }
+            </a>
+          } @else {
+            <span
+              class="tf-resources__creator tf-resources__creator--user"
+              i18n="@@resources.creator.user"
+              >Пользователь</span
+            >
+          }
+        </span>
+        <span role="cell" [title]="row.createdAt | timeTitle">{{ row.createdAt | dateTime }}</span>
+        <span role="cell" [title]="row.expiresAt | timeTitle">{{ row.expiresAt | dateTime }}</span>
+        <span role="cell" class="tf-resources__actions">
+          @if (row.downloadUrl; as url) {
+            <a
+              matIconButton
+              class="tf-resources__download"
+              [href]="url"
+              download
+              i18n-aria-label="@@resources.download"
+              aria-label="Скачать"
+            >
+              <mat-icon svgIcon="tf:download" />
+            </a>
+          }
+          <button
+            matIconButton
+            type="button"
+            class="tf-resources__delete"
+            [disabled]="row.deleting"
+            i18n-aria-label="@@resources.delete"
+            aria-label="Удалить"
+            (click)="remove(row)"
+          >
+            <mat-icon svgIcon="tf:delete" />
+          </button>
+        </span>
+      </div>
+    }
+  </div>
+  <div class="tf-resources__pager">
+    <button
+      matButton
+      type="button"
+      [disabled]="!store.hasPrevious()"
+      (click)="store.first()"
+      i18n="@@resources.first"
+    >
+      В начало
+    </button>
+    <button matButton type="button" [disabled]="!store.hasPrevious()" (click)="store.previous()">
+      <mat-icon svgIcon="tf:arrow_back" />
+      <span i18n="@@resources.previous">Назад</span>
+    </button>
+    <button
+      matButton
+      type="button"
+      [disabled]="!store.hasNext()"
+      (click)="store.next()"
+      i18n="@@resources.next"
+    >
+      Вперёд
+    </button>
+  </div>
+}

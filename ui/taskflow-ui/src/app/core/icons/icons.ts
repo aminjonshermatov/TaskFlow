@@ -19,11 +19,15 @@ import close from '@material-symbols/svg-400/outlined/close.svg';
 import contentCopy from '@material-symbols/svg-400/outlined/content_copy.svg';
 import controlPointDuplicate from '@material-symbols/svg-400/outlined/control_point_duplicate.svg';
 import darkMode from '@material-symbols/svg-400/outlined/dark_mode.svg';
+import deleteIcon from '@material-symbols/svg-400/outlined/delete.svg';
+import description from '@material-symbols/svg-400/outlined/description.svg';
 import dns from '@material-symbols/svg-400/outlined/dns.svg';
 import download from '@material-symbols/svg-400/outlined/download.svg';
 import error from '@material-symbols/svg-400/outlined/error.svg';
+import folder from '@material-symbols/svg-400/outlined/folder.svg';
 import hourglassTop from '@material-symbols/svg-400/outlined/hourglass_top.svg';
 import info from '@material-symbols/svg-400/outlined/info.svg';
+import inventory2 from '@material-symbols/svg-400/outlined/inventory_2.svg';
 import lightMode from '@material-symbols/svg-400/outlined/light_mode.svg';
 import linkOff from '@material-symbols/svg-400/outlined/link_off.svg';
 import list from '@material-symbols/svg-400/outlined/list.svg';
@@ -33,6 +37,7 @@ import playCircle from '@material-symbols/svg-400/outlined/play_circle.svg';
 import schedule from '@material-symbols/svg-400/outlined/schedule.svg';
 import settings from '@material-symbols/svg-400/outlined/settings.svg';
 import timerOff from '@material-symbols/svg-400/outlined/timer_off.svg';
+import upload from '@material-symbols/svg-400/outlined/upload.svg';
 
 export const ICON_NAMESPACE = 'tf';
 
@@ -50,11 +55,15 @@ const ICONS: Readonly<Record<string, string>> = {
   content_copy: contentCopy,
   control_point_duplicate: controlPointDuplicate,
   dark_mode: darkMode,
+  delete: deleteIcon,
+  description,
   dns,
   download,
   error,
+  folder,
   hourglass_top: hourglassTop,
   info,
+  inventory_2: inventory2,
   light_mode: lightMode,
   link_off: linkOff,
   list,
@@ -64,6 +73,7 @@ const ICONS: Readonly<Record<string, string>> = {
   schedule,
   settings,
   timer_off: timerOff,
+  upload,
 };
 
 export function registerIcons(icons: Readonly<Record<string, string>>): void {
