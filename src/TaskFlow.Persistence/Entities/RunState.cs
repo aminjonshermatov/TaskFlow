@@ -18,6 +18,7 @@ internal sealed class RunStateConfiguration : IEntityTypeConfiguration<RunState>
     builder.HasIndex(run => new { run.CurrentState, run.CorrelationId }).IsDescending(false, true);
 
     builder.Property(run => run.Name).HasMaxLength(JobLimits.NameMaxLength);
+    builder.HasOne<Trigger>().WithMany().HasForeignKey(run => run.TriggerId).OnDelete(DeleteBehavior.SetNull);
   }
 }
 
@@ -31,6 +32,7 @@ public sealed class RunState : SagaStateMachineInstance
   public string? IdempotencyKey { get; set; }
   public byte[]? RequestHash { get; set; }
   public string? TraceParent { get; set; }
+  public Guid? TriggerId { get; set; }
 
   public DateTimeOffset? CancelRequestedAt { get; set; }
   public DateTimeOffset CreatedAt { get; set; }

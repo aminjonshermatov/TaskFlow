@@ -18,6 +18,7 @@ export function jobFixture(overrides: Partial<Job> = {}): Job {
     finishedAt: null,
     runId: null,
     taskKey: null,
+    triggerId: null,
     ...overrides,
   };
 }

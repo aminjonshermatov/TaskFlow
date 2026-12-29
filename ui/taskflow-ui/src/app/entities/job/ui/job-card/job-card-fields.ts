@@ -24,6 +24,7 @@ export type JobCardFieldsView = Omit<
   | 'tags'
   | 'runId'
   | 'taskKey'
+  | 'triggerId'
 > & {
   readonly firstStartedAt: string | null;
 };

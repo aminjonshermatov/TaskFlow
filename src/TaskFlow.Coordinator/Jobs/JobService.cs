@@ -27,10 +27,51 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
     ArgumentException.ThrowIfNullOrWhiteSpace(command.Command);
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(command.TimeoutSeconds);
 
-    var (inputs, inputsProblem) = await JobInputResolver.ResolveAsync(dbContext, command.Inputs ?? [], command.Outputs ?? [], [], [], cancellationToken);
+    var (job, problem) = await PrepareAsync(dbContext, idempotencyKey, requestHash, command, triggerId: null, cancellationToken);
+    if (problem is not null)
+    {
+      return problem;
+    }
+
+    var strategy = dbContext.Database.CreateExecutionStrategy();
+    return await strategy.ExecuteAsync(
+      async ct =>
+      {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var scoped = scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>();
+        await using var tx = await scoped.Database.BeginTransactionAsync(ct);
+        var result = await InsertOrReplayAsync(scoped, scope.ServiceProvider.GetRequiredService<IPublishEndpoint>(), job!, ct);
+        await tx.CommitAsync(ct);
+        return result;
+      },
+      cancellationToken);
+  }
+
+  public async Task<SubmitJobResult> CreateInTransactionAsync(
+    TaskFlowDbContext transaction,
+    IPublishEndpoint publishEndpoint,
+    IdempotencyKey idempotencyKey,
+    byte[] requestHash,
+    SubmitJobCommand command,
+    Guid triggerId,
+    CancellationToken ct)
+  {
+    var (job, problem) = await PrepareAsync(transaction, idempotencyKey, requestHash, command, triggerId, ct);
+    return problem ?? await InsertOrReplayAsync(transaction, publishEndpoint, job!, ct);
+  }
+
+  private async Task<(JobState? Job, SubmitJobResult? Problem)> PrepareAsync(
+    TaskFlowDbContext db,
+    IdempotencyKey? idempotencyKey,
+    byte[] requestHash,
+    SubmitJobCommand command,
+    Guid? triggerId,
+    CancellationToken ct)
+  {
+    var (inputs, inputsProblem) = await JobInputResolver.ResolveAsync(db, command.Inputs ?? [], command.Outputs ?? [], [], [], ct);
     if (inputsProblem is not null)
     {
-      return new SubmitJobResult.InputsNotReady(inputsProblem);
+      return (null, new SubmitJobResult.InputsNotReady(inputsProblem));
     }
 
     var now = PostgresTime.TruncateToMicroseconds(timeProvider.GetUtcNow());
@@ -58,21 +99,10 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
       CreatedAt = now,
       UpdatedAt = now,
       Outputs = [.. (command.Outputs ?? []).Select(output => new JobOutput { Name = output.Name, Path = output.Path })],
+      TriggerId = triggerId,
     };
     job.Inputs = [.. inputs.Select((input, ordinal) => new JobInput { JobId = job.CorrelationId, Ordinal = ordinal, ResourceId = input.ResourceId, Path = input.Path })];
-
-    var strategy = dbContext.Database.CreateExecutionStrategy();
-    return await strategy.ExecuteAsync(
-      async ct =>
-      {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        return await InsertOrReplayAsync(
-          scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>(),
-          scope.ServiceProvider.GetRequiredService<IPublishEndpoint>(),
-          job,
-          ct);
-      },
-      cancellationToken);
+    return (job, null);
   }
 
   private static async Task<SubmitJobResult> InsertOrReplayAsync(
@@ -81,20 +111,18 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
     JobState job,
     CancellationToken ct)
   {
-    await using var tx = await dbContext.Database.BeginTransactionAsync(ct);
-
     var inserted = await dbContext.Database
       .SqlQuery<Guid>($"""
         insert into jobs (
           correlation_id, current_state, command, name, description, tags, start_at, due_at,
           timeout_seconds, max_attempts, attempt_limit, retry_on, backoff_seconds, current_attempt,
-          idempotency_key, request_hash, trace_parent, created_at, updated_at, outputs)
+          idempotency_key, request_hash, trace_parent, created_at, updated_at, outputs, trigger_id)
         values (
           {job.CorrelationId}, {job.CurrentState}, {job.Command}, {job.Name}, {job.Description}, {job.Tags},
           {job.StartAt}, {job.DueAt},
           {job.TimeoutSeconds}, {job.MaxAttempts}, {job.AttemptLimit}, {(int)job.RetryOn}, {job.BackoffSeconds}, {job.CurrentAttempt},
           {job.IdempotencyKey}, {job.RequestHash}, {job.TraceParent}, {job.CreatedAt}, {job.UpdatedAt},
-          {OutputsJson(job.Outputs)}::jsonb)
+          {OutputsJson(job.Outputs)}::jsonb, {job.TriggerId})
         on conflict do nothing
         returning correlation_id as "Value"
         """)
@@ -105,7 +133,6 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
       dbContext.Set<JobInput>().AddRange(job.Inputs);
       await publishEndpoint.Publish(new JobStatusChanged(job.CorrelationId, JobStatus.Scheduled, job.CurrentAttempt), ct);
       await dbContext.SaveChangesAsync(ct);
-      await tx.CommitAsync(ct);
       return new SubmitJobResult.Created(job);
     }
 

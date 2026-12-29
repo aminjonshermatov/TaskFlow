@@ -20,6 +20,10 @@ public sealed class TaskFlowDbContext(DbContextOptions<TaskFlowDbContext> option
 
   public DbSet<Resource> Resources { get; set; } = null!;
 
+  public DbSet<Trigger> Triggers { get; set; } = null!;
+
+  public DbSet<TriggerFire> TriggerFires { get; set; } = null!;
+
   public static void ConfigureOptions(
     DbContextOptionsBuilder builder, string connectionString, Action<NpgsqlDataSourceBuilder>? configureDataSource = null)
   {
