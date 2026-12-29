@@ -24,6 +24,7 @@ import description from '@material-symbols/svg-400/outlined/description.svg';
 import dns from '@material-symbols/svg-400/outlined/dns.svg';
 import download from '@material-symbols/svg-400/outlined/download.svg';
 import error from '@material-symbols/svg-400/outlined/error.svg';
+import eventRepeat from '@material-symbols/svg-400/outlined/event_repeat.svg';
 import folder from '@material-symbols/svg-400/outlined/folder.svg';
 import hourglassTop from '@material-symbols/svg-400/outlined/hourglass_top.svg';
 import info from '@material-symbols/svg-400/outlined/info.svg';
@@ -60,6 +61,7 @@ const ICONS: Readonly<Record<string, string>> = {
   dns,
   download,
   error,
+  event_repeat: eventRepeat,
   folder,
   hourglass_top: hourglassTop,
   info,

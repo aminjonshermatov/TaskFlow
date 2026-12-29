@@ -234,6 +234,29 @@ export function cloneSpec(job: ClonableJob, now: number): JobSpec {
   };
 }
 
+export function specFromRequest(request: SubmitJobHttpRequest): JobSpec {
+  return {
+    command: request.command,
+    name: request.name ?? null,
+    description: request.description ?? null,
+    tags: [...(request.tags ?? [])],
+    startAt: null,
+    timeoutSeconds: request.timeoutSeconds,
+    retry: {
+      maxAttempts: request.retry?.maxAttempts ?? 1,
+      retryOn: [...(request.retry?.retryOn ?? [])],
+      backoffSeconds: request.retry?.backoffSeconds ?? 0,
+    },
+    inputs: (request.inputs ?? []).map((input) => ({
+      resourceId: input.resourceId,
+      name: input.resourceId,
+      files: null,
+      path: input.path ?? null,
+    })),
+    outputs: (request.outputs ?? []).map((output) => ({ name: output.name, path: output.path })),
+  };
+}
+
 export function specToDraft(spec: JobSpec): JobSpecDraft {
   const defaults = defaultJobSpecDraft();
   const atMostOnce = spec.retry.maxAttempts <= 1;

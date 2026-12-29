@@ -65,6 +65,19 @@
       </a>
       <a
         mat-list-item
+        routerLink="/schedules"
+        routerLinkActive
+        #schedulesLink="routerLinkActive"
+        [routerLinkActiveOptions]="pathPrefix"
+        [activated]="schedulesLink.isActive"
+        tfPreload="schedules"
+        (click)="closeNavIfCompact()"
+      >
+        <mat-icon matListItemIcon svgIcon="tf:event_repeat" />
+        <span matListItemTitle i18n="@@nav.schedules">Расписания</span>
+      </a>
+      <a
+        mat-list-item
         routerLink="/resources"
         routerLinkActive
         #resourcesLink="routerLinkActive"

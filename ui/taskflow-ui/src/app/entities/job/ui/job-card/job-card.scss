@@ -19,7 +19,8 @@
   font-size: 0.875rem;
 }
 
-.tf-job-card__run {
+.tf-job-card__run,
+.tf-job-card__trigger {
   color: var(--mat-sys-tertiary);
   font: var(--mat-sys-label-large);
 }

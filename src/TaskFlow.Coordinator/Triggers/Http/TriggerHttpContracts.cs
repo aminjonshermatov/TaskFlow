@@ -148,4 +148,8 @@ public sealed record TriggerFireHttpResponse(
     new(fire.Id, fire.ScheduledAt, fire.FiredAt, fire.Outcome, fire.JobId, fire.RunId, fire.Missed, fire.Error);
 }
 
+public sealed record TriggerPreviewHttpRequest(string Cron, string? TimeZone = null);
+
+public sealed record TriggerPreviewHttpResponse(IReadOnlyList<DateTimeOffset> NextFires);
+
 public sealed record TriggerFirePageHttpResponse(IReadOnlyList<TriggerFireHttpResponse> Items, Guid? NextAfter);

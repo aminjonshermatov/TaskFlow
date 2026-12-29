@@ -99,6 +99,17 @@ describe('JobCard', () => {
     expect(link()).toBeNull();
   });
 
+  it('links a job created by a schedule to that schedule', async () => {
+    const { element } = await render({
+      ...jobFixture({ id: ID, triggerId: 'trigger-1' }),
+      attempts: [],
+    });
+
+    expect(element.querySelector('.tf-job-card__trigger')?.getAttribute('href')).toBe(
+      '/schedules/trigger-1',
+    );
+  });
+
   it('says a skipped run task had no attempts because it was skipped', async () => {
     const { element } = await render({
       ...jobFixture({ id: ID, runId: 'run-1', taskKey: 'deploy', status: 'upstream_failed' }),
