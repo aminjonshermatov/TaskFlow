@@ -130,7 +130,9 @@ public sealed class JobResourceTests(CoordinatorFixture coordinator) : IClassFix
       (output.Id, output.OutputName, output.CreatedByAttempt ?? 0, output.Size ?? 0, output.Sha256));
     var job = await Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{jobId}", Ct);
     Assert.Equal(ResourceStatus.Ready, Assert.Single(job!.Outputs!).Resource?.Status);
-    Assert.Equal(new JobInputHttpResponse(inputId, "inputs/data.csv", null, null, null), Assert.Single(job.Inputs!));
+    var listed = Assert.Single(job.Inputs!);
+    Assert.Equal((inputId, "inputs/data.csv", (string?)null), (listed.ResourceId, listed.Path, listed.ParentKey));
+    Assert.Equal(("data.csv", ResourceStatus.Ready), (listed.Resource?.Name, listed.Resource?.Status));
   }
 
   [Fact]

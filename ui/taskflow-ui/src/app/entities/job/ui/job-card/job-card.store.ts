@@ -1,3 +1,11 @@
+import {
+  type JobInputView,
+  type JobOutputView,
+  jobInputViews,
+  jobOutputViews,
+  sameInputs,
+  sameOutputs,
+} from '../../model/job-resources';
 import { HttpStatusCode } from '@angular/common/http';
 import { computed, inject } from '@angular/core';
 import { Api } from '@core/api/generated/api';
@@ -63,6 +71,8 @@ interface JobCardState {
   readonly switchingTo: string | null;
   readonly attempts: readonly JobAttempt[];
   readonly description: string | null;
+  readonly inputs: readonly JobInputView[];
+  readonly outputs: readonly JobOutputView[];
   readonly notFound: boolean;
   readonly cancelState: CancelState;
   readonly cancelError: UserError | null;
@@ -76,6 +86,8 @@ const initialState: JobCardState = {
   switchingTo: null,
   attempts: [],
   description: null,
+  inputs: [],
+  outputs: [],
   notFound: false,
   cancelState: 'idle',
   cancelError: null,
@@ -157,13 +169,17 @@ export const JobCardStore = signalStore(
       if (store.jobId() !== id) {
         return;
       }
-      const { attempts, description, ...job } = response;
+      const { attempts, description, inputs, outputs, ...job } = response;
       jobs.upsert([job]);
+      const inputViews = jobInputViews(inputs);
+      const outputViews = jobOutputViews(outputs);
       patchState(
         store,
         {
           attempts: mergeAttempts(store.attempts(), attempts ?? []),
           description: description ?? null,
+          ...(sameInputs(store.inputs(), inputViews) ? {} : { inputs: inputViews }),
+          ...(sameOutputs(store.outputs(), outputViews) ? {} : { outputs: outputViews }),
         },
         setLoaded(),
       );

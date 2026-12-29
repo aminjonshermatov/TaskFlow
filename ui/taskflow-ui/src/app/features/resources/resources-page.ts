@@ -4,11 +4,9 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
 import { MatProgressBar } from '@angular/material/progress-bar';
 import { RouterLink } from '@angular/router';
-import { ApiConfiguration } from '@core/api/generated/api-configuration';
-import { fillPath } from '@core/api/api-paths';
-import { downloadResourceContent } from '@core/api/generated/fn/resources/download-resource-content';
 import { shortJobId } from '@entities/job/model/job';
 import type { DirectoryFile } from '@entities/resource/data/prepare-protocol';
+import { RESOURCE_CONTENT_URL } from '@entities/resource/data/resource-links';
 import { RESOURCE_TTL_DAYS, type ResourceCreatorFilter } from '@entities/resource/model/resource';
 import { BytesPipe } from '@shared/format/bytes.pipe';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
@@ -42,7 +40,7 @@ export default class ResourcesPage {
   protected readonly store = inject(ResourcesStore);
   protected readonly uploads = inject(UploadsStore);
   private readonly dialog = inject(MatDialog);
-  private readonly rootUrl = inject(ApiConfiguration).rootUrl;
+  private readonly contentUrl = inject(RESOURCE_CONTENT_URL);
 
   protected readonly creatorFilters = RESOURCE_CREATOR_FILTERS;
   protected readonly ttl = RESOURCE_TTL_DAYS;
@@ -51,9 +49,7 @@ export default class ResourcesPage {
 
   protected readonly rows = computed<readonly ResourceRow[]>(() => {
     const deleting = new Set(this.store.deleting());
-    return this.store
-      .items()
-      .map((resource) => resourceRow(resource, (id) => this.contentUrl(id), deleting));
+    return this.store.items().map((resource) => resourceRow(resource, this.contentUrl, deleting));
   });
 
   protected onSearch(event: Event): void {
@@ -104,9 +100,5 @@ export default class ResourcesPage {
       .subscribe(() => {
         this.store.remove(row.id);
       });
-  }
-
-  private contentUrl(id: string): string {
-    return `${this.rootUrl}${fillPath(downloadResourceContent.PATH, { resourceId: id })}`;
   }
 }

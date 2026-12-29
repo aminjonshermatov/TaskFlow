@@ -9,6 +9,7 @@ import { JobStatusChip } from '../job-status-chip';
 import { LogTerminal } from '../log-terminal/log-terminal';
 import { JobAttemptRow } from './job-attempt-row';
 import { JobCardFields, type JobCardFieldsView, sameFields } from './job-card-fields';
+import { JobCardResources } from './job-card-resources';
 import { JobCardStore } from './job-card.store';
 import { askToRetry } from './retry-dialog';
 import { toUserError } from '@core/http/api-error';
@@ -21,6 +22,7 @@ let nextId = 0;
     ErrorText,
     JobAttemptRow,
     JobCardFields,
+    JobCardResources,
     JobStatusChip,
     LogTerminal,
     MatButton,

@@ -10,6 +10,7 @@ import { Subject } from 'rxjs';
 import { JobEvents } from '../../data/job-events';
 import { JobsStore } from '../../data/jobs.store';
 import { jobFixture } from '../../testing/job-fixtures';
+import { resource } from '@entities/resource/testing/resource-fixtures';
 import { formatDuration } from '@shared/format/duration';
 import { JOB_STATUS_VIEWS } from '../job-status-chip';
 import { JobCard } from './job-card';
@@ -106,6 +107,101 @@ describe('JobCard', () => {
 
     expect(element.querySelector('.tf-job-card__hint--skipped')).not.toBeNull();
     expect(element.querySelector('.tf-job-card__hint--no-attempts')).toBeNull();
+  });
+
+  it('lists inputs by source with downloads and outputs by their resource state', async () => {
+    const { element } = await render({
+      ...jobFixture({
+        id: ID,
+        runId: 'run-1',
+        taskKey: 'report',
+        status: 'succeeded',
+        currentAttempt: 1,
+      }),
+      attempts: [],
+      inputs: [
+        {
+          path: 'inputs/build/dist',
+          resourceId: 'r-dist',
+          parentKey: 'build',
+          output: 'dist',
+          parentStatus: 'succeeded',
+          resource: resource('r-dist', { kind: 'directory' }),
+        },
+        {
+          path: 'inputs/data.csv',
+          resourceId: 'r-data',
+          parentKey: null,
+          output: null,
+          parentStatus: null,
+          resource: resource('r-data'),
+        },
+        {
+          path: 'inputs/test/report',
+          resourceId: null,
+          parentKey: 'test',
+          output: 'report',
+          parentStatus: 'failed',
+          resource: null,
+        },
+      ],
+      outputs: [
+        { name: 'html', path: 'out/html', resource: resource('r-html') },
+        {
+          name: 'log',
+          path: 'out/log',
+          resource: resource('r-log', { status: 'failed', size: null }),
+        },
+        { name: 'later', path: 'out/later', resource: null },
+      ],
+    });
+
+    const inputs = Array.from(
+      element.querySelectorAll('.tf-job-resources__block:first-of-type .tf-job-resources__item'),
+    );
+    expect(
+      inputs.map((item) => item.classList.contains('tf-job-resources__item--missing')),
+    ).toEqual([false, false, true]);
+    expect(
+      inputs.map((item) => item.querySelector('.tf-job-resources__source--parent') !== null),
+    ).toEqual([true, false, true]);
+    expect(
+      element.querySelectorAll(
+        '.tf-job-resources tf-job-status-chip, tf-job-card-resources tf-job-status-chip',
+      ),
+    ).toHaveLength(2);
+    const outputs = Array.from(
+      element.querySelectorAll('.tf-job-resources__block:last-of-type .tf-job-resources__item'),
+      (item) => [...item.classList].find((name) => name.startsWith('tf-job-resources__item--')),
+    );
+    expect(outputs).toEqual([
+      'tf-job-resources__item--ready',
+      'tf-job-resources__item--failed',
+      'tf-job-resources__item--none',
+    ]);
+    expect(
+      element.querySelector('.tf-job-resources__item--none .tf-job-resources__note--not-left'),
+    ).not.toBeNull();
+    expect(
+      Array.from(element.querySelectorAll('a.tf-job-resources__download'), (a) =>
+        a.getAttribute('href'),
+      ),
+    ).toEqual([
+      '/api/resources/r-dist/content',
+      '/api/resources/r-data/content',
+      '/api/resources/r-html/content',
+    ]);
+  });
+
+  it('shows no input or output blocks for a job without resources', async () => {
+    const { element } = await render({
+      ...jobFixture({ id: ID }),
+      attempts: [],
+      inputs: [],
+      outputs: [],
+    });
+
+    expect(element.querySelector('.tf-job-resources__block')).toBeNull();
   });
 
   it('shows no tags or description block for a job without them', async () => {
