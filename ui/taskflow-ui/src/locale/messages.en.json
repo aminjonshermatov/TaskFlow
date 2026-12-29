@@ -387,9 +387,11 @@
     "addResource.submit": " Upload ",
     "resources.add": "Add resource",
     "resources.column.files": "Files",
-    "addResource.dropLabel": "Pick files, or drop files and folders",
+    "addResource.dropLabel": "Pick or drop files and folders",
     "addResource.drop": "Drop files and folders here — any number, mixed",
-    "addResource.dropClick": "or click to pick files,",
-    "addResource.pickFolder": " pick a folder "
+    "addResource.dropClick": "or click to pick files or a folder",
+    "addResource.chooseFiles": "Files",
+    "addResource.chooseFolder": "Folder",
+    "addResource.chooseHint": "The browser picks either files or one folder — click again to add the next one."
   }
 }

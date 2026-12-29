@@ -226,6 +226,35 @@ describe('ResourcesPage', () => {
     );
   });
 
+  it('asks whether to pick files or a folder when the zone is clicked', async () => {
+    const fixture = await render();
+    backend
+      .expectOne((request) => request.url === '/api/resources')
+      .flush({ items: [], nextAfter: null });
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('.tf-resources__add')
+      ?.click();
+    await fixture.whenStable();
+    const zone = document.querySelector<HTMLElement>('.tf-add-resource__drop');
+    const [, folderPicker] = Array.from(
+      document.querySelectorAll<HTMLInputElement>('tf-add-resource-dialog input[type="file"]'),
+    );
+    const opened = vi.fn();
+    folderPicker?.addEventListener('click', (event) => {
+      event.preventDefault();
+      opened();
+    });
+
+    expect(document.querySelector('.tf-add-resource__choose-folder')).toBeNull();
+    zone?.click();
+    await fixture.whenStable();
+    document.querySelector<HTMLButtonElement>('.tf-add-resource__choose-folder')?.click();
+    await fixture.whenStable();
+
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(zone?.classList.contains('tf-add-resource__drop--choosing')).toBe(false);
+  });
+
   it('does not let the same file be added twice', async () => {
     const fixture = await render();
     backend

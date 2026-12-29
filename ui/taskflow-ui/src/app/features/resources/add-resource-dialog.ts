@@ -59,11 +59,14 @@ export const ADD_RESOURCE_MESSAGES = {
         [class.tf-add-resource__drop--over]="dragging()"
         role="button"
         tabindex="0"
+        [class.tf-add-resource__drop--choosing]="choosing()"
         i18n-aria-label="@@addResource.dropLabel"
-        aria-label="Выбрать файлы или перетащить файлы и папки"
-        (click)="filePicker.click()"
-        (keydown.enter)="filePicker.click()"
-        (keydown.space)="$event.preventDefault(); filePicker.click()"
+        aria-label="Выбрать или перетащить файлы и папки"
+        [attr.aria-expanded]="choosing()"
+        (click)="choosing.set(true)"
+        (keydown.enter)="choosing.set(true)"
+        (keydown.space)="$event.preventDefault(); choosing.set(true)"
+        (keydown.escape)="choosing.set(false)"
         (dragenter)="onDragOver($event)"
         (dragover)="onDragOver($event)"
         (dragleave)="onDragLeave($event)"
@@ -73,17 +76,36 @@ export const ADD_RESOURCE_MESSAGES = {
         <span class="tf-add-resource__drop-title" i18n="@@addResource.drop"
           >Перетащите сюда файлы и папки — сколько угодно и вперемешку</span
         >
-        <span class="tf-add-resource__drop-hint">
-          <span i18n="@@addResource.dropClick">или нажмите, чтобы выбрать файлы,</span>
-          <button
-            type="button"
-            class="tf-add-resource__folder-link"
-            (click)="$event.stopPropagation(); folderPicker.click()"
-            i18n="@@addResource.pickFolder"
+        @if (choosing()) {
+          <span class="tf-add-resource__choice">
+            <button
+              matButton="tonal"
+              type="button"
+              class="tf-add-resource__choose-files"
+              (click)="$event.stopPropagation(); choosing.set(false); filePicker.click()"
+            >
+              <mat-icon svgIcon="tf:description" />
+              <span i18n="@@addResource.chooseFiles">Файлы</span>
+            </button>
+            <button
+              matButton="tonal"
+              type="button"
+              class="tf-add-resource__choose-folder"
+              (click)="$event.stopPropagation(); choosing.set(false); folderPicker.click()"
+            >
+              <mat-icon svgIcon="tf:folder" />
+              <span i18n="@@addResource.chooseFolder">Папку</span>
+            </button>
+          </span>
+          <span class="tf-add-resource__drop-hint" i18n="@@addResource.chooseHint"
+            >Браузер выбирает либо файлы, либо одну папку — нажмите ещё раз, чтобы добавить
+            следующую.</span
           >
-            выбрать папку
-          </button>
-        </span>
+        } @else {
+          <span class="tf-add-resource__drop-hint" i18n="@@addResource.dropClick"
+            >или нажмите, чтобы выбрать файлы или папку</span
+          >
+        }
         <input
           #filePicker
           class="tf-add-resource__picker"
@@ -233,15 +255,9 @@ export const ADD_RESOURCE_MESSAGES = {
       font: var(--mat-sys-body-small);
     }
 
-    .tf-add-resource__folder-link {
-      margin-left: 0.25em;
-      padding: 0;
-      border: 0;
-      background: none;
-      color: var(--mat-sys-primary);
-      font: inherit;
-      text-decoration: underline;
-      cursor: pointer;
+    .tf-add-resource__choice {
+      display: flex;
+      gap: 0.5rem;
     }
 
     .tf-add-resource__picker {
@@ -306,6 +322,7 @@ export class AddResourceDialog {
   protected readonly ttlDays = signal<number>(RESOURCE_TTL_DAYS.default);
   private readonly typedName = signal<string | null>(null);
   protected readonly dragging = signal(false);
+  protected readonly choosing = signal(false);
 
   protected readonly name = computed(() => this.typedName() ?? this.items()[0]?.name ?? '');
   protected readonly fileCount = computed(() => resourceFilesOf(this.items()).length);
@@ -357,6 +374,7 @@ export class AddResourceDialog {
   protected onDrop(event: DragEvent): void {
     event.preventDefault();
     this.dragging.set(false);
+    this.choosing.set(false);
     const entries = Array.from(event.dataTransfer?.items ?? [])
       .filter((item) => item.kind === 'file')
       .map((item) => item.webkitGetAsEntry())
