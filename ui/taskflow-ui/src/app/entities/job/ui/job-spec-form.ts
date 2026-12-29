@@ -6,13 +6,14 @@ import { FieldErrors } from '@shared/forms/field-errors';
 import { CodeEditor } from '@shared/ui/code-editor/code-editor';
 import { type JobSpecDraft, RETRY_REASONS } from '../model/job-spec';
 import { NumberPipe } from '@shared/format/number.pipe';
+import { JobResourcesFields } from './job-resources-fields';
 import { JobTagInput } from './job-tag-input';
 
 let nextId = 0;
 
 @Component({
   selector: 'tf-job-spec-form',
-  imports: [CodeEditor, FieldErrors, FormField, JobTagInput, NumberPipe],
+  imports: [CodeEditor, FieldErrors, FormField, JobResourcesFields, JobTagInput, NumberPipe],
   host: { class: 'tf-job-spec-form' },
   templateUrl: './job-spec-form.html',
   styleUrl: './job-spec-form.scss',

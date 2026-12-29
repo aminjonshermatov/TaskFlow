@@ -74,6 +74,9 @@ export type CloneState =
 
 const NO_CLONE: CloneState = { kind: 'none' };
 
+export const INPUTS_NOT_READY_TITLE = 'An input resource cannot be used.';
+export const INPUTS_NOT_READY_MESSAGE = $localize`:@@newJob.inputsNotReady:Вход нельзя использовать: ресурс удалён, просрочен или ещё не загружен. Уберите его или выберите другой.`;
+
 export const KEY_REUSED_MESSAGE = $localize`:@@newJob.keyReused:Ключ уже использован для другого запроса. Нажмите «Создать» ещё раз — уйдёт новый ключ.`;
 
 @Component({
@@ -216,6 +219,10 @@ export default class NewJobPage {
         });
       }
       return fieldErrors;
+    }
+    if (error.status === UNPROCESSABLE_ENTITY && error.title === INPUTS_NOT_READY_TITLE) {
+      this.failure.set({ message: INPUTS_NOT_READY_MESSAGE, detail: error.serverDetail });
+      return undefined;
     }
     if (error.status === UNPROCESSABLE_ENTITY) {
       this.keys.forget();

@@ -233,13 +233,139 @@ describe('job spec', () => {
     const before = Date.parse('2027-01-15T09:59:59Z');
     const after = Date.parse('2027-01-15T10:00:00Z');
 
-    expect(cloneSpec(job, before)).toEqual({ ...job, startAt: '2027-01-15T10:00:00Z' });
+    expect(cloneSpec(job, before)).toEqual({
+      ...job,
+      startAt: '2027-01-15T10:00:00Z',
+      inputs: [],
+      outputs: [],
+    });
     expect(cloneSpec(job, after).startAt).toBeNull();
     expect(cloneSpec(job, before).retry.retryOn).not.toBe(job.retry.retryOn);
     expect(cloneSpec({ ...job, name: null, description: undefined }, after)).toMatchObject({
       name: null,
       description: null,
     });
+  });
+
+  it('clones only own inputs with their paths, and the declared outputs', () => {
+    const job = {
+      command: 'make',
+      name: null,
+      tags: [],
+      startAt: '2027-01-15T10:00:00Z',
+      timeoutSeconds: 60,
+      retry: { maxAttempts: 1, retryOn: [], backoffSeconds: 0 },
+      inputs: [
+        {
+          path: 'inputs/build/dist',
+          resourceId: 'r1',
+          parentKey: 'build',
+          output: 'dist',
+          parentStatus: 'succeeded',
+        },
+        {
+          path: 'data/model.bin',
+          resourceId: 'r2',
+          parentKey: null,
+          output: null,
+          parentStatus: null,
+          resource: {
+            id: 'r2',
+            name: 'model.bin',
+            kind: 'directory',
+            status: 'ready',
+            size: 1,
+            sha256: null,
+            createdBy: { kind: 'user', jobId: null, attempt: null, output: null },
+            createdAt: '2026-12-29T10:00:00Z',
+            expiresAt: '2027-01-05T10:00:00Z',
+          },
+        },
+      ],
+      outputs: [{ name: 'dist', path: 'dist', resource: null }],
+    };
+
+    const spec = cloneSpec(job, 0);
+
+    expect(spec.inputs).toEqual([
+      { resourceId: 'r2', name: 'model.bin', kind: 'directory', path: 'data/model.bin' },
+    ]);
+    expect(spec.outputs).toEqual([{ name: 'dist', path: 'dist' }]);
+    expect(toSubmitRequest(spec)).toMatchObject({
+      inputs: [{ resourceId: 'r2', path: 'data/model.bin' }],
+      outputs: [{ name: 'dist', path: 'dist' }],
+    });
+  });
+
+  it('sends an input without a path when it is left empty, and nothing without resources', () => {
+    const spec = draftToSpec(
+      draft({
+        inputs: [{ resourceId: 'r', name: 'data.csv', kind: 'file', path: '  ' }],
+        outputs: [],
+      }),
+    );
+
+    expect(toSubmitRequest(spec).inputs).toEqual([{ resourceId: 'r' }]);
+    const plain = toSubmitRequest(draftToSpec(draft({})));
+    expect('inputs' in plain || 'outputs' in plain).toBe(false);
+  });
+
+  it('checks input and output paths, output names and overlaps like the server', () => {
+    const spec = formOf(
+      draft({
+        inputs: [
+          { resourceId: 'a', name: 'data', kind: 'directory', path: '' },
+          { resourceId: 'b', name: 'other', kind: 'file', path: 'inputs/data/x' },
+          { resourceId: 'c', name: 'bad', kind: 'file', path: '../etc' },
+        ],
+        outputs: [
+          { name: 'Dist', path: 'inputs/data' },
+          { name: 'log', path: '' },
+          { name: 'log', path: 'out/log' },
+        ],
+      }),
+    );
+    const kinds = (field: () => { errors(): readonly { kind: string }[] }) =>
+      field()
+        .errors()
+        .map((e) => e.kind);
+
+    expect(kinds(spec.inputs)).toEqual(['inputsOverlap']);
+    expect([0, 1, 2].map((index) => kinds(spec.inputs[index]?.path ?? spec.inputs))).toEqual([
+      [],
+      [],
+      ['path'],
+    ]);
+    expect(kinds(spec.outputs)).toEqual(['outputsDuplicate']);
+    expect(kinds(spec.outputs[0]?.name ?? spec.outputs)).toEqual(['outputName']);
+    expect(kinds(spec.outputs[1]?.path ?? spec.outputs)).toEqual(['path']);
+  });
+
+  it('puts server errors of an input or output path on that field', () => {
+    const spec = formOf(
+      draft({
+        inputs: [{ resourceId: 'a', name: 'data', kind: 'file', path: 'x' }],
+        outputs: [{ name: 'dist', path: 'dist' }],
+      }),
+    );
+
+    const { fieldErrors, otherDetails } = jobSpecServerErrors(
+      spec,
+      {
+        'Inputs[0].Path': ['bad'],
+        'Outputs[0].Name': ['bad'],
+        Outputs: ['too many'],
+        'Inputs[5].Path': ['x'],
+      },
+      String,
+    );
+
+    expect(fieldErrors.map((error) => error.fieldTree)).toEqual([
+      spec.inputs[0]?.path,
+      spec.outputs[0]?.name,
+      spec.outputs,
+    ]);
+    expect(otherDetails).toEqual(['x']);
   });
 
   it('sends name, description and tags only when set, trimmed', () => {
