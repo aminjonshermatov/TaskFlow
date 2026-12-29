@@ -165,7 +165,7 @@ internal static class WorkerInfra
 
   private sealed class AlwaysStartCheck : IAttemptStartCheck
   {
-    public Task<AttemptStartVerdict?> CheckAsync(Guid jobId, int attempt, CancellationToken ct) =>
-      Task.FromResult<AttemptStartVerdict?>(AttemptStartVerdict.Start);
+    public Task<AttemptStartDecision?> CheckAsync(Guid jobId, int attempt, CancellationToken ct) =>
+      Task.FromResult<AttemptStartDecision?>(new AttemptStartDecision(jobId, attempt, AttemptStartVerdict.Start));
   }
 }

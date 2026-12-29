@@ -12,6 +12,14 @@ internal sealed class WorkerMetrics
   public const string BusyName = "taskflow.worker.busy";
   public const string LogLinesDroppedName = "taskflow.job.log_lines_dropped";
   public const string StartChecksName = "taskflow.worker.start_checks";
+  public const string TransfersName = "taskflow.resources.transfers";
+  public const string TransferBytesName = "taskflow.resources.transfer.bytes";
+  public const string DirectionTag = "direction";
+  public const string OutcomeTag = "outcome";
+  public const string Download = "download";
+  public const string Upload = "upload";
+  public const string TransferOk = "ok";
+  public const string TransferFailed = "failed";
 
   public const string ResultTag = "result";
   public const string ReasonTag = "reason";
@@ -26,6 +34,8 @@ internal sealed class WorkerMetrics
   private readonly UpDownCounter<long> _busy;
   private readonly Counter<long> _logLinesDropped;
   private readonly Counter<long> _startChecks;
+  private readonly Counter<long> _transfers;
+  private readonly Counter<long> _transferBytes;
 
   public WorkerMetrics(IMeterFactory meterFactory)
   {
@@ -51,9 +61,29 @@ internal sealed class WorkerMetrics
       StartChecksName,
       unit: "{check}",
       description: "Answers of the saga to the check before an attempt starts: start, canceled, stale, or timeout when no answer came.");
+    _transfers = meter.CreateCounter<long>(
+      TransfersName,
+      unit: "{transfer}",
+      description: "Resource transfers of attempts: inputs downloaded before the command, outputs uploaded after it, by outcome.");
+    _transferBytes = meter.CreateCounter<long>(
+      TransferBytesName,
+      unit: "By",
+      description: "Bytes of resources transferred by attempts.");
   }
 
   public void AttemptLost() => _attemptsLost.Add(1);
+
+  public void Transfer(string direction, string outcome, long bytes = 0)
+  {
+    _transfers.Add(1, new KeyValuePair<string, object?>(DirectionTag, direction), new KeyValuePair<string, object?>(OutcomeTag, outcome));
+    if (bytes > 0)
+    {
+      TransferBytes(direction, bytes);
+    }
+  }
+
+  public void TransferBytes(string direction, long bytes) =>
+    _transferBytes.Add(bytes, new KeyValuePair<string, object?>(DirectionTag, direction));
 
   public void StartCheck(AttemptStartVerdict verdict) => StartCheck(VerdictName(verdict));
 

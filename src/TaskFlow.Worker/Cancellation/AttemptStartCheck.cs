@@ -9,7 +9,7 @@ namespace TaskFlow.Worker.Cancellation;
 
 internal interface IAttemptStartCheck
 {
-  Task<AttemptStartVerdict?> CheckAsync(Guid jobId, int attempt, CancellationToken ct);
+  Task<AttemptStartDecision?> CheckAsync(Guid jobId, int attempt, CancellationToken ct);
 }
 
 internal sealed class SagaAttemptStartCheck(
@@ -17,13 +17,13 @@ internal sealed class SagaAttemptStartCheck(
   WorkerIdentity worker,
   IOptions<JobCancellationOptions> options) : IAttemptStartCheck
 {
-  public async Task<AttemptStartVerdict?> CheckAsync(Guid jobId, int attempt, CancellationToken ct)
+  public async Task<AttemptStartDecision?> CheckAsync(Guid jobId, int attempt, CancellationToken ct)
   {
     try
     {
       var response = await client.GetResponse<AttemptStartDecision>(
         new AttemptStarting(jobId, attempt, worker.Id), ct, options.Value.StartCheckTimeout);
-      return response.Message.Verdict;
+      return response.Message;
     }
     catch (RequestTimeoutException)
     {

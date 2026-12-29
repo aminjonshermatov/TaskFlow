@@ -7,12 +7,14 @@ using Microsoft.Extensions.Options;
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Worker.Execution.Cgroups;
 using TaskFlow.Worker.Execution.Sandbox;
+using TaskFlow.Worker.Resources;
 
 namespace TaskFlow.Worker.Execution;
 
 internal sealed partial class ProcessRunner(
   IOptions<ProcessRunnerOptions> options,
   CgroupSubtree cgroups,
+  IResourceTransfers transfers,
   TimeProvider timeProvider,
   ILogger<ProcessRunner> logger) : IProcessRunner
 {
@@ -55,6 +57,24 @@ internal sealed partial class ProcessRunner(
         return Failed($"Cannot prepare workdir '{workdir}': {e.Message}");
       }
 
+      if (request.Inputs.Count > 0)
+      {
+        using var download = CancellationTokenSource.CreateLinkedTokenSource(ct, kill);
+        string? inputsError;
+        try
+        {
+          inputsError = await transfers.DownloadInputsAsync(request.Inputs, workdir, download.Token);
+        }
+        catch (OperationCanceledException) when (download.IsCancellationRequested)
+        {
+          return Canceled();
+        }
+        if (inputsError is not null)
+        {
+          return Failed(inputsError) with { InputsError = inputsError };
+        }
+      }
+
       try
       {
         cgroup = cgroups.CreateAttempt(request.JobId, request.Attempt);
@@ -64,7 +84,20 @@ internal sealed partial class ProcessRunner(
         return Failed($"Cannot create the attempt cgroup: {e.Message}");
       }
 
-      return await RunInCgroupAsync(request, workdir, cgroup, output, ct, kill);
+      if (request.BeforeStart is { } beforeStart)
+      {
+        await beforeStart();
+      }
+
+      var result = await RunInCgroupAsync(request, workdir, cgroup, output, ct, kill);
+      if (request.Outputs.Count == 0 || kill.IsCancellationRequested || ct.IsCancellationRequested)
+      {
+        return result;
+      }
+
+      await cgroup.KillAsync(CancellationToken.None);
+      await cgroup.WaitUntilEmptyAsync(_options.CgroupDrainTimeout, CancellationToken.None);
+      return result with { Outputs = await transfers.UploadOutputsAsync(request.Outputs, workdir, CancellationToken.None) };
     }
     finally
     {
@@ -223,7 +256,7 @@ internal sealed partial class ProcessRunner(
     startInfo.ArgumentList.Add(WrapperScript);
     startInfo.ArgumentList.Add("taskflow-wrapper"); // $0
     startInfo.ArgumentList.Add(cgroup.ProcsFile); // $1, then exec "$@"
-    foreach (string arg in BwrapArguments.For(_options, workdir))
+    foreach (string arg in BwrapArguments.For(_options, workdir, ReadOnlyPaths(request, workdir)))
     {
       startInfo.ArgumentList.Add(arg);
     }
@@ -236,9 +269,19 @@ internal sealed partial class ProcessRunner(
     startInfo.Environment["HOME"] = workdir;
     startInfo.Environment["TASKFLOW_JOB_ID"] = request.JobId.ToString();
     startInfo.Environment["TASKFLOW_ATTEMPT"] = request.Attempt.ToString(CultureInfo.InvariantCulture);
+    if (request.Inputs.Count > 0)
+    {
+      startInfo.Environment["TASKFLOW_INPUTS"] = Path.Combine(workdir, ResourceTransfers.InputsManifest);
+    }
 
     return startInfo;
   }
+
+  private static IReadOnlyList<string> ReadOnlyPaths(ProcessRunRequest request, string workdir) =>
+    request.Inputs.Count == 0
+      ? []
+      : [.. request.Inputs.Select(input => Path.Combine(workdir, input.Path)),
+         Path.GetDirectoryName(Path.Combine(workdir, ResourceTransfers.InputsManifest))!];
 
   private static void PrepareWorkdir(string workdir)
   {

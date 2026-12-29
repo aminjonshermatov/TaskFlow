@@ -50,7 +50,7 @@ internal sealed class JobResources(
       if (ready.TryGetValue(input.ResourceId, out var resource))
       {
         var url = await storage.PresignAsync(ResourceObjects.KeyOf(resource.Id), StorageAccess.Read, validFor);
-        inputs.Add(new InputDownload(resource.Id, input.Path, KindOf(resource.Kind), resource.Sha256!, url));
+        inputs.Add(new InputDownload(resource.Id, input.Path, KindOf(resource.Kind), resource.Sha256!, url, resource.Name));
       }
     }
 
