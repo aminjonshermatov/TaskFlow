@@ -12,5 +12,9 @@ internal sealed record ProcessRunRequest(
 
   public IReadOnlyList<OutputUpload> Outputs { get; init; } = [];
 
+  public IReadOnlyList<MissingInput> Missing { get; init; } = [];
+
+  public bool HasInputs => Inputs.Count > 0 || Missing.Count > 0;
+
   public Func<Task>? BeforeStart { get; init; }
 }

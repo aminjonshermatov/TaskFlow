@@ -218,7 +218,7 @@ public sealed record JobInputHttpRequest(Guid ResourceId, string? Path = null);
 
 public sealed record JobOutputHttpRequest(string Name, string Path);
 
-public sealed record JobInputHttpResponse(Guid ResourceId, string Path, string? ParentKey, string? Output);
+public sealed record JobInputHttpResponse(Guid? ResourceId, string Path, string? ParentKey, string? Output, string? ParentStatus);
 
 public sealed record JobOutputHttpResponse(string Name, string Path, ResourceHttpResponse? Resource);
 
@@ -289,7 +289,7 @@ public sealed record JobHttpResponse(
     Attempts = [.. job.Attempts.OrderBy(attempt => attempt.Attempt).Select(JobAttemptHttpResponse.FromDomain)],
     Inputs = [.. job.Inputs
       .OrderBy(input => input.Path, StringComparer.Ordinal)
-      .Select(input => new JobInputHttpResponse(input.ResourceId, input.Path, input.ParentKey, input.OutputName))],
+      .Select(input => new JobInputHttpResponse(input.ResourceId, input.Path, input.ParentKey, input.OutputName, input.ParentStatus))],
     Outputs = [.. job.Outputs.Select(output => new JobOutputHttpResponse(
       output.Name,
       output.Path,

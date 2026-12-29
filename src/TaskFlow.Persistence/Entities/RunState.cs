@@ -39,4 +39,5 @@ public sealed class RunState : SagaStateMachineInstance
 
   public List<RunTask> Tasks { get; set; } = [];
   public List<JobEdge> Edges { get; set; } = [];
+  public List<RunTaskOutput> TaskOutputs { get; set; } = [];
 }

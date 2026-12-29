@@ -18,16 +18,18 @@ internal sealed class JobInputConfiguration : IEntityTypeConfiguration<JobInput>
     builder.Property(input => input.Path).HasMaxLength(ResourceLimits.PathMaxLength);
     builder.Property(input => input.ParentKey).HasMaxLength(64);
     builder.Property(input => input.OutputName).HasMaxLength(ResourceLimits.OutputNameMaxLength);
+    builder.Property(input => input.ParentStatus).HasMaxLength(32);
   }
 }
 
 public sealed class JobInput
 {
   public Guid JobId { get; set; }
-  public Guid ResourceId { get; set; }
+  public Guid? ResourceId { get; set; }
   public string Path { get; set; } = null!;
   public string? ParentKey { get; set; }
   public string? OutputName { get; set; }
+  public string? ParentStatus { get; set; }
 }
 
 public sealed class JobOutput

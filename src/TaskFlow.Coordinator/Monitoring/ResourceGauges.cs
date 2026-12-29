@@ -30,8 +30,8 @@ internal sealed class ResourceSnapshotStore(TaskFlowDbContext dbContext)
 
     var neededBy = dbContext.Set<JobInput>()
       .Join(dbContext.Jobs, input => input.JobId, job => job.CorrelationId, (input, job) => new { input.ResourceId, job.CurrentState })
-      .Where(row => ResourceObjects.NotStartedJobStatuses.Contains(row.CurrentState))
-      .Select(row => row.ResourceId);
+      .Where(row => row.ResourceId != null && ResourceObjects.NotStartedJobStatuses.Contains(row.CurrentState))
+      .Select(row => row.ResourceId!.Value);
     var oldestExpired = await dbContext.Resources
       .AsNoTracking()
       .Where(resource => resource.ExpiresAt < now && !neededBy.Contains(resource.Id))

@@ -82,6 +82,12 @@ public static class RunEndpointRouteBuilderExtensions
         return TypedResults.Ok(
           await LoadAsync(dbContext, replayed.RunId, ct) ?? throw new UnreachableException($"Run {replayed.RunId} was found by its key."));
 
+      case SubmitRunResult.InputsNotReady notReady:
+        return TypedResults.Problem(
+          statusCode: StatusCodes.Status422UnprocessableEntity,
+          title: "An input resource cannot be used.",
+          detail: notReady.Reason);
+
       case SubmitRunResult.FingerprintMismatch:
         return TypedResults.Problem(
           statusCode: StatusCodes.Status422UnprocessableEntity,
@@ -206,7 +212,8 @@ public static class RunEndpointRouteBuilderExtensions
     Build(
       created.Run.CorrelationId, created.Run.Name, created.Run.CurrentState, created.Run.CreatedAt, created.Run.FinishedAt,
       [.. created.Tasks.Select(job => new TaskRow(job.CorrelationId, job.TaskKey, job.Name, job.CurrentState, job.TriggerRule, job.CurrentAttempt, job.Reopens))],
-      [.. created.Edges.Select(edge => (edge.ParentId, edge.ChildId))]);
+      [.. created.Edges.Select(edge => (edge.ParentId, edge.ChildId))],
+      created.Outputs);
 
   private static async Task<RunHttpResponse?> LoadAsync(TaskFlowDbContext dbContext, Guid runId, CancellationToken ct)
   {
@@ -232,8 +239,13 @@ public static class RunEndpointRouteBuilderExtensions
       .Select(edge => new { edge.ParentId, edge.ChildId })
       .ToListAsync(ct);
 
+    var outputs = await dbContext.Set<RunTaskOutput>()
+      .AsNoTracking()
+      .Where(output => output.RunId == runId)
+      .ToListAsync(ct);
+
     return Build(runId, run.Name, run.CurrentState, run.CreatedAt, run.FinishedAt, tasks,
-      [.. edges.Select(edge => (edge.ParentId, edge.ChildId))]);
+      [.. edges.Select(edge => (edge.ParentId, edge.ChildId))], outputs);
   }
 
   private static RunHttpResponse Build(
@@ -243,9 +255,11 @@ public static class RunEndpointRouteBuilderExtensions
     DateTimeOffset createdAt,
     DateTimeOffset? finishedAt,
     IReadOnlyList<TaskRow> tasks,
-    IReadOnlyList<(Guid ParentId, Guid ChildId)> edges)
+    IReadOnlyList<(Guid ParentId, Guid ChildId)> edges,
+    IReadOnlyList<RunTaskOutput> outputs)
   {
     var keyOf = tasks.ToDictionary(task => task.JobId, task => task.Key ?? "");
+    var outputsOf = outputs.ToLookup(output => output.JobId);
     return new RunHttpResponse(
       runId,
       name,
@@ -261,7 +275,10 @@ public static class RunEndpointRouteBuilderExtensions
           task.Status,
           TriggerRuleNames.ToName(task.Rule ?? TriggerRule.AllSuccess),
           task.CurrentAttempt,
-          task.Reopens))],
+          task.Reopens,
+          [.. outputsOf[task.JobId]
+            .OrderBy(output => output.OutputName, StringComparer.Ordinal)
+            .Select(output => new RunTaskOutputHttpResponse(output.OutputName, output.ResourceId))]))],
       [.. edges
         .Select(edge => new[] { keyOf[edge.ParentId], keyOf[edge.ChildId] })
         .OrderBy(edge => edge[0], StringComparer.Ordinal)

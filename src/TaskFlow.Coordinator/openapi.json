@@ -1662,12 +1662,16 @@
           "resourceId",
           "path",
           "parentKey",
-          "output"
+          "output",
+          "parentStatus"
         ],
         "type": "object",
         "properties": {
           "resourceId": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           },
           "path": {
@@ -1680,6 +1684,12 @@
             ]
           },
           "output": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "parentStatus": {
             "type": [
               "null",
               "string"
@@ -2386,7 +2396,8 @@
           "status",
           "triggerRule",
           "currentAttempt",
-          "reopens"
+          "reopens",
+          "outputs"
         ],
         "type": "object",
         "properties": {
@@ -2435,6 +2446,31 @@
           "reopens": {
             "type": "integer",
             "format": "int32"
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunTaskOutputHttpResponse"
+            }
+          }
+        }
+      },
+      "RunTaskOutputHttpResponse": {
+        "required": [
+          "name",
+          "resourceId"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -2647,6 +2683,43 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "inputs": {
+            "maxItems": 16,
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/JobInputHttpRequest"
+            }
+          },
+          "outputs": {
+            "maxItems": 8,
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/JobOutputHttpRequest"
+            }
+          },
+          "parentOutputs": {
+            "oneOf": [
+              {
+                "enum": [
+                  "all",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
             ]
           }
         }

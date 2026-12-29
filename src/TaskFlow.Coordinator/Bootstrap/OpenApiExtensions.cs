@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -8,6 +9,8 @@ using Microsoft.OpenApi;
 using TaskFlow.Coordinator.Events.Http;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
+using TaskFlow.Coordinator.Runs;
+using TaskFlow.Coordinator.Runs.Http;
 using TaskFlow.Coordinator.Sse;
 
 namespace TaskFlow.Coordinator.Bootstrap;
@@ -29,6 +32,7 @@ internal static class OpenApiExtensions
         {
           OpenApiEnums.Describe(schema, context.JsonTypeInfo, OpenApiEnums.Properties);
           MarkOmittedWhenNullAsOptional(schema, context.JsonTypeInfo);
+          DescribeParentOutputs(schema, context.JsonTypeInfo);
           return Task.CompletedTask;
         });
 
@@ -56,6 +60,32 @@ internal static class OpenApiExtensions
           return Task.CompletedTask;
         });
       });
+  }
+
+  private static void DescribeParentOutputs(OpenApiSchema schema, JsonTypeInfo typeInfo)
+  {
+    if (typeInfo.Type != typeof(SubmitRunTaskHttpRequest)
+      || typeInfo.Properties.FirstOrDefault(property => property.PropertyType == typeof(JsonElement?)) is not { } property
+      || schema.Properties?.TryGetValue(property.Name, out var existing) != true
+      || existing is not OpenApiSchema parentOutputs)
+    {
+      return;
+    }
+
+    parentOutputs.Type = null;
+    parentOutputs.OneOf =
+    [
+      new OpenApiSchema
+      {
+        Type = JsonSchemaType.String,
+        Enum = OpenApiEnums.Nodes([ParentOutputSelection.All, ParentOutputSelection.None], nullable: false),
+      },
+      new OpenApiSchema
+      {
+        Type = JsonSchemaType.Array,
+        Items = new OpenApiSchema { Type = JsonSchemaType.String },
+      },
+    ];
   }
 
   private static void MarkOmittedWhenNullAsOptional(OpenApiSchema schema, JsonTypeInfo typeInfo)

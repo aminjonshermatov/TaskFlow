@@ -13,7 +13,7 @@ namespace TaskFlow.Worker.Resources;
 
 internal interface IResourceTransfers
 {
-  Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, string workdir, CancellationToken ct);
+  Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct);
 
   Task<IReadOnlyList<UploadedOutput>> UploadOutputsAsync(IReadOnlyList<OutputUpload> outputs, string workdir, CancellationToken ct);
 }
@@ -31,7 +31,7 @@ internal sealed partial class ResourceTransfers(
 
   private readonly ResourceTransferOptions _options = options.Value;
 
-  public async Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, string workdir, CancellationToken ct)
+  public async Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct)
   {
     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
     timeout.CancelAfter(_options.DownloadTimeout);
@@ -61,7 +61,7 @@ internal sealed partial class ResourceTransfers(
           metrics.Transfer(WorkerMetrics.Download, WorkerMetrics.TransferOk);
         });
 
-      await WriteManifestAsync(inputs, workdir, timeout.Token);
+      await WriteManifestAsync(inputs, missing, workdir, timeout.Token);
       return null;
     }
     catch (Exception exception) when (IsTransferError(exception) || (exception is OperationCanceledException && !ct.IsCancellationRequested))
@@ -191,14 +191,32 @@ internal sealed partial class ResourceTransfers(
     metrics.TransferBytes(WorkerMetrics.Download, size);
   }
 
-  private static async Task WriteManifestAsync(IReadOnlyList<InputDownload> inputs, string workdir, CancellationToken ct)
+  private static async Task WriteManifestAsync(
+    IReadOnlyList<InputDownload> inputs,
+    IReadOnlyList<MissingInput> missing,
+    string workdir,
+    CancellationToken ct)
   {
     var manifest = Path.Combine(workdir, InputsManifest);
     Directory.CreateDirectory(Path.GetDirectoryName(manifest)!);
+    InputManifestEntry[] entries =
+    [
+      .. inputs.Select(input => new InputManifestEntry(
+        input.Path,
+        input.ResourceId,
+        input.Name,
+        input.Kind == ResourceKind.Directory ? "directory" : "file",
+        input.Sha256,
+        input.Parent?.ParentKey,
+        input.Parent?.Output,
+        input.Parent?.ParentStatus)),
+      .. missing.Select(input => new InputManifestEntry(
+        input.Path, null, null, null, null, input.Parent.ParentKey, input.Parent.Output, input.Parent.ParentStatus)),
+    ];
     await using var file = File.Create(manifest);
     await JsonSerializer.SerializeAsync(
       file,
-      [.. inputs.Select(input => new InputManifestEntry(input.Path, input.ResourceId, input.Name, input.Kind == ResourceKind.Directory ? "directory" : "file", input.Sha256))],
+      [.. entries.OrderBy(entry => entry.Path, StringComparer.Ordinal)],
       InputManifestJsonContext.Default.InputManifestEntryArray,
       ct);
   }
@@ -253,7 +271,15 @@ internal sealed partial class ResourceTransfers(
   private partial void LogScratchNotDeleted(Exception exception, string path);
 }
 
-internal sealed record InputManifestEntry(string Path, Guid ResourceId, string? Name, string Kind, string Sha256);
+internal sealed record InputManifestEntry(
+  string Path,
+  Guid? ResourceId,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Sha256,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParentKey,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Output,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParentStatus);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(InputManifestEntry[]))]

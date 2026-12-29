@@ -7,7 +7,6 @@ using MassTransit;
 using Microsoft.EntityFrameworkCore;
 
 using TaskFlow.Contracts.Jobs;
-using TaskFlow.Coordinator.Resources;
 using TaskFlow.Coordinator.Tracing;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
@@ -28,14 +27,10 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
     ArgumentException.ThrowIfNullOrWhiteSpace(command.Command);
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(command.TimeoutSeconds);
 
-    var (inputs, inputsProblem) = await ResolveInputsAsync(command.Inputs ?? [], cancellationToken);
+    var (inputs, inputsProblem) = await JobInputResolver.ResolveAsync(dbContext, command.Inputs ?? [], command.Outputs ?? [], [], cancellationToken);
     if (inputsProblem is not null)
     {
       return new SubmitJobResult.InputsNotReady(inputsProblem);
-    }
-    if ((command.Outputs ?? []).FirstOrDefault(output => inputs.Any(input => ResourcePaths.Overlap(input.Path, output.Path))) is { } clash)
-    {
-      return new SubmitJobResult.InputsNotReady($"Output path '{clash.Path}' overlaps an input path.");
     }
 
     var now = PostgresTime.TruncateToMicroseconds(timeProvider.GetUtcNow());
@@ -138,43 +133,6 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
         && CryptographicOperations.FixedTimeEquals(existing.RequestHash, job.RequestHash)
       ? new SubmitJobResult.Replayed(existing)
       : new SubmitJobResult.FingerprintMismatch();
-  }
-
-  private async Task<(IReadOnlyList<(Guid ResourceId, string Path)> Inputs, string? Problem)> ResolveInputsAsync(
-    IReadOnlyList<SubmitJobInput> inputs,
-    CancellationToken ct)
-  {
-    if (inputs.Count == 0)
-    {
-      return ([], null);
-    }
-
-    var ids = inputs.Select(input => input.ResourceId).Distinct().ToList();
-    var resources = await dbContext.Resources
-      .AsNoTracking()
-      .Where(resource => ids.Contains(resource.Id))
-      .Select(resource => new { resource.Id, resource.Name, resource.Status })
-      .ToDictionaryAsync(resource => resource.Id, ct);
-    if (ids.FirstOrDefault(id => !resources.ContainsKey(id)) is var missing && missing != Guid.Empty)
-    {
-      return ([], $"Resource {missing} does not exist.");
-    }
-    if (resources.Values.FirstOrDefault(resource => resource.Status != ResourceStatus.Ready) is { } notReady)
-    {
-      return ([], $"Resource {notReady.Id} is '{notReady.Status}'; only a ready resource can be an input.");
-    }
-
-    List<(Guid ResourceId, string Path)> resolved = [];
-    foreach (var input in inputs)
-    {
-      var path = input.Path ?? ResourcePaths.DefaultInputPath(resources[input.ResourceId].Name);
-      if (resolved.Find(other => ResourcePaths.Overlap(other.Path, path)) is { Path: not null } other)
-      {
-        return ([], $"Input path '{path}' overlaps the input path '{other.Path}'; set the paths explicitly.");
-      }
-      resolved.Add((input.ResourceId, path));
-    }
-    return (resolved, null);
   }
 
   private static string OutputsJson(IReadOnlyList<JobOutput> outputs) =>

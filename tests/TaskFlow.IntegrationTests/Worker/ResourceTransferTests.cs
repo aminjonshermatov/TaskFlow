@@ -234,8 +234,8 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
 
   private sealed class Peek(IResourceTransfers inner, Action<string> peek) : IResourceTransfers
   {
-    public Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, string workdir, CancellationToken ct) =>
-      inner.DownloadInputsAsync(inputs, workdir, ct);
+    public Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct) =>
+      inner.DownloadInputsAsync(inputs, missing, workdir, ct);
 
     public Task<IReadOnlyList<UploadedOutput>> UploadOutputsAsync(IReadOnlyList<OutputUpload> outputs, string workdir, CancellationToken ct)
     {
