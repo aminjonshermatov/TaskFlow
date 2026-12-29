@@ -6,7 +6,7 @@ public enum ResourceKind
   Directory = 2,
 }
 
-public sealed record InputDownload(Guid ResourceId, string Path, ResourceKind Kind, string Sha256, Uri Url);
+public sealed record InputDownload(Guid ResourceId, string Path, ResourceKind Kind, string Sha256, Uri Url, string? Name = null);
 
 public sealed record OutputUpload(string Name, string Path, Guid ResourceId, Uri Url);
 

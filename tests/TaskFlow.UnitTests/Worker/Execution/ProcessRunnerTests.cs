@@ -6,9 +6,11 @@ using System.Net.Sockets;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Resources;
 using TaskFlow.UnitTests.Fixtures;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Execution.Cgroups;
+using TaskFlow.Worker.Resources;
 
 using MsOptions = Microsoft.Extensions.Options.Options;
 
@@ -22,6 +24,87 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   private CgroupTestRoot? _cgroupRoot;
 
   private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+  private FakeTransfers Transfers { get; } = new();
+
+  private static readonly Uri SomeUrl = new("http://storage/x");
+
+  private static InputDownload Input(string path) =>
+    new(Guid.CreateVersion7(), path, ResourceKind.File, new string('a', 64), SomeUrl);
+
+  private static OutputUpload Output(string name, string path) => new(name, path, Guid.CreateVersion7(), SomeUrl);
+
+  [Fact]
+  public async Task Inputs_are_in_place_before_the_command_and_read_only_inside_it()
+  {
+    var sink = new CollectingOutputSink();
+    var started = 0;
+    var request = NewRequest("cat inputs/data.csv; cat \"$TASKFLOW_INPUTS\" | head -c 1; echo; echo changed > inputs/data.csv || echo refused") with
+    {
+      Inputs = [Input("inputs/data.csv")],
+      BeforeStart = () =>
+      {
+        started++;
+        return Task.CompletedTask;
+      },
+    };
+
+    var result = await CreateRunner().RunAsync(request, sink, Ct);
+
+    Assert.Equal(JobResult.Succeeded, result.Result);
+    Assert.Equal(1, started);
+    Assert.Equal(["content of inputs/data.csv", "[", "refused"], sink.Stdout);
+  }
+
+  [Fact]
+  public async Task Inputs_that_were_not_downloaded_do_not_run_the_command()
+  {
+    Transfers.DownloadError = "network down";
+    var started = 0;
+    var request = NewRequest("echo SHOULD-NOT-RUN") with
+    {
+      Inputs = [Input("inputs/data.csv")],
+      BeforeStart = () =>
+      {
+        started++;
+        return Task.CompletedTask;
+      },
+    };
+    var sink = new CollectingOutputSink();
+
+    var result = await CreateRunner().RunAsync(request, sink, Ct);
+
+    Assert.Equal("network down", result.InputsError);
+    Assert.Equal(0, started);
+    Assert.Empty(sink.Stdout);
+  }
+
+  [Fact]
+  public async Task Outputs_are_uploaded_after_the_command_whatever_its_result()
+  {
+    var request = NewRequest("mkdir dist && echo built > dist/app && exit 2") with { Outputs = [Output("dist", "dist")] };
+
+    var result = await CreateRunner().RunAsync(request, new CollectingOutputSink(), Ct);
+
+    Assert.Equal(JobResult.Failed, result.Result);
+    Assert.Equal("dist", Assert.Single(result.Outputs!).Name);
+    Assert.Equal(["dist/app: built"], Transfers.SeenOutputs);
+  }
+
+  [Fact]
+  public async Task Killed_attempt_uploads_nothing()
+  {
+    using var kill = new CancellationTokenSource();
+    var request = NewRequest("mkdir dist && echo x > dist/a && sleep 60") with { Outputs = [Output("dist", "dist")] };
+    var run = CreateRunner(o => o.KillGrace = TimeSpan.FromSeconds(1)).RunAsync(request, new CollectingOutputSink(), Ct, kill.Token);
+
+    await Task.Delay(TimeSpan.FromMilliseconds(500), Ct);
+    await kill.CancelAsync();
+    var result = await run;
+
+    Assert.Null(result.Outputs);
+    Assert.Empty(Transfers.SeenOutputs);
+  }
 
   public ValueTask InitializeAsync()
   {
@@ -132,7 +215,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     var options = MsOptions.Create(new ProcessRunnerOptions { WorkRoot = _workRoot, CgroupRoot = CgroupRoot.Path });
     var cgroups = new CgroupSubtree(options, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
-    var runner = new ProcessRunner(options, cgroups, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    var runner = new ProcessRunner(options, cgroups, Transfers, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
     var request = NewRequest("sleep 60");
     var attemptCgroup = Path.Combine(CgroupRoot.Path, "jobs", $"{request.JobId}-{request.Attempt}");
 
@@ -606,6 +689,46 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     var cgroups = new CgroupSubtree(wrapped, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
 
-    return new ProcessRunner(wrapped, cgroups, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    return new ProcessRunner(wrapped, cgroups, Transfers, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+  }
+
+  private sealed class FakeTransfers : IResourceTransfers
+  {
+    public string? DownloadError { get; set; }
+
+    public List<string> SeenOutputs { get; } = [];
+
+    public async Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, string workdir, CancellationToken ct)
+    {
+      if (DownloadError is not null)
+      {
+        return DownloadError;
+      }
+      foreach (var input in inputs)
+      {
+        var path = Path.Combine(workdir, input.Path);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, $"content of {input.Path}\n", ct);
+      }
+      var manifest = Path.Combine(workdir, ResourceTransfers.InputsManifest);
+      Directory.CreateDirectory(Path.GetDirectoryName(manifest)!);
+      await File.WriteAllTextAsync(manifest, "[]", ct);
+      return null;
+    }
+
+    public async Task<IReadOnlyList<UploadedOutput>> UploadOutputsAsync(IReadOnlyList<OutputUpload> outputs, string workdir, CancellationToken ct)
+    {
+      List<UploadedOutput> uploaded = [];
+      foreach (var output in outputs)
+      {
+        var root = Path.Combine(workdir, output.Path);
+        foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+          SeenOutputs.Add($"{Path.GetRelativePath(workdir, file)}: {(await File.ReadAllTextAsync(file, ct)).Trim()}");
+        }
+        uploaded.Add(new UploadedOutput(output.Name, output.ResourceId, ResourceKind.Directory, 1, new string('b', 64), null));
+      }
+      return uploaded;
+    }
   }
 }

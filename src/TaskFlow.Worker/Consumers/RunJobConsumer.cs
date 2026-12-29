@@ -52,7 +52,15 @@ internal sealed partial class RunJobConsumer(
     }
 
     using var running = cancellations.Start(job.JobId, job.Attempt);
-    var check = await CheckStartAsync(job, running, ct);
+    var (check, decision) = await CheckStartAsync(job, running, ct);
+    if (check == StartCheck.Unanswered)
+    {
+      LogUnansweredWithResources();
+      await ctx.Publish(new AttemptLost(job.JobId, job.Attempt, worker.Id), ct);
+      metrics.AttemptLost();
+      return;
+    }
+
     if (check == StartCheck.Stale)
     {
       LogStaleAttempt();
@@ -76,22 +84,41 @@ internal sealed partial class RunJobConsumer(
     using var busy = metrics.Busy();
     using var fence = connectionWatcher.Watch(ctx.ReceiveContext);
 
-    await ctx.Publish(
-      new JobStarted(job.JobId, job.Attempt, worker.Id, timeProvider.GetUtcNow()),
-      ct);
-    LogJobStarted();
+    var inputs = decision?.Inputs ?? [];
+    async Task StartedAsync()
+    {
+      await ctx.Publish(new JobStarted(job.JobId, job.Attempt, worker.Id, timeProvider.GetUtcNow()), ct);
+      LogJobStarted();
+    }
+    if (inputs.Count == 0)
+    {
+      await StartedAsync();
+    }
 
     var request = new ProcessRunRequest(
       job.JobId,
       job.Attempt,
       job.Command,
-      TimeSpan.FromSeconds(job.TimeoutSeconds));
+      TimeSpan.FromSeconds(job.TimeoutSeconds))
+    {
+      Inputs = inputs,
+      Outputs = decision?.Outputs ?? [],
+      BeforeStart = inputs.Count > 0 ? StartedAsync : null,
+    };
     using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.JobDeadline, running.Canceled);
     using var killCts = CancellationTokenSource.CreateLinkedTokenSource(ct, fence.Lost, running.Stopped);
     await using var logs = logPumps.Start(job.JobId, job.Attempt);
     var runStartedAt = timeProvider.GetTimestamp();
     var result = await runner.RunAsync(request, logs, stopCts.Token, killCts.Token);
     var runDuration = timeProvider.GetElapsedTime(runStartedAt);
+
+    if (result.InputsError is not null)
+    {
+      LogInputsNotDownloaded(result.InputsError);
+      await ctx.Publish(new AttemptLost(job.JobId, job.Attempt, worker.Id), CancellationToken.None);
+      metrics.AttemptLost();
+      return;
+    }
 
     if (fence.IsLost)
     {
@@ -129,35 +156,42 @@ internal sealed partial class RunJobConsumer(
         result.Result,
         result.ExitCode,
         result.Error,
-        timeProvider.GetUtcNow()),
+        timeProvider.GetUtcNow(),
+        result.Outputs),
       CancellationToken.None);
     LogJobFinished(result.Result, result.ExitCode);
   }
 
-  private async Task<StartCheck> CheckStartAsync(RunJob job, JobCancellationRegistry.RunningJob running, CancellationToken ct)
+  private async Task<(StartCheck Check, AttemptStartDecision? Decision)> CheckStartAsync(
+    RunJob job, JobCancellationRegistry.RunningJob running, CancellationToken ct)
   {
     using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct, running.Canceled, shutdown.JobDeadline);
     try
     {
-      var verdict = await startCheck.CheckAsync(job.JobId, job.Attempt, wait.Token);
-      if (verdict is null)
+      var decision = await startCheck.CheckAsync(job.JobId, job.Attempt, wait.Token);
+      if (decision is null)
       {
         metrics.StartCheckTimedOut();
+        if (job.UsesResources)
+        {
+          return (StartCheck.Unanswered, null);
+        }
         LogStartCheckTimedOut(cancellationOptions.Value.StartCheckTimeout);
-        return StartCheck.Start;
+        return (StartCheck.Start, null);
       }
 
-      metrics.StartCheck(verdict.Value);
-      return verdict switch
+      metrics.StartCheck(decision.Verdict);
+      var check = decision.Verdict switch
       {
         AttemptStartVerdict.Start => StartCheck.Start,
         AttemptStartVerdict.Canceled => StartCheck.Canceled,
         _ => StartCheck.Stale,
       };
+      return (check, decision);
     }
     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
     {
-      return running.IsCanceled ? StartCheck.Canceled : StartCheck.ShuttingDown;
+      return (running.IsCanceled ? StartCheck.Canceled : StartCheck.ShuttingDown, null);
     }
   }
 
@@ -178,7 +212,8 @@ internal sealed partial class RunJobConsumer(
     Start,
     Canceled,
     Stale,
-    ShuttingDown
+    ShuttingDown,
+    Unanswered,
   }
 
   [LoggerMessage(1, LogLevel.Information, "Job attempt started.")]
@@ -210,6 +245,12 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(11, LogLevel.Warning, "The worker is shutting down before the attempt started; it is reported as worker shutdown and not executed.")]
   private partial void LogShutdownBeforeStart();
+
+  [LoggerMessage(12, LogLevel.Warning, "No answer to the start check and the job uses resources, so there are no URLs for them; the attempt is reported as lost and not executed.")]
+  private partial void LogUnansweredWithResources();
+
+  [LoggerMessage(13, LogLevel.Warning, "The inputs of the attempt were not downloaded ({Reason}); the attempt is reported as lost and the command was not run.")]
+  private partial void LogInputsNotDownloaded(string reason);
 
   [LoggerMessage(5, LogLevel.Warning, "Connection to RabbitMQ lost during the attempt ({Result}); noticed by {Signal}, closed by {Initiator}: {CloseReason}. The attempt was killed, JobFinished is not published and RunJob is not acked.")]
   private partial void LogFenced(JobResult result, FenceSignal signal, ShutdownInitiator? initiator, string? closeReason);

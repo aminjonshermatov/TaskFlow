@@ -67,8 +67,8 @@ public sealed class AttemptStartCheckTests(CoordinatorFixture coordinator) : ICl
   {
     var jobId = await SeedQueuedAsync();
 
-    Assert.Equal(AttemptStartVerdict.Start, await Check().CheckAsync(jobId, 1, Ct));
-    Assert.Equal(AttemptStartVerdict.Stale, await Check("another-worker").CheckAsync(jobId, 1, Ct));
+    Assert.Equal(AttemptStartVerdict.Start, (await Check().CheckAsync(jobId, 1, Ct))?.Verdict);
+    Assert.Equal(AttemptStartVerdict.Stale, (await Check("another-worker").CheckAsync(jobId, 1, Ct))?.Verdict);
 
     Assert.Equal(WorkerId, (await AttemptAsync(jobId)).WorkerId);
   }
@@ -78,7 +78,7 @@ public sealed class AttemptStartCheckTests(CoordinatorFixture coordinator) : ICl
   {
     var jobId = await SeedQueuedAsync(cancelRequestedAt: TimeProvider.System.GetUtcNow());
 
-    Assert.Equal(AttemptStartVerdict.Canceled, await Check().CheckAsync(jobId, 1, Ct));
+    Assert.Equal(AttemptStartVerdict.Canceled, (await Check().CheckAsync(jobId, 1, Ct))?.Verdict);
 
     Assert.Null((await AttemptAsync(jobId)).WorkerId);
   }
@@ -86,6 +86,6 @@ public sealed class AttemptStartCheckTests(CoordinatorFixture coordinator) : ICl
   [Fact]
   public async Task Unknown_job_is_answered_stale()
   {
-    Assert.Equal(AttemptStartVerdict.Stale, await Check().CheckAsync(Guid.CreateVersion7(), 1, Ct));
+    Assert.Equal(AttemptStartVerdict.Stale, (await Check().CheckAsync(Guid.CreateVersion7(), 1, Ct))?.Verdict);
   }
 }

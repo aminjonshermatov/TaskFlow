@@ -105,7 +105,7 @@ public sealed class CancelJobRabbitMqTests(InfraFixture infra) : IAsyncLifetime
     var options = MsOptions.Create(new ProcessRunnerOptions { WorkRoot = _workRoot, CgroupRoot = _cgroupRoot!.Path });
     var cgroups = new CgroupSubtree(options, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
-    return new ProcessRunner(options, cgroups, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    return new ProcessRunner(options, cgroups, new NoResourceTransfers(), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }
 
   private static async Task<int[]> WaitForProcessesAsync(string cgroupPath)
