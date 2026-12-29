@@ -7,7 +7,8 @@ public sealed record AttemptStartDecision(
   int Attempt,
   AttemptStartVerdict Verdict,
   IReadOnlyList<InputDownload>? Inputs = null,
-  IReadOnlyList<OutputUpload>? Outputs = null);
+  IReadOnlyList<OutputUpload>? Outputs = null,
+  IReadOnlyList<MissingInput>? Missing = null);
 
 public enum AttemptStartVerdict
 {

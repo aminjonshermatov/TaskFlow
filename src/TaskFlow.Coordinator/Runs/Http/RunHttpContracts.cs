@@ -1,10 +1,13 @@
 using System.ComponentModel.DataAnnotations;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Resources;
 using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Jobs.Http;
+using TaskFlow.Coordinator.Resources;
 
 using TriggerRuleKind = TaskFlow.Contracts.Runs.TriggerRule;
 
@@ -25,10 +28,15 @@ public sealed record SubmitRunTaskHttpRequest(
   [property: MaxLength(JobLimits.MaxTags)]
   string[]? Tags = null,
   string[]? DependsOn = null,
-  string? TriggerRule = null)
+  string? TriggerRule = null,
+  [property: MaxLength(ResourceLimits.MaxInputsPerJob)]
+  JobInputHttpRequest[]? Inputs = null,
+  [property: MaxLength(ResourceLimits.MaxOutputsPerJob)]
+  JobOutputHttpRequest[]? Outputs = null,
+  JsonElement? ParentOutputs = null)
 {
   public SubmitJobHttpRequest ToJobRequest() =>
-    new(Command, TimeoutSeconds, StartAt, Retry, Name ?? Key, Description, Tags);
+    new(Command, TimeoutSeconds, StartAt, Retry, Name ?? Key, Description, Tags, Inputs, Outputs);
 }
 
 public sealed partial record SubmitRunHttpRequest(
@@ -118,9 +126,15 @@ public sealed partial record SubmitRunHttpRequest(
         errors[$"Tasks[{i}].TriggerRule"] = [$"Unknown trigger rule '{task.TriggerRule}'. Allowed: {string.Join(", ", TriggerRuleNames.All.Order(StringComparer.Ordinal))}."];
       }
 
-      if (job is not null && rule is { } validRule)
+      var parentOutputs = ParseParentOutputs(task.ParentOutputs, out var parentOutputsError);
+      if (parentOutputsError is not null)
       {
-        taskCommands.Add(new SubmitRunTaskCommand(task.Key, job, [.. seen], validRule));
+        errors[$"Tasks[{i}].ParentOutputs"] = [parentOutputsError];
+      }
+
+      if (job is not null && rule is { } validRule && parentOutputsError is null)
+      {
+        taskCommands.Add(new SubmitRunTaskCommand(task.Key, job, [.. seen], validRule, parentOutputs));
       }
     }
 
@@ -140,9 +154,78 @@ public sealed partial record SubmitRunHttpRequest(
       return false;
     }
 
+    ValidateParentOutputs(taskCommands, errors);
+    if (errors.Count > 0)
+    {
+      return false;
+    }
+
     errors = null;
     command = new SubmitRunCommand(request.Name, taskCommands);
     return true;
+  }
+
+  private static IReadOnlyList<string>? ParseParentOutputs(JsonElement? value, out string? error)
+  {
+    error = null;
+    switch (value)
+    {
+      case null:
+      case { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }:
+        return null;
+      case { ValueKind: JsonValueKind.String } text when text.GetString() == ParentOutputSelection.All:
+        return null;
+      case { ValueKind: JsonValueKind.String } text when text.GetString() == ParentOutputSelection.None:
+        return [];
+      case { ValueKind: JsonValueKind.Array } list
+        when list.GetArrayLength() is > 0 and <= MaxParentOutputs
+          && list.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String):
+        return [.. list.EnumerateArray().Select(item => item.GetString()!)];
+      default:
+        error = $"ParentOutputs must be \"{ParentOutputSelection.All}\", \"{ParentOutputSelection.None}\" or a list of 1–{MaxParentOutputs} parents (\"build\") and parent outputs (\"build.dist\").";
+        return null;
+    }
+  }
+
+  private static void ValidateParentOutputs(List<SubmitRunTaskCommand> tasks, Dictionary<string, string[]> errors)
+  {
+    var byKey = tasks.ToDictionary(task => task.Key, StringComparer.Ordinal);
+    for (var i = 0; i < tasks.Count; i++)
+    {
+      var task = tasks[i];
+      var selection = task.ParentOutputs ?? [];
+      var seen = new HashSet<string>(StringComparer.Ordinal);
+      for (var j = 0; j < selection.Count; j++)
+      {
+        var item = selection[j];
+        var parts = item.Split(ParentOutputSelection.Separator);
+        var error = !seen.Add(item) ? $"Duplicate entry '{item}'."
+          : parts.Length > 2 || !task.DependsOn.Contains(parts[0]) ? $"'{parts[0]}' is not a parent of this task."
+          : parts.Length == 2 && !(byKey[parts[0]].Job.Outputs ?? []).Any(output => output.Name == parts[1])
+            ? $"Task '{parts[0]}' declares no output '{parts[1]}'."
+          : null;
+        if (error is not null)
+        {
+          errors[$"Tasks[{i}].ParentOutputs[{j}]"] = [error];
+        }
+      }
+
+      var reserved = ParentOutputSelection.ReservedPaths(task, byKey);
+      foreach (var output in task.Job.Outputs ?? [])
+      {
+        if (reserved.FirstOrDefault(path => ResourcePaths.Overlap(path, output.Path)) is { } clash)
+        {
+          errors[$"Tasks[{i}].Outputs"] = [$"Output path '{output.Path}' overlaps '{clash}', where an output of a parent goes."];
+        }
+      }
+      foreach (var input in task.Job.Inputs ?? [])
+      {
+        if (input.Path is { } path && reserved.FirstOrDefault(other => ResourcePaths.Overlap(other, path)) is { } clash)
+        {
+          errors[$"Tasks[{i}].Inputs"] = [$"Input path '{path}' overlaps '{clash}', where an output of a parent goes."];
+        }
+      }
+    }
   }
 
   public static IReadOnlyList<string> FindCycle(IReadOnlyList<SubmitRunTaskCommand> tasks)
@@ -184,6 +267,8 @@ public sealed partial record SubmitRunHttpRequest(
     return [.. remaining.Order(StringComparer.Ordinal)];
   }
 
+  private const int MaxParentOutputs = 64;
+
   [GeneratedRegex("^[a-z0-9_-]+$")]
   private static partial Regex TaskKeyPattern();
 }
@@ -195,7 +280,10 @@ public sealed record RunTaskHttpResponse(
   string Status,
   string TriggerRule,
   int CurrentAttempt,
-  int Reopens);
+  int Reopens,
+  IReadOnlyList<RunTaskOutputHttpResponse> Outputs);
+
+public sealed record RunTaskOutputHttpResponse(string Name, Guid? ResourceId);
 
 public sealed record RunHttpResponse(
   Guid Id,

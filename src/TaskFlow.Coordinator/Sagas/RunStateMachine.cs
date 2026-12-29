@@ -3,6 +3,7 @@ using System.Diagnostics;
 using MassTransit;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Resources;
 using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Runs;
@@ -94,6 +95,11 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
 
     completed.Status = ctx.Message.Status;
     run.UpdatedAt = now;
+    var produced = (ctx.Message.Outputs ?? []).ToDictionary(output => output.Name, output => output.ResourceId, StringComparer.Ordinal);
+    foreach (var output in run.TaskOutputs.Where(output => output.JobId == completed.JobId))
+    {
+      output.ResourceId = produced.TryGetValue(output.OutputName, out var resourceId) ? resourceId : null;
+    }
 
     var tasks = run.Tasks.ToDictionary(task => task.JobId);
     var childrenOf = run.Edges.ToLookup(edge => edge.ParentId, edge => edge.ChildId);
@@ -121,7 +127,7 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
 
       if (decision == TriggerDecision.Start)
       {
-        await ctx.Publish(new UnblockJob(childId), ctx.CancellationToken);
+        await ctx.Publish(new UnblockJob(childId, ParentInputsOf(child, run, tasks, parentsOf)), ctx.CancellationToken);
       }
       else
       {
@@ -181,6 +187,11 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
       task.Status = null;
       task.Released = false;
     }
+    var cleared = reset.Select(task => task.JobId).Append(retried.JobId).ToHashSet();
+    foreach (var output in run.TaskOutputs.Where(output => cleared.Contains(output.JobId)))
+    {
+      output.ResourceId = null;
+    }
 
     await ctx.Publish(new RetryJob(retried.JobId, request.Attempt), ctx.CancellationToken);
 
@@ -194,7 +205,7 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
           break;
         case TriggerDecision.Start:
           task.Released = true;
-          await ctx.Publish(new ResetJob(task.JobId, Start: true), ctx.CancellationToken);
+          await ctx.Publish(new ResetJob(task.JobId, Start: true, ParentInputsOf(task, run, tasks, parentsOf)), ctx.CancellationToken);
           break;
         case TriggerDecision.Skip:
           task.Status = previous[task.JobId];
@@ -266,6 +277,37 @@ public sealed partial class RunStateMachine : MassTransitStateMachine<RunState>
       }
     }
     return order;
+  }
+
+  private static List<ParentInput>? ParentInputsOf(
+    RunTask child,
+    RunState run,
+    Dictionary<Guid, RunTask> tasks,
+    ILookup<Guid, Guid> parentsOf)
+  {
+    if (child.ParentOutputs is { Count: 0 })
+    {
+      return null;
+    }
+
+    var outputsOf = run.TaskOutputs.ToLookup(output => output.JobId);
+    List<ParentInput> inputs = [];
+    foreach (var parentId in parentsOf[child.JobId])
+    {
+      var parent = TaskOf(tasks, run, parentId);
+      if (parent.Status is not { } status)
+      {
+        continue;
+      }
+      foreach (var output in outputsOf[parentId].OrderBy(output => output.OutputName, StringComparer.Ordinal))
+      {
+        if (ParentOutputSelection.Selects(child.ParentOutputs, parent.TaskKey, output.OutputName))
+        {
+          inputs.Add(new ParentInput(parent.TaskKey, output.OutputName, status, output.ResourceId));
+        }
+      }
+    }
+    return inputs.Count > 0 ? inputs : null;
   }
 
   private static RunTask TaskOf(Dictionary<Guid, RunTask> tasks, RunState run, Guid jobId) =>

@@ -28,4 +28,5 @@ public sealed class RunTask
   public TriggerRule TriggerRule { get; set; } = TriggerRule.AllSuccess;
   public string? Status { get; set; }
   public bool Released { get; set; }
+  public List<string>? ParentOutputs { get; set; }
 }

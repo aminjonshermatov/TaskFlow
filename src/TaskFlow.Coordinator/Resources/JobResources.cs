@@ -3,15 +3,19 @@ using Microsoft.Extensions.Options;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Resources;
+using TaskFlow.Contracts.Runs;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
 using TaskFlow.Persistence.Storage;
 
 namespace TaskFlow.Coordinator.Resources;
 
-public sealed record AttemptResources(IReadOnlyList<InputDownload> Inputs, IReadOnlyList<OutputUpload> Outputs)
+public sealed record AttemptResources(
+  IReadOnlyList<InputDownload> Inputs,
+  IReadOnlyList<OutputUpload> Outputs,
+  IReadOnlyList<MissingInput> Missing)
 {
-  public static readonly AttemptResources None = new([], []);
+  public static readonly AttemptResources None = new([], [], []);
 }
 
 public interface IJobResources
@@ -21,6 +25,8 @@ public interface IJobResources
   Task CompleteOutputsAsync(JobState job, JobFinished finished, CancellationToken ct);
 
   Task ExpireEarlierOutputsAsync(JobState job, CancellationToken ct);
+
+  Task<IReadOnlyList<CompletedOutput>> ReadyOutputsAsync(JobState job, CancellationToken ct);
 }
 
 internal sealed class JobResources(
@@ -39,18 +45,26 @@ internal sealed class JobResources(
     var now = timeProvider.GetUtcNow();
     var validFor = TimeSpan.FromSeconds(job.TimeoutSeconds) + options.Value.AttemptTransferWindow;
 
-    var ids = job.Inputs.Select(input => input.ResourceId).ToList();
+    List<Guid> ids = [.. job.Inputs.Where(input => input.ResourceId is not null).Select(input => input.ResourceId!.Value)];
     var ready = await dbContext.Resources
       .AsNoTracking()
       .Where(resource => ids.Contains(resource.Id) && resource.Status == ResourceStatus.Ready)
       .ToDictionaryAsync(resource => resource.Id, ct);
     List<InputDownload> inputs = [];
+    List<MissingInput> missing = [];
     foreach (var input in job.Inputs.OrderBy(input => input.Path, StringComparer.Ordinal))
     {
-      if (ready.TryGetValue(input.ResourceId, out var resource))
+      var parent = input.ParentKey is { } parentKey
+        ? new ParentOrigin(parentKey, input.OutputName!, input.ParentStatus!)
+        : null;
+      if (input.ResourceId is { } id && ready.TryGetValue(id, out var resource))
       {
         var url = await storage.PresignAsync(ResourceObjects.KeyOf(resource.Id), StorageAccess.Read, validFor);
-        inputs.Add(new InputDownload(resource.Id, input.Path, KindOf(resource.Kind), resource.Sha256!, url, resource.Name));
+        inputs.Add(new InputDownload(resource.Id, input.Path, KindOf(resource.Kind), resource.Sha256!, url, resource.Name, parent));
+      }
+      else if (parent is not null)
+      {
+        missing.Add(new MissingInput(input.Path, parent));
       }
     }
 
@@ -83,7 +97,7 @@ internal sealed class JobResources(
       outputs.Add(new OutputUpload(output.Name, output.Path, resource.Id, url));
     }
 
-    return new AttemptResources(inputs, outputs);
+    return new AttemptResources(inputs, outputs, missing);
   }
 
   public async Task CompleteOutputsAsync(JobState job, JobFinished finished, CancellationToken ct)
@@ -147,6 +161,24 @@ internal sealed class JobResources(
         && resource.CreatedByAttempt < job.CurrentAttempt
         && resource.ExpiresAt > now)
       .ExecuteUpdateAsync(set => set.SetProperty(resource => resource.ExpiresAt, now), ct);
+  }
+
+  public async Task<IReadOnlyList<CompletedOutput>> ReadyOutputsAsync(JobState job, CancellationToken ct)
+  {
+    if (job.Outputs.Count == 0 || job.CurrentAttempt == 0)
+    {
+      return [];
+    }
+
+    var resources = await dbContext.Resources
+      .Where(resource => resource.CreatedByKind == ResourceCreator.Job
+        && resource.CreatedByJobId == job.CorrelationId
+        && resource.CreatedByAttempt == job.CurrentAttempt)
+      .ToListAsync(ct);
+    return [.. resources
+      .Where(resource => resource.Status == ResourceStatus.Ready)
+      .OrderBy(resource => resource.OutputName, StringComparer.Ordinal)
+      .Select(resource => new CompletedOutput(resource.OutputName!, resource.Id))];
   }
 
   private static ResourceKind KindOf(string kind) =>

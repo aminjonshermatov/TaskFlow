@@ -28,7 +28,13 @@ public static class RunFingerprint
         Description: task.Description,
         Tags: task.Tags is null ? null : [.. task.Tags.Order(StringComparer.Ordinal)],
         DependsOn: task.DependsOn is null ? null : [.. task.DependsOn.Order(StringComparer.Ordinal)],
-        TriggerRule: task.TriggerRule))]);
+        TriggerRule: task.TriggerRule,
+        Inputs: task.Inputs is null ? null : [.. task.Inputs.Select(input => new RunInputFingerprintV1(input.ResourceId, input.Path))],
+        Outputs: task.Outputs is null ? null : [.. task.Outputs.Select(output => new RunOutputFingerprintV1(output.Name, output.Path))],
+        ParentOutputsMode: task.ParentOutputs is { ValueKind: JsonValueKind.String } mode ? mode.GetString() : null,
+        ParentOutputsList: task.ParentOutputs is { ValueKind: JsonValueKind.Array } list
+          ? [.. list.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String ? item.GetString() ?? "" : item.GetRawText())]
+          : null))]);
 
     return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonical, RunFingerprintJsonContext.Default.RunFingerprintV1));
   }
@@ -46,7 +52,19 @@ internal sealed record RunTaskFingerprintV1(
   string? Description,
   string[]? Tags,
   string[]? DependsOn,
-  string? TriggerRule);
+  string? TriggerRule,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  RunInputFingerprintV1[]? Inputs = null,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  RunOutputFingerprintV1[]? Outputs = null,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  string? ParentOutputsMode = null,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  string[]? ParentOutputsList = null);
+
+internal sealed record RunInputFingerprintV1(Guid ResourceId, string? Path);
+
+internal sealed record RunOutputFingerprintV1(string Name, string Path);
 
 internal sealed record RunRetryFingerprintV1(int? MaxAttempts, string[]? RetryOn, int? BackoffSeconds);
 

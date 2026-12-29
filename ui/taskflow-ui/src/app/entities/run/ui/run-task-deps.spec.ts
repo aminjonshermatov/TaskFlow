@@ -7,7 +7,16 @@ function task(
   status: RunTask['status'],
   triggerRule: RunTask['triggerRule'] = 'all_success',
 ): RunTask {
-  return { jobId, key: jobId, name: null, status, triggerRule, currentAttempt: 0, reopens: 0 };
+  return {
+    jobId,
+    key: jobId,
+    name: null,
+    status,
+    triggerRule,
+    currentAttempt: 0,
+    reopens: 0,
+    outputs: [],
+  };
 }
 
 describe('RunTaskDeps', () => {

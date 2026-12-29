@@ -698,7 +698,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
 
     public List<string> SeenOutputs { get; } = [];
 
-    public async Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, string workdir, CancellationToken ct)
+    public async Task<string?> DownloadInputsAsync(IReadOnlyList<InputDownload> inputs, IReadOnlyList<MissingInput> missing, string workdir, CancellationToken ct)
     {
       if (DownloadError is not null)
       {
