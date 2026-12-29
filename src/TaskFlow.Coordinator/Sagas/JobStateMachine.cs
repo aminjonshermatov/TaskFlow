@@ -3,6 +3,7 @@ using MassTransit;
 using Microsoft.Extensions.Options;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Resources;
 using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Monitoring;
@@ -127,12 +128,24 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       WhenEnter(state, x => x
         .Then(ctx => metrics.Finished(ctx.Saga.CurrentState))
         .If(ctx => ctx.Saga.RunId is not null, completed => completed
-          .Publish(ctx => new JobCompleted(ctx.Saga.RunId!.Value, ctx.Saga.CorrelationId, ctx.Saga.CurrentState))));
+          .ThenAsync(async ctx =>
+          {
+            var outputs = ctx.Saga.Outputs.Count > 0
+              ? await ResourcesOf(ctx).ReadyOutputsAsync(ctx.Saga, ctx.CancellationToken)
+              : [];
+            await ctx.Publish(
+              new JobCompleted(ctx.Saga.RunId!.Value, ctx.Saga.CorrelationId, ctx.Saga.CurrentState, outputs.Count > 0 ? outputs : null),
+              ctx.CancellationToken);
+          })));
     }
 
     During(Blocked,
       When(UnblockJob)
-        .Then(ctx => Unblock(ctx.Saga, timeProvider.GetUtcNow()))
+        .Then(ctx =>
+        {
+          ReplaceParentInputs(ctx.Saga, ctx.Message.Inputs);
+          Unblock(ctx.Saga, timeProvider.GetUtcNow());
+        })
         .TransitionTo(Scheduled),
       When(SkipJob)
         .Then(ctx => Complete(ctx.Saga, timeProvider.GetUtcNow()))
@@ -156,7 +169,11 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
 
     During(terminal,
       When(ResetJob)
-        .Then(ctx => Reset(ctx.Saga, ctx.Message.Start, timeProvider.GetUtcNow()))
+        .Then(ctx =>
+        {
+          ReplaceParentInputs(ctx.Saga, ctx.Message.Start ? ctx.Message.Inputs : null);
+          Reset(ctx.Saga, ctx.Message.Start, timeProvider.GetUtcNow());
+        })
         .IfElse(ctx => ctx.Message.Start,
           start => start.TransitionTo(Scheduled),
           block => block.TransitionTo(Blocked)));
@@ -185,7 +202,8 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
             ctx.Message.Attempt,
             verdict,
             resources.Inputs.Count > 0 ? resources.Inputs : null,
-            resources.Outputs.Count > 0 ? resources.Outputs : null));
+            resources.Outputs.Count > 0 ? resources.Outputs : null,
+            resources.Missing.Count > 0 ? resources.Missing : null));
         }));
 
     During(Scheduled, Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue));
@@ -358,6 +376,25 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   {
     attempt.Result = JobResult.Lost;
     attempt.Error = "attempt overdue: no result within timeout + grace";
+  }
+
+  private static void ReplaceParentInputs(JobState job, IReadOnlyList<ParentInput>? inputs)
+  {
+    var wanted = (inputs ?? []).ToDictionary(input => ParentInput.PathOf(input.ParentKey, input.Output), StringComparer.Ordinal);
+    job.Inputs.RemoveAll(input => input.ParentKey is not null && !wanted.ContainsKey(input.Path));
+    foreach (var (path, input) in wanted)
+    {
+      var row = job.Inputs.Find(existing => existing.Path == path);
+      if (row is null)
+      {
+        row = new JobInput { JobId = job.CorrelationId, Path = path };
+        job.Inputs.Add(row);
+      }
+      row.ResourceId = input.ResourceId;
+      row.ParentKey = input.ParentKey;
+      row.OutputName = input.Output;
+      row.ParentStatus = input.ParentStatus;
+    }
   }
 
   private static void Unblock(JobState job, DateTimeOffset now)

@@ -25,6 +25,7 @@ function run(overrides: Partial<Run> = {}): Run {
         triggerRule: 'all_success',
         currentAttempt: 1,
         reopens: 0,
+        outputs: [],
       },
       {
         jobId: 'b',
@@ -34,6 +35,7 @@ function run(overrides: Partial<Run> = {}): Run {
         triggerRule: 'all_success',
         currentAttempt: 0,
         reopens: 0,
+        outputs: [],
       },
     ],
     edges: [['fetch', 'build']],
@@ -161,6 +163,7 @@ describe('run model', () => {
       triggerRule,
       currentAttempt: 0,
       reopens: 0,
+      outputs: [],
     });
     const graph = run({
       tasks: [

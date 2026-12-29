@@ -76,7 +76,13 @@ public sealed class RunStateMachineHarness : IAsyncDisposable
 
   public SeededRun SeedRun(params (string Key, string[] DependsOn, TriggerRule Rule)[] tasks) => SeedRun([], tasks);
 
-  public SeededRun SeedRun(string[] running, params (string Key, string[] DependsOn, TriggerRule Rule)[] tasks)
+  public SeededRun SeedRun(string[] running, params (string Key, string[] DependsOn, TriggerRule Rule)[] tasks) =>
+    SeedRun(running, configure: null, tasks);
+
+  public SeededRun SeedRun(
+    string[] running,
+    Action<RunState, IReadOnlyDictionary<string, Guid>>? configure,
+    params (string Key, string[] DependsOn, TriggerRule Rule)[] tasks)
   {
     var runId = Guid.CreateVersion7();
     var now = Time.GetUtcNow();
@@ -113,6 +119,7 @@ public sealed class RunStateMachineHarness : IAsyncDisposable
       run.UpdatedAt = now;
       run.Tasks = [.. tasks.Select(t => new RunTask { RunId = runId, JobId = ids[t.Key], TaskKey = t.Key, TriggerRule = t.Rule })];
       run.Edges = [.. tasks.SelectMany(t => t.DependsOn.Select(parent => new JobEdge { RunId = runId, ParentId = ids[parent], ChildId = ids[t.Key] }))];
+      configure?.Invoke(run, ids);
     });
 
     return new SeededRun(runId, ids);

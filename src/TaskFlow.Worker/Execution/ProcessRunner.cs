@@ -57,13 +57,13 @@ internal sealed partial class ProcessRunner(
         return Failed($"Cannot prepare workdir '{workdir}': {e.Message}");
       }
 
-      if (request.Inputs.Count > 0)
+      if (request.HasInputs)
       {
         using var download = CancellationTokenSource.CreateLinkedTokenSource(ct, kill);
         string? inputsError;
         try
         {
-          inputsError = await transfers.DownloadInputsAsync(request.Inputs, workdir, download.Token);
+          inputsError = await transfers.DownloadInputsAsync(request.Inputs, request.Missing, workdir, download.Token);
         }
         catch (OperationCanceledException) when (download.IsCancellationRequested)
         {
@@ -269,7 +269,7 @@ internal sealed partial class ProcessRunner(
     startInfo.Environment["HOME"] = workdir;
     startInfo.Environment["TASKFLOW_JOB_ID"] = request.JobId.ToString();
     startInfo.Environment["TASKFLOW_ATTEMPT"] = request.Attempt.ToString(CultureInfo.InvariantCulture);
-    if (request.Inputs.Count > 0)
+    if (request.HasInputs)
     {
       startInfo.Environment["TASKFLOW_INPUTS"] = Path.Combine(workdir, ResourceTransfers.InputsManifest);
     }
@@ -278,7 +278,7 @@ internal sealed partial class ProcessRunner(
   }
 
   private static IReadOnlyList<string> ReadOnlyPaths(ProcessRunRequest request, string workdir) =>
-    request.Inputs.Count == 0
+    !request.HasInputs
       ? []
       : [.. request.Inputs.Select(input => Path.Combine(workdir, input.Path)),
          Path.GetDirectoryName(Path.Combine(workdir, ResourceTransfers.InputsManifest))!];

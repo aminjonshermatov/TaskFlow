@@ -4,6 +4,7 @@ using MassTransit;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Resources;
+using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Resources;
 using TaskFlow.Persistence.Entities;
 using TaskFlow.UnitTests.Fixtures;
@@ -28,8 +29,9 @@ public sealed class JobStateMachineResourceTests
     {
       Calls.Enqueue($"prepare {job.CurrentAttempt}");
       return Task.FromResult(new AttemptResources(
-        [new InputDownload(job.Inputs[0].ResourceId, job.Inputs[0].Path, ResourceKind.File, new string('a', 64), InputUrl)],
-        [new OutputUpload(job.Outputs[0].Name, job.Outputs[0].Path, Guid.CreateVersion7(), OutputUrl)]));
+        [new InputDownload(job.Inputs[0].ResourceId!.Value, job.Inputs[0].Path, ResourceKind.File, new string('a', 64), InputUrl)],
+        [new OutputUpload(job.Outputs[0].Name, job.Outputs[0].Path, Guid.CreateVersion7(), OutputUrl)],
+        []));
     }
 
     public Task CompleteOutputsAsync(JobState job, JobFinished finished, CancellationToken ct)
@@ -42,6 +44,14 @@ public sealed class JobStateMachineResourceTests
     {
       Calls.Enqueue($"expire {job.CurrentAttempt}");
       return Task.CompletedTask;
+    }
+
+    public IReadOnlyList<CompletedOutput> Ready { get; set; } = [];
+
+    public Task<IReadOnlyList<CompletedOutput>> ReadyOutputsAsync(JobState job, CancellationToken ct)
+    {
+      Calls.Enqueue($"ready {job.CurrentAttempt}");
+      return Task.FromResult(Ready);
     }
   }
 
@@ -169,5 +179,53 @@ public sealed class JobStateMachineResourceTests
 
     var sent = harness.Harness.Sent.Select<RunJob>(x => x.Context.Message.JobId == jobId, Ct).Single().Context.Message;
     Assert.Equal(withResources, sent.UsesResources);
+  }
+
+  [Fact]
+  public async Task Unblock_replaces_the_inputs_from_parents_and_keeps_its_own()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync(new FakeResources());
+    var own = Guid.CreateVersion7();
+    var jobId = Seed(harness, m => m.Blocked, attempt: 0, job =>
+    {
+      job.RunId = Guid.CreateVersion7();
+      job.Inputs.Clear();
+      job.Inputs.Add(new JobInput { JobId = job.CorrelationId, ResourceId = own, Path = "inputs/own" });
+      job.Inputs.Add(new JobInput { JobId = job.CorrelationId, ResourceId = Guid.CreateVersion7(), Path = "inputs/old/gone", ParentKey = "old", OutputName = "gone", ParentStatus = "failed" });
+    });
+    var dist = Guid.CreateVersion7();
+
+    await PublishAndWaitAsync(harness, new UnblockJob(jobId, [new ParentInput("build", "dist", "succeeded", dist), new ParentInput("test", "report", "canceled", null)]));
+    Assert.Equal(jobId, await harness.Saga.Exists(jobId, m => m.Scheduled));
+
+    var inputs = harness.Saga.Sagas.Contains(jobId)!.Inputs.OrderBy(input => input.Path, StringComparer.Ordinal).ToList();
+    Assert.Equal(
+      [
+        ("inputs/build/dist", (Guid?)dist, (string?)"build", (string?)"succeeded"),
+        ("inputs/own", own, null, null),
+        ("inputs/test/report", null, "test", "canceled"),
+      ],
+      inputs.Select(input => (input.Path, input.ResourceId, input.ParentKey, input.ParentStatus)));
+  }
+
+  [Fact]
+  public async Task Finished_task_reports_the_ready_outputs_of_its_last_attempt_to_the_run()
+  {
+    var dist = Guid.CreateVersion7();
+    var resources = new FakeResources { Ready = [new CompletedOutput("dist", dist)] };
+    await using var harness = await JobStateMachineHarness.StartAsync(resources);
+    var runId = Guid.CreateVersion7();
+    var jobId = Seed(harness, m => m.Running, attempt: 1, job =>
+    {
+      job.RunId = runId;
+      job.RetryOn = RetryOn.None;
+    });
+
+    await PublishAndWaitAsync(harness, new JobFinished(jobId, 1, WorkerId, JobResult.Failed, 1, null, harness.Time.GetUtcNow()));
+
+    Assert.True(await harness.Harness.Published.Any<JobCompleted>(x => x.Context.Message.JobId == jobId, Ct));
+    var completed = harness.Harness.Published.Select<JobCompleted>(x => x.Context.Message.JobId == jobId, Ct).Single().Context.Message;
+    Assert.Equal((runId, "failed"), (completed.RunId, completed.Status));
+    Assert.Equal([new CompletedOutput("dist", dist)], completed.Outputs);
   }
 }

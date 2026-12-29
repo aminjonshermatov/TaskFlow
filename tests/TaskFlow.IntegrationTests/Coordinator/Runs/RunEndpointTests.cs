@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 using Microsoft.AspNetCore.Mvc;
 
@@ -162,6 +163,87 @@ public sealed class RunEndpointTests(CoordinatorFixture coordinator) : IClassFix
     var problem = await ValidationErrorsAsync(new { tasks = Array.Empty<object>() });
 
     Assert.Contains("Tasks", problem.Errors.Keys);
+  }
+
+  public static TheoryData<string, string> BadParentOutputs => new()
+  {
+    { "\"some\"", "Tasks[1].ParentOutputs" },
+    { "[]", "Tasks[1].ParentOutputs" },
+    { "[\"lint\"]", "Tasks[1].ParentOutputs[0]" },
+    { "[\"build.docs\"]", "Tasks[1].ParentOutputs[0]" },
+    { "[\"build\", \"build\"]", "Tasks[1].ParentOutputs[1]" },
+  };
+
+  [Theory]
+  [MemberData(nameof(BadParentOutputs))]
+  public async Task Parent_outputs_must_name_parents_and_their_declared_outputs(string parentOutputs, string field)
+  {
+    var problem = await ValidationErrorsAsync(new
+    {
+      tasks = new object[]
+      {
+        new { key = "build", command = "make", timeoutSeconds = 60, outputs = new[] { new { name = "dist", path = "dist" } } },
+        new { key = "test", command = "make test", timeoutSeconds = 60, dependsOn = On("build"), parentOutputs = JsonDocument.Parse(parentOutputs).RootElement },
+        new { key = "lint", command = "make lint", timeoutSeconds = 60 },
+      },
+    });
+
+    Assert.Equal([field], problem.Errors.Keys);
+  }
+
+  [Fact]
+  public async Task Own_paths_must_not_overlap_where_parent_outputs_go()
+  {
+    var problem = await ValidationErrorsAsync(new
+    {
+      tasks = new object[]
+      {
+        new { key = "build", command = "make", timeoutSeconds = 60, outputs = new[] { new { name = "dist", path = "dist" } } },
+        new { key = "test", command = "make test", timeoutSeconds = 60, dependsOn = On("build"), outputs = new[] { new { name = "log", path = "inputs/build" } } },
+      },
+    });
+
+    Assert.Equal(["Tasks[1].Outputs"], problem.Errors.Keys);
+  }
+
+  [Fact]
+  public async Task Missing_own_input_is_unprocessable()
+  {
+    using var response = await PostAsync(new
+    {
+      tasks = new object[]
+      {
+        new { key = "build", command = "make", timeoutSeconds = 60, inputs = new[] { new { resourceId = Guid.CreateVersion7() } } },
+      },
+    });
+
+    Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+  }
+
+  [Fact]
+  public async Task Created_run_lists_the_declared_outputs_of_its_tasks()
+  {
+    var run = await CreateAsync(new
+    {
+      tasks = new object[]
+      {
+        new
+        {
+          key = "build", command = "make", timeoutSeconds = 60, startAt = Later,
+          outputs = new[] { new { name = "dist", path = "dist" }, new { name = "docs", path = "docs" } },
+        },
+        new { key = "test", command = "make test", timeoutSeconds = 60, dependsOn = On("build"), parentOutputs = "none" },
+      },
+    });
+
+    var loaded = (await Client.GetFromJsonAsync<RunHttpResponse>($"/api/runs/{run.Id}", Ct))!;
+    foreach (var response in new[] { run, loaded })
+    {
+      Assert.Equal(
+        [new RunTaskOutputHttpResponse("dist", null), new RunTaskOutputHttpResponse("docs", null)],
+        response.Tasks.Single(task => task.Key == "build").Outputs);
+      Assert.Empty(response.Tasks.Single(task => task.Key == "test").Outputs);
+    }
   }
 
   [Fact]

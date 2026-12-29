@@ -26,6 +26,19 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
     ArgumentNullException.ThrowIfNull(command);
     ArgumentOutOfRangeException.ThrowIfZero(command.Tasks.Count);
 
+    var byKey = command.Tasks.ToDictionary(task => task.Key, StringComparer.Ordinal);
+    var inputs = new Dictionary<string, IReadOnlyList<(Guid ResourceId, string Path)>>(StringComparer.Ordinal);
+    foreach (var task in command.Tasks)
+    {
+      var (resolved, problem) = await JobInputResolver.ResolveAsync(
+        dbContext, task.Job.Inputs ?? [], task.Job.Outputs ?? [], ParentOutputSelection.ReservedPaths(task, byKey), cancellationToken);
+      if (problem is not null)
+      {
+        return new SubmitRunResult.InputsNotReady($"Task '{task.Key}': {problem}");
+      }
+      inputs[task.Key] = resolved;
+    }
+
     var now = PostgresTime.TruncateToMicroseconds(timeProvider.GetUtcNow());
     var traceParent = W3CTraceParent.Format(Activity.Current);
     var run = new RunState
@@ -39,7 +52,7 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       CreatedAt = now,
       UpdatedAt = now,
     };
-    var jobs = command.Tasks.ToDictionary(task => task.Key, task => NewTask(run, task, now), StringComparer.Ordinal);
+    var jobs = command.Tasks.ToDictionary(task => task.Key, task => NewTask(run, task, inputs[task.Key], now), StringComparer.Ordinal);
 
     var strategy = dbContext.Database.CreateExecutionStrategy();
     return await strategy.ExecuteAsync(
@@ -57,13 +70,18 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       cancellationToken);
   }
 
-  private static JobState NewTask(RunState run, SubmitRunTaskCommand task, DateTimeOffset now)
+  private static JobState NewTask(
+    RunState run,
+    SubmitRunTaskCommand task,
+    IReadOnlyList<(Guid ResourceId, string Path)> inputs,
+    DateTimeOffset now)
   {
     var startAt = PostgresTime.StartAt(task.Job.StartAt, now);
     var root = task.DependsOn.Count == 0;
+    var jobId = Guid.CreateVersion7(now);
     return new JobState
     {
-      CorrelationId = Guid.CreateVersion7(now),
+      CorrelationId = jobId,
       CurrentState = root ? JobStatus.Scheduled : JobStatus.Blocked,
       Command = task.Job.Command,
       Name = task.Job.Name,
@@ -82,6 +100,8 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       RunId = run.CorrelationId,
       TaskKey = task.Key,
       TriggerRule = task.TriggerRule,
+      Inputs = [.. inputs.Select(input => new JobInput { JobId = jobId, ResourceId = input.ResourceId, Path = input.Path })],
+      Outputs = [.. (task.Job.Outputs ?? []).Select(output => new JobOutput { Name = output.Name, Path = output.Path })],
     };
   }
 
@@ -116,7 +136,15 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
         JobId = jobs[task.Key].CorrelationId,
         TaskKey = task.Key,
         TriggerRule = task.TriggerRule,
+        ParentOutputs = task.ParentOutputs is null ? null : [.. task.ParentOutputs],
       }));
+      List<RunTaskOutput> outputs = [.. command.Tasks.SelectMany(task => (task.Job.Outputs ?? []).Select(output => new RunTaskOutput
+      {
+        RunId = run.CorrelationId,
+        JobId = jobs[task.Key].CorrelationId,
+        OutputName = output.Name,
+      }))];
+      dbContext.Set<RunTaskOutput>().AddRange(outputs);
       List<JobEdge> edges = [.. command.Tasks.SelectMany(task => task.DependsOn.Select(parent => new JobEdge
       {
         RunId = run.CorrelationId,
@@ -127,7 +155,7 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       await publishEndpoint.Publish(new RunStatusChanged(run.CorrelationId, RunStatus.Running), ct);
       await dbContext.SaveChangesAsync(ct);
       await tx.CommitAsync(ct);
-      return new SubmitRunResult.Created(run.CorrelationId, new CreatedRun(run, [.. jobs.Values], edges));
+      return new SubmitRunResult.Created(run.CorrelationId, new CreatedRun(run, [.. jobs.Values], edges, outputs));
     }
 
     if (await dbContext.Set<RunState>().AsNoTracking().AnyAsync(r => r.CorrelationId == run.CorrelationId, ct))

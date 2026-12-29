@@ -79,7 +79,7 @@ internal static class ServiceCollectionExtensions
           r.ConcurrencyMode = ConcurrencyMode.Pessimistic;
           r.ExistingDbContext<TaskFlowDbContext>();
           r.UsePostgres();
-          r.CustomizeQuery(query => query.Include(run => run.Tasks).Include(run => run.Edges).AsSplitQuery());
+          r.CustomizeQuery(query => query.Include(run => run.Tasks).Include(run => run.Edges).Include(run => run.TaskOutputs).AsSplitQuery());
         });
       configurator
         .AddEntityFrameworkOutbox<TaskFlowDbContext>(options =>
