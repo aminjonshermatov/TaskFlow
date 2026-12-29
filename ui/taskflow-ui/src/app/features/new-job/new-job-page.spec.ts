@@ -21,7 +21,13 @@ import {
 } from '@shared/ui/code-editor/editor-settings';
 import { jobFixture } from '@entities/job/testing/job-fixtures';
 import type NewJobPage from './new-job-page';
-import { KEY_REUSED_MESSAGE } from './new-job-page';
+import {
+  INPUTS_NOT_READY_MESSAGE,
+  INPUTS_NOT_READY_TITLE,
+  KEY_REUSED_MESSAGE,
+} from './new-job-page';
+import { PICKER_DEBOUNCE_MS } from '@entities/resource/ui/resource-picker';
+import { resource } from '@entities/resource/testing/resource-fixtures';
 import { firstValueFrom } from 'rxjs';
 
 @Component({ template: '' })
@@ -285,6 +291,76 @@ describe('NewJobPage', () => {
     clickCreate();
     const second = submitRequest();
     expect(second.request.headers.get('Idempotency-Key')).not.toBe(key);
+    second.flush(jobFixture({ id: JOB_ID }));
+  });
+
+  it('adds a ready resource as an input and declares an output, then sends both', async () => {
+    const { typeCommand, clickCreate, settle, query } = await open();
+    await typeCommand('cat inputs/data.csv > out/result');
+
+    const picker = query('.tf-resource-picker__field') as HTMLInputElement;
+    picker.dispatchEvent(new Event('focus'));
+    picker.value = 'data';
+    picker.dispatchEvent(new Event('input'));
+    await new Promise((resolve) => setTimeout(resolve, PICKER_DEBOUNCE_MS + 20));
+    backend
+      .expectOne(
+        (request) =>
+          request.url === '/api/resources' &&
+          request.params.get('status') === 'ready' &&
+          request.params.get('q') === 'data',
+      )
+      .flush({ items: [resource('r1', { name: 'data.csv' })], nextAfter: null });
+    await settle();
+    query('.tf-resource-picker__option').dispatchEvent(new MouseEvent('mousedown'));
+    picker.dispatchEvent(new Event('blur'));
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, PICKER_DEBOUNCE_MS + 20));
+    backend.expectNone((request) => request.url === '/api/resources');
+    expect(pageElement().querySelectorAll('.tf-job-resources-fields__row--input')).toHaveLength(1);
+
+    query('.tf-job-resources-fields__add-output').click();
+    await settle();
+    const name = query('.tf-job-resources-fields__output-name') as HTMLInputElement;
+    name.value = 'result';
+    name.dispatchEvent(new Event('input'));
+    const path = query(
+      '.tf-job-resources-fields__row--output .tf-job-resources-fields__path',
+    ) as HTMLInputElement;
+    path.value = 'out/result';
+    path.dispatchEvent(new Event('input'));
+    await settle();
+
+    clickCreate();
+    const request = submitRequest();
+    expect(request.request.body).toMatchObject({
+      inputs: [{ resourceId: 'r1' }],
+      outputs: [{ name: 'result', path: 'out/result' }],
+    });
+    request.flush(jobFixture({ id: JOB_ID }), { status: 201, statusText: 'Created' });
+    await settle();
+  });
+
+  it('explains an input that cannot be used and keeps the key for the next attempt', async () => {
+    const { typeCommand, clickCreate, settle } = await open();
+    await typeCommand('echo hi');
+
+    clickCreate();
+    const first = submitRequest();
+    const key = first.request.headers.get('Idempotency-Key');
+    first.flush(
+      { title: INPUTS_NOT_READY_TITLE, detail: "Resource r1 is 'pending'.", status: 422 },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settle();
+    expect(failure()?.querySelector('.tf-error-text__message')?.textContent.trim()).toBe(
+      INPUTS_NOT_READY_MESSAGE,
+    );
+    expect(notifier.error).not.toHaveBeenCalled();
+
+    clickCreate();
+    const second = submitRequest();
+    expect(second.request.headers.get('Idempotency-Key')).toBe(key);
     second.flush(jobFixture({ id: JOB_ID }));
   });
 

@@ -1,6 +1,7 @@
 import {
   type FieldTree,
   type ValidationError,
+  applyEach,
   applyWhen,
   max,
   maxLength,
@@ -13,6 +14,16 @@ import type { RetryHttpRequest } from '@core/api/generated/models/retry-http-req
 import type { SubmitJobHttpRequest } from '@core/api/generated/models/submit-job-http-request';
 import type { FormatNumber } from '@shared/format/number';
 import type { JobHttpResponse } from '@core/api/generated/models/job-http-response';
+import type { ResourceKind } from '@entities/resource/model/resource';
+import {
+  MAX_INPUTS,
+  MAX_OUTPUTS,
+  OUTPUT_NAME_PATTERN,
+  type PathProblem,
+  defaultInputPath,
+  pathProblem,
+  pathsOverlap,
+} from '@entities/resource/model/resource-paths';
 import { DESCRIPTION_MAX_LENGTH, MAX_TAGS, NAME_MAX_LENGTH } from './job-tags';
 
 export type RetryReason = NonNullable<RetryHttpRequest['retryOn']>[number];
@@ -38,6 +49,18 @@ export interface JobRetry {
   readonly backoffSeconds: number;
 }
 
+export interface JobInputSpec {
+  readonly resourceId: string;
+  readonly name: string;
+  readonly kind: ResourceKind;
+  readonly path: string | null;
+}
+
+export interface JobOutputSpec {
+  readonly name: string;
+  readonly path: string;
+}
+
 export interface JobSpec {
   readonly command: string;
   readonly name: string | null;
@@ -46,6 +69,20 @@ export interface JobSpec {
   readonly startAt: string | null;
   readonly timeoutSeconds: number;
   readonly retry: JobRetry;
+  readonly inputs: readonly JobInputSpec[];
+  readonly outputs: readonly JobOutputSpec[];
+}
+
+export interface JobInputDraft {
+  resourceId: string;
+  name: string;
+  kind: ResourceKind;
+  path: string;
+}
+
+export interface JobOutputDraft {
+  name: string;
+  path: string;
 }
 
 export type JobSpecTerms = Pick<JobSpec, 'startAt' | 'timeoutSeconds' | 'retry'>;
@@ -62,6 +99,8 @@ export interface JobSpecDraft {
   maxAttempts: number;
   retryOn: Record<RetryReason, boolean>;
   backoffSeconds: number;
+  inputs: JobInputDraft[];
+  outputs: JobOutputDraft[];
 }
 
 export function defaultJobSpecDraft(command = ''): JobSpecDraft {
@@ -77,7 +116,14 @@ export function defaultJobSpecDraft(command = ''): JobSpecDraft {
     maxAttempts: 3,
     retryOn: { lost: true, failed: false, timed_out: false },
     backoffSeconds: 10,
+    inputs: [],
+    outputs: [],
   };
+}
+
+export function inputPathOf(input: Pick<JobInputDraft, 'name' | 'path'>): string {
+  const path = input.path.trim();
+  return path === '' ? defaultInputPath(input.name) : path;
 }
 
 const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
@@ -127,12 +173,33 @@ export function draftToSpec(draft: JobSpecDraft): JobSpec {
     startAt,
     timeoutSeconds: draft.timeoutSeconds,
     retry,
+    inputs: draft.inputs.map((input) => {
+      const path = input.path.trim();
+      return {
+        resourceId: input.resourceId,
+        name: input.name,
+        kind: input.kind,
+        path: path === '' ? null : path,
+      };
+    }),
+    outputs: draft.outputs.map((output) => ({
+      name: output.name.trim(),
+      path: output.path.trim(),
+    })),
   };
 }
 
 export type ClonableJob = Pick<
   JobHttpResponse,
-  'command' | 'name' | 'description' | 'tags' | 'startAt' | 'timeoutSeconds' | 'retry'
+  | 'command'
+  | 'name'
+  | 'description'
+  | 'tags'
+  | 'startAt'
+  | 'timeoutSeconds'
+  | 'retry'
+  | 'inputs'
+  | 'outputs'
 >;
 
 export function cloneSpec(job: ClonableJob, now: number): JobSpec {
@@ -148,6 +215,19 @@ export function cloneSpec(job: ClonableJob, now: number): JobSpec {
       retryOn: [...job.retry.retryOn],
       backoffSeconds: job.retry.backoffSeconds,
     },
+    inputs: (job.inputs ?? []).flatMap((input): JobInputSpec[] =>
+      input.parentKey === null && input.resourceId !== null
+        ? [
+            {
+              resourceId: input.resourceId,
+              name: input.resource?.name ?? input.resourceId,
+              kind: input.resource?.kind === 'directory' ? 'directory' : 'file',
+              path: input.path,
+            },
+          ]
+        : [],
+    ),
+    outputs: (job.outputs ?? []).map((output) => ({ name: output.name, path: output.path })),
   };
 }
 
@@ -172,6 +252,13 @@ export function specToDraft(spec: JobSpec): JobSpecDraft {
           timed_out: spec.retry.retryOn.includes('timed_out'),
         },
     backoffSeconds: atMostOnce ? defaults.backoffSeconds : spec.retry.backoffSeconds,
+    inputs: spec.inputs.map((input) => ({
+      resourceId: input.resourceId,
+      name: input.name,
+      kind: input.kind,
+      path: input.path ?? '',
+    })),
+    outputs: spec.outputs.map((output) => ({ ...output })),
   };
 }
 
@@ -188,6 +275,17 @@ export function toSubmitRequest(spec: JobSpec): SubmitJobHttpRequest {
       retryOn: [...spec.retry.retryOn],
       backoffSeconds: spec.retry.backoffSeconds,
     },
+    ...(spec.inputs.length === 0
+      ? {}
+      : {
+          inputs: spec.inputs.map((input) => ({
+            resourceId: input.resourceId,
+            ...(input.path === null ? {} : { path: input.path }),
+          })),
+        }),
+    ...(spec.outputs.length === 0
+      ? {}
+      : { outputs: spec.outputs.map((output) => ({ ...output })) }),
   };
 }
 
@@ -210,7 +308,90 @@ export function toLocalDateTimeInput(date: Date): string {
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
+export function pathMessage(problem: PathProblem): string {
+  switch (problem) {
+    case 'empty':
+      return $localize`:@@jobSpec.path.empty:Укажите путь.`;
+    case 'tooLong':
+      return $localize`:@@jobSpec.path.tooLong:Путь — не длиннее 255 символов.`;
+    case 'notRelative':
+      return $localize`:@@jobSpec.path.notRelative:Путь — относительно рабочего каталога, без «/» в начале и без «\\».`;
+    case 'badSegment':
+      return $localize`:@@jobSpec.path.badSegment:В пути не должно быть пустых частей, «.» и «..».`;
+  }
+}
+
+function pathError(
+  path: string,
+  allowEmpty: boolean,
+): ValidationError.WithoutFieldTree | undefined {
+  const problem = allowEmpty && path.trim() === '' ? null : pathProblem(path.trim());
+  return problem === null ? undefined : { kind: 'path', message: pathMessage(problem) };
+}
+
 export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
+  applyEach(spec.inputs, (input) => {
+    validate(input.path, ({ value }) => pathError(value(), true));
+  });
+  validate(spec.inputs, ({ value }) => {
+    const inputs = value();
+    if (inputs.length > MAX_INPUTS) {
+      return {
+        kind: 'tooManyInputs',
+        message: $localize`:@@jobSpec.inputs.tooMany:Не больше ${MAX_INPUTS}:max: входов.`,
+      };
+    }
+    const paths = inputs.map(inputPathOf);
+    const clash = paths.find((path, index) =>
+      paths.some((other, at) => at < index && pathsOverlap(path, other)),
+    );
+    return clash === undefined
+      ? undefined
+      : {
+          kind: 'inputsOverlap',
+          message: $localize`:@@jobSpec.inputs.overlap:Пути входов пересекаются: ${clash}:path:.`,
+        };
+  });
+
+  applyEach(spec.outputs, (output) => {
+    validate(output.name, ({ value }) =>
+      OUTPUT_NAME_PATTERN.test(value().trim())
+        ? undefined
+        : {
+            kind: 'outputName',
+            message: $localize`:@@jobSpec.output.name:Имя выхода — от 1 до 64 символов: a–z, 0–9, «_» и «-».`,
+          },
+    );
+    validate(output.path, ({ value }) => pathError(value(), false));
+  });
+  validate(spec.outputs, ({ value, valueOf }) => {
+    const outputs = value();
+    if (outputs.length > MAX_OUTPUTS) {
+      return {
+        kind: 'tooManyOutputs',
+        message: $localize`:@@jobSpec.outputs.tooMany:Не больше ${MAX_OUTPUTS}:max: выходов.`,
+      };
+    }
+    const names = outputs.map((output) => output.name.trim());
+    const duplicate = names.find((name, index) => name !== '' && names.indexOf(name) !== index);
+    if (duplicate !== undefined) {
+      return {
+        kind: 'outputsDuplicate',
+        message: $localize`:@@jobSpec.outputs.duplicate:Два выхода с именем ${duplicate}:name:.`,
+      };
+    }
+    const inputPaths = valueOf(spec.inputs).map(inputPathOf);
+    const clash = outputs
+      .map((output) => output.path.trim())
+      .find((path) => path !== '' && inputPaths.some((input) => pathsOverlap(path, input)));
+    return clash === undefined
+      ? undefined
+      : {
+          kind: 'outputOverlapsInput',
+          message: $localize`:@@jobSpec.outputs.overlap:Путь выхода ${clash}:path: пересекается с путём входа.`,
+        };
+  });
+
   validate(spec.command, ({ value }) =>
     value().trim() === ''
       ? { kind: 'required', message: $localize`:@@jobSpec.command.required:Введите команду.` }
@@ -335,6 +516,44 @@ export interface JobSpecServerErrors {
   readonly otherDetails: readonly string[];
 }
 
+const RESOURCE_ERROR_KEY = /^(inputs|outputs)(?:\[(\d+)\]\.(path|name))?$/;
+
+function resourceFieldError(
+  spec: FieldTree<JobSpecDraft>,
+  key: string,
+  detail: string,
+): ServerFieldError | null {
+  const match = RESOURCE_ERROR_KEY.exec(key);
+  if (match === null) {
+    return null;
+  }
+  const [, list, index, part] = match;
+  const message = $localize`:@@jobSpec.server.resources:Сервер не принял входы или выходы.`;
+  if (index === undefined || part === undefined) {
+    return {
+      kind: 'server',
+      message,
+      detail,
+      fieldTree: list === 'inputs' ? spec.inputs : spec.outputs,
+    };
+  }
+  const at = Number(index);
+  if (list === 'inputs') {
+    const input = spec.inputs[at];
+    return input === undefined ? null : { kind: 'server', message, detail, fieldTree: input.path };
+  }
+  const output = spec.outputs[at];
+  if (output === undefined) {
+    return null;
+  }
+  return {
+    kind: 'server',
+    message,
+    detail,
+    fieldTree: part === 'name' ? output.name : output.path,
+  };
+}
+
 export function jobSpecServerErrors(
   spec: FieldTree<JobSpecDraft>,
   errors: Readonly<Record<string, readonly string[]>>,
@@ -343,7 +562,13 @@ export function jobSpecServerErrors(
   const fieldErrors: ServerFieldError[] = [];
   const otherDetails: string[] = [];
   for (const [key, messages] of Object.entries(errors)) {
-    const field = SERVER_ERROR_FIELDS[key.replace(/^\$\./, '').toLowerCase()];
+    const normalized = key.replace(/^\$\./, '').toLowerCase();
+    const resourceError = resourceFieldError(spec, normalized, messages.join(' '));
+    if (resourceError !== null) {
+      fieldErrors.push(resourceError);
+      continue;
+    }
+    const field = SERVER_ERROR_FIELDS[normalized];
     if (field === undefined) {
       otherDetails.push(...messages);
       continue;
