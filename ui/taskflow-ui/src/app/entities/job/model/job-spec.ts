@@ -80,6 +80,7 @@ export interface JobInputDraft {
   name: string;
   files: readonly string[] | null;
   path: string;
+  uploadId: string | null;
 }
 
 export interface JobOutputDraft {
@@ -259,6 +260,7 @@ export function specToDraft(spec: JobSpec): JobSpecDraft {
       name: input.name,
       files: input.files,
       path: input.path ?? '',
+      uploadId: null,
     })),
     outputs: spec.outputs.map((output) => ({ ...output })),
   };
@@ -337,6 +339,12 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
   });
   validate(spec.inputs, ({ value }) => {
     const inputs = value();
+    if (inputs.some((input) => input.resourceId === '')) {
+      return {
+        kind: 'inputsUploading',
+        message: $localize`:@@jobSpec.inputs.uploading:Ждём загрузку входов: job создаётся, когда все они готовы. Не загрузившийся вход уберите или загрузите заново.`,
+      };
+    }
     if (inputs.length > MAX_INPUTS) {
       return {
         kind: 'tooManyInputs',

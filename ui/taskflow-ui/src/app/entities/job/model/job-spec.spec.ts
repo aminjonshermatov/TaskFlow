@@ -289,7 +289,12 @@ describe('job spec', () => {
     const spec = cloneSpec(job, 0);
 
     expect(spec.inputs).toEqual([
-      { resourceId: 'r2', name: 'model.bin', files: ['model.bin'], path: 'data/model.bin' },
+      {
+        resourceId: 'r2',
+        name: 'model.bin',
+        files: ['model.bin'],
+        path: 'data/model.bin',
+      },
     ]);
     expect(spec.outputs).toEqual([{ name: 'dist', path: 'dist' }]);
     expect(toSubmitRequest(spec)).toMatchObject({
@@ -301,7 +306,9 @@ describe('job spec', () => {
   it('sends an input without a path when it is left empty, and nothing without resources', () => {
     const spec = draftToSpec(
       draft({
-        inputs: [{ resourceId: 'r', name: 'data.csv', files: ['data.csv'], path: '  ' }],
+        inputs: [
+          { resourceId: 'r', name: 'data.csv', files: ['data.csv'], path: '  ', uploadId: null },
+        ],
         outputs: [],
       }),
     );
@@ -315,9 +322,9 @@ describe('job spec', () => {
     const spec = formOf(
       draft({
         inputs: [
-          { resourceId: 'a', name: 'data', files: ['data/x'], path: '' },
-          { resourceId: 'b', name: 'other', files: ['x'], path: 'inputs/data' },
-          { resourceId: 'c', name: 'bad', files: null, path: '../etc' },
+          { resourceId: 'a', name: 'data', files: ['data/x'], path: '', uploadId: null },
+          { resourceId: 'b', name: 'other', files: ['x'], path: 'inputs/data', uploadId: null },
+          { resourceId: 'c', name: 'bad', files: null, path: '../etc', uploadId: null },
         ],
         outputs: [
           { name: 'Dist', path: 'out/dist' },
@@ -345,7 +352,7 @@ describe('job spec', () => {
   it('puts server errors of an input or output path on that field', () => {
     const spec = formOf(
       draft({
-        inputs: [{ resourceId: 'a', name: 'data', files: ['data'], path: 'x' }],
+        inputs: [{ resourceId: 'a', name: 'data', files: ['data'], path: 'x', uploadId: null }],
         outputs: [{ name: 'dist', path: 'dist' }],
       }),
     );
@@ -390,6 +397,21 @@ describe('job spec', () => {
     expect(draftToSpec(specToDraft(spec))).toEqual(spec);
   });
 
+  it('does not let a job be created while one of its inputs is still uploading', () => {
+    const spec = formOf(
+      draft({
+        inputs: [{ resourceId: '', name: 'data', files: ['data.csv'], path: '', uploadId: 'u1' }],
+      }),
+    );
+
+    expect(
+      spec
+        .inputs()
+        .errors()
+        .map((e) => e.kind),
+    ).toEqual(['inputsUploading']);
+  });
+
   it('refuses outputs with the same last name and an output inside an input directory', () => {
     const kinds = (value: JobSpecDraft) =>
       formOf(value)
@@ -410,7 +432,7 @@ describe('job spec', () => {
     expect(
       kinds(
         draft({
-          inputs: [{ resourceId: 'r', name: 'data', files: ['x'], path: '' }],
+          inputs: [{ resourceId: 'r', name: 'data', files: ['x'], path: '', uploadId: null }],
           outputs: [{ name: 'a', path: 'inputs/out' }],
         }),
       ),
