@@ -72,6 +72,30 @@ internal sealed class S3ObjectStorage(
     }
   }
 
+  public async Task<byte[]> ReadRangeAsync(string key, long offset, int length, CancellationToken ct)
+  {
+    try
+    {
+      using var response = await s3.GetObjectAsync(new GetObjectRequest
+      {
+        BucketName = _options.Bucket,
+        Key = key,
+        ByteRange = new ByteRange(offset, offset + length - 1),
+      }, ct);
+      var content = new byte[length];
+      await response.ResponseStream.ReadExactlyAsync(content, ct);
+      return content;
+    }
+    catch (AmazonS3Exception exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+    {
+      throw new ObjectNotFoundException(key, exception);
+    }
+    catch (Exception exception) when (exception is AmazonServiceException or AmazonClientException or HttpRequestException or IOException)
+    {
+      throw new StorageUnavailableException($"Object '{key}' was not read: {exception.Message}", exception);
+    }
+  }
+
   public async Task<ObjectInfo?> GetInfoAsync(string key, CancellationToken ct)
   {
     try

@@ -13,6 +13,7 @@ using TaskFlow.Coordinator.Resources;
 using TaskFlow.Coordinator.Runs;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
+using TaskFlow.Persistence.Storage;
 using TaskFlow.ServiceDefaults;
 
 namespace TaskFlow.Coordinator.Jobs.Http;
@@ -440,12 +441,13 @@ public static class JobEndpointRouteBuilderExtensions
     return TypedResults.AcceptedAtRoute(GetJobRouteName, new { jobId });
   }
 
-  private static async Task<Results<Ok<JobLogPageHttpResponse>, ValidationProblem, NotFound>> GetLogsAsync(
+  private static async Task<Results<Ok<JobLogPageHttpResponse>, ValidationProblem, NotFound, ProblemHttpResult>> GetLogsAsync(
       Guid jobId,
       int? beforeAttempt,
       long? beforeSeq,
       int? limit,
       LogArchiveStore archive,
+      LogHistoryReader history,
       CancellationToken ct)
   {
     var errors = new Dictionary<string, string[]>();
@@ -483,7 +485,17 @@ public static class JobEndpointRouteBuilderExtensions
       return TypedResults.NotFound();
     }
 
-    var page = await archive.ReadPageAsync(jobId, before, pageSize, ct);
-    return TypedResults.Ok(JobLogPageHttpResponse.FromPage(page));
+    try
+    {
+      var page = await history.ReadPageAsync(jobId, before, pageSize, ct);
+      return TypedResults.Ok(JobLogPageHttpResponse.FromPage(page));
+    }
+    catch (StorageUnavailableException)
+    {
+      return TypedResults.Problem(
+        statusCode: StatusCodes.Status503ServiceUnavailable,
+        title: "The log storage is unavailable.",
+        detail: "Older logs are kept in the object storage. Try again later.");
+    }
   }
 }

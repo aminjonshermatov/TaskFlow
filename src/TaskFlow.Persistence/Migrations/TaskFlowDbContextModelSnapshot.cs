@@ -408,6 +408,54 @@ namespace TaskFlow.Persistence.Migrations
                     b.ToTable("job_log_batches", (string)null);
                 });
 
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.JobLogSegment", b =>
+                {
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt");
+
+                    b.Property<long>("FirstSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("first_seq");
+
+                    b.Property<DateTimeOffset>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<string>("Blocks")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("blocks");
+
+                    b.Property<long>("EndSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("end_seq");
+
+                    b.Property<bool>("IsLast")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_last");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size");
+
+                    b.Property<long>("StreamOffset")
+                        .HasColumnType("bigint")
+                        .HasColumnName("stream_offset");
+
+                    b.HasKey("JobId", "Attempt", "FirstSeq")
+                        .HasName("pk_job_log_segments");
+
+                    b.HasIndex("ArchivedAt")
+                        .HasDatabaseName("ix_job_log_segments_archived_at");
+
+                    b.ToTable("job_log_segments", (string)null);
+                });
+
             modelBuilder.Entity("TaskFlow.Persistence.Entities.JobState", b =>
                 {
                     b.Property<Guid>("CorrelationId")
