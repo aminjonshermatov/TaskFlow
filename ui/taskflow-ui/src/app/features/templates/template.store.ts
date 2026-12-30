@@ -48,7 +48,7 @@ interface TemplateState {
   readonly notFound: boolean;
   readonly error: UserError | null;
   readonly actionError: UserError | null;
-  readonly deleting: boolean;
+  readonly busy: boolean;
 }
 
 const initial: TemplateState = {
@@ -61,7 +61,7 @@ const initial: TemplateState = {
   notFound: false,
   error: null,
   actionError: null,
-  deleting: false,
+  busy: false,
 };
 
 export const TemplateStore = signalStore(
@@ -153,35 +153,34 @@ export const TemplateStore = signalStore(
       ),
       archive(): void {
         const id = store.id();
-        const template = store.template();
-        if (id === null || template === null || store.deleting()) {
+        if (id === null || store.busy()) {
           return;
         }
-        patchState(store, { deleting: true, actionError: null });
-        api.invoke(archiveTemplate, { templateId: id }, SHOWS_OWN_ERRORS).subscribe({
-          next: () => {
-            patchState(store, {
-              deleting: false,
-              template: { ...template, archivedAt: new Date().toISOString() },
-            });
-          },
-          error: (error: unknown) => {
-            patchState(store, { deleting: false, actionError: toUserError(error) });
-          },
-        });
+        patchState(store, { busy: true, actionError: null });
+        api
+          .invoke(archiveTemplate, { templateId: id }, SHOWS_OWN_ERRORS)
+          .pipe(switchMap(() => api.invoke(getTemplate, { templateId: id }, SHOWS_OWN_ERRORS)))
+          .subscribe({
+            next: (template) => {
+              patchState(store, { busy: false, template });
+            },
+            error: (error: unknown) => {
+              patchState(store, { busy: false, actionError: toUserError(error) });
+            },
+          });
       },
       restore(): void {
         const id = store.id();
-        if (id === null || store.deleting()) {
+        if (id === null || store.busy()) {
           return;
         }
-        patchState(store, { deleting: true, actionError: null });
+        patchState(store, { busy: true, actionError: null });
         api.invoke(restoreTemplate, { templateId: id }, SHOWS_OWN_ERRORS).subscribe({
           next: (template) => {
-            patchState(store, { deleting: false, template });
+            patchState(store, { busy: false, template });
           },
           error: (error: unknown) => {
-            patchState(store, { deleting: false, actionError: toUserError(error) });
+            patchState(store, { busy: false, actionError: toUserError(error) });
           },
         });
       },

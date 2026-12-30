@@ -34,7 +34,7 @@
         matButton="filled"
         type="button"
         class="tf-template__restore"
-        [disabled]="store.deleting()"
+        [disabled]="store.busy()"
         (click)="store.restore()"
         i18n="@@template.restore"
       >
@@ -72,7 +72,7 @@
         matButton
         type="button"
         class="tf-template__archive"
-        [disabled]="store.deleting()"
+        [disabled]="store.busy()"
         (click)="archive()"
         i18n="@@template.archive"
       >

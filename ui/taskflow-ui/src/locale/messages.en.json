@@ -611,6 +611,7 @@
     "templateTask.inputs": "Inputs",
     "templateTask.outputs": "Outputs",
     "templateTask.params": "Task parameters",
-    "templates.archivedAt": "archived since {$START_TAG_SPAN}{$INTERPOLATION}{$CLOSE_TAG_SPAN}"
+    "templates.archivedAt": "archived since {$START_TAG_SPAN}{$INTERPOLATION}{$CLOSE_TAG_SPAN}",
+    "editor.archived": "The template was archived — a new version cannot be saved. Restore it or save a copy."
   }
 }

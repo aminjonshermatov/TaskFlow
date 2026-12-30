@@ -59,6 +59,7 @@ export const EDITOR_MESSAGES = {
   nameRequired: $localize`:@@editor.name.required:Нужно имя шаблона.`,
   invalid: $localize`:@@editor.invalid:Исправьте отмеченные задачи и поля — шаблон не сохранён.`,
   server: $localize`:@@editor.server:Сервер не принял шаблон.`,
+  archived: $localize`:@@editor.archived:Шаблон убрали в архив — новую версию сохранить нельзя. Восстановите его или сохраните копию.`,
   stale: $localize`:@@editor.stale:Пока вы редактировали, сохранили другую версию. Откройте её заново и повторите изменения.`,
   leave: $localize`:@@editor.leave:Изменения шаблона не сохранены. Уйти и потерять их?`,
   layoutFailed: $localize`:@@editor.layoutFailed:Не удалось разложить граф.`,
@@ -77,6 +78,7 @@ type Loaded =
   | { readonly kind: 'failed'; readonly error: UserError };
 
 const CONFLICT = 409;
+const ARCHIVED_TITLE = 'The template is archived.';
 
 export const COPY_SUFFIX = $localize`:@@editor.copySuffix: (копия)`;
 
@@ -494,7 +496,10 @@ export default class TemplateEditorPage {
       return;
     }
     if (error instanceof ApiError && error.status === CONFLICT && this.templateId !== null) {
-      this.failure.set({ message: EDITOR_MESSAGES.stale, detail: null });
+      this.failure.set({
+        message: error.title === ARCHIVED_TITLE ? EDITOR_MESSAGES.archived : EDITOR_MESSAGES.stale,
+        detail: null,
+      });
       return;
     }
     this.failure.set(toUserError(error));

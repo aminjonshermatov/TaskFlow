@@ -201,6 +201,10 @@ describe('templates pages', () => {
       .expectOne({ method: 'DELETE', url: `/api/templates/${TEMPLATE_ID}` })
       .flush(null, { status: 204, statusText: 'No Content' });
     await settle(harness);
+    backend
+      .expectOne({ method: 'GET', url: `/api/templates/${TEMPLATE_ID}` })
+      .flush(templateFixture({ archivedAt: '2026-12-30T12:00:00Z' }));
+    await settle(harness);
 
     expect(TestBed.inject(Router).url).toBe(`/templates/${TEMPLATE_ID}`);
     expect(root().querySelector('.tf-template__archived')).not.toBeNull();
