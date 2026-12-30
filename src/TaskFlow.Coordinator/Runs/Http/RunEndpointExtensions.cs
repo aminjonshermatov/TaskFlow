@@ -10,7 +10,6 @@ using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
-using TaskFlow.ServiceDefaults;
 
 namespace TaskFlow.Coordinator.Runs.Http;
 
