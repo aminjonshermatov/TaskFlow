@@ -1253,10 +1253,11 @@
         "unshare",
         "mount",
         "umount2",
-        "pivot_root"
+        "pivot_root",
+        "setns"
       ],
       "action": "SCMP_ACT_ALLOW",
-      "comment": "TaskFlow worker: bwrap creates user/PID/mount namespaces and pivots into a new root without CAP_SYS_ADMIN (spec 6.3)"
+      "comment": "TaskFlow worker: bwrap creates user/PID/mount namespaces and pivots into a new root without CAP_SYS_ADMIN (spec 6.3); setns lets the attempt terminal enter them (spec 19.2)"
     }
   ]
 }

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Worker.Execution.Cgroups;
 using TaskFlow.Worker.Execution.Sandbox;
+using TaskFlow.Worker.Execution.Terminals;
 using TaskFlow.Worker.Resources;
 
 namespace TaskFlow.Worker.Execution;
@@ -15,6 +16,7 @@ internal sealed partial class ProcessRunner(
   IOptions<ProcessRunnerOptions> options,
   CgroupSubtree cgroups,
   IResourceTransfers transfers,
+  AttemptTerminals terminals,
   TimeProvider timeProvider,
   ILogger<ProcessRunner> logger) : IProcessRunner
 {
@@ -130,6 +132,9 @@ internal sealed partial class ProcessRunner(
 
     process.StandardInput.Close();
 
+    await using var attemptTerminals = terminals.Register(new TerminalAttempt(
+      request.JobId, request.Attempt, workdir, cgroup, EnvironmentOf(process.StartInfo)));
+
     using var pumpCts = new CancellationTokenSource();
     Task pumps = Task.WhenAll(
       PumpAsync(process.StandardOutput, OutputStream.Stdout, output, pumpCts.Token),
@@ -156,10 +161,12 @@ internal sealed partial class ProcessRunner(
       {
         stopReason = timeoutCts.IsCancellationRequested ? JobResult.TimedOut : JobResult.Canceled;
         LogStopping(request.JobId, request.Attempt, stopReason.Value);
+        await attemptTerminals.CloseAsync();
         await TerminateAsync(request, cgroup, kill);
       }
     }
 
+    await attemptTerminals.StopOpeningAsync();
     await FinishAsync(request, process, cgroup, pumps, pumpCts);
 
     if (exitCode is { } code)
@@ -294,6 +301,9 @@ internal sealed partial class ProcessRunner(
 
     return startInfo;
   }
+
+  private static Dictionary<string, string> EnvironmentOf(ProcessStartInfo startInfo) =>
+    startInfo.Environment.ToDictionary(entry => entry.Key, entry => entry.Value ?? "", StringComparer.Ordinal);
 
   private static IReadOnlyList<string> ReadOnlyPaths(ProcessRunRequest request, string workdir) =>
     !request.HasInputs

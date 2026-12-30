@@ -14,6 +14,7 @@ using TaskFlow.UnitTests.Fixtures;
 using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Execution.Cgroups;
+using TaskFlow.Worker.Execution.Terminals;
 
 using MsOptions = Microsoft.Extensions.Options.Options;
 
@@ -106,7 +107,7 @@ public sealed class CancelJobRabbitMqTests(InfraFixture infra) : IAsyncLifetime
     var cgroups = new CgroupSubtree(options, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
-    return new ProcessRunner(options, cgroups, new NoResourceTransfers(), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    return new ProcessRunner(options, cgroups, new NoResourceTransfers(), new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }
 
   private static async Task<int[]> WaitForProcessesAsync(string cgroupPath)

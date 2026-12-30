@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Execution.Cgroups;
 using TaskFlow.Worker.Execution.Sandbox;
+using TaskFlow.Worker.Execution.Terminals;
 using TaskFlow.Worker.Resources;
 
 namespace TaskFlow.Worker.Execution;
@@ -42,6 +43,7 @@ internal static class ExecutionServiceCollectionExtensions
       services.AddSingleton<IValidateOptions<ResourceTransferOptions>, ValidateResourceTransferOptions>();
       services.AddHttpClient(ResourceTransfers.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
       services.AddSingleton<IResourceTransfers, ResourceTransfers>();
+      services.AddSingleton<AttemptTerminals>();
       services.AddSingleton<IProcessRunner, ProcessRunner>();
       services.TryAddSingleton(TimeProvider.System);
 
