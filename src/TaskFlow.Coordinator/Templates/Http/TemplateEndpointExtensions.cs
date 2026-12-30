@@ -125,13 +125,6 @@ public static class TemplateEndpointRouteBuilderExtensions
     {
       return InputsProblem(inputsProblem);
     }
-    if (await dbContext.Templates.CountAsync(template => template.ArchivedAt == null, ct) >= TemplateLimits.MaxTemplates)
-    {
-      return TypedResults.Problem(
-        statusCode: StatusCodes.Status422UnprocessableEntity,
-        title: "Too many templates.",
-        detail: $"At most {TemplateLimits.MaxTemplates} templates are allowed; delete one first.");
-    }
 
     var now = timeProvider.GetUtcNow();
     var template = new Template
@@ -228,31 +221,40 @@ public static class TemplateEndpointRouteBuilderExtensions
     TimeProvider timeProvider,
     CancellationToken ct)
   {
-    var template = await dbContext.Templates.SingleOrDefaultAsync(t => t.Id == templateId, ct);
-    if (template is null)
-    {
-      return TypedResults.NotFound();
-    }
-    if (template.ArchivedAt is not null)
-    {
-      return TypedResults.NoContent();
-    }
-    var triggers = await dbContext.Triggers.AsNoTracking()
-      .Where(trigger => trigger.TemplateId == templateId)
-      .Select(trigger => trigger.Name ?? trigger.Id.ToString())
-      .ToListAsync(ct);
-    if (triggers.Count > 0)
-    {
-      return TypedResults.Problem(
-        statusCode: StatusCodes.Status409Conflict,
-        title: "The template is used by triggers.",
-        detail: $"Delete or change these triggers first: {string.Join(", ", triggers)}.");
-    }
-    var now = timeProvider.GetUtcNow();
-    template.ArchivedAt = now;
-    template.UpdatedAt = now;
-    await dbContext.SaveChangesAsync(ct);
-    return TypedResults.NoContent();
+    var strategy = dbContext.Database.CreateExecutionStrategy();
+    return await strategy.ExecuteAsync<Results<NoContent, NotFound, ProblemHttpResult>>(
+      async token =>
+      {
+        dbContext.ChangeTracker.Clear();
+        await using var tx = await dbContext.Database.BeginTransactionAsync(token);
+        var template = await TemplateLocks.LockAsync(dbContext, templateId, token);
+        if (template is null)
+        {
+          return TypedResults.NotFound();
+        }
+        if (template.ArchivedAt is not null)
+        {
+          return TypedResults.NoContent();
+        }
+        var triggers = await dbContext.Triggers.AsNoTracking()
+          .Where(trigger => trigger.TemplateId == templateId)
+          .Select(trigger => trigger.Name ?? trigger.Id.ToString())
+          .ToListAsync(token);
+        if (triggers.Count > 0)
+        {
+          return TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "The template is used by triggers.",
+            detail: $"Delete or change these triggers first: {string.Join(", ", triggers)}.");
+        }
+        var now = timeProvider.GetUtcNow();
+        template.ArchivedAt = now;
+        template.UpdatedAt = now;
+        await dbContext.SaveChangesAsync(token);
+        await tx.CommitAsync(token);
+        return TypedResults.NoContent();
+      },
+      ct);
   }
 
   private static async Task<Results<Ok<TemplateHttpResponse>, NotFound, ProblemHttpResult>> RestoreAsync(
@@ -268,13 +270,6 @@ public static class TemplateEndpointRouteBuilderExtensions
     }
     if (template.ArchivedAt is not null)
     {
-      if (await dbContext.Templates.CountAsync(other => other.ArchivedAt == null, ct) >= TemplateLimits.MaxTemplates)
-      {
-        return TypedResults.Problem(
-          statusCode: StatusCodes.Status422UnprocessableEntity,
-          title: "Too many templates.",
-          detail: $"At most {TemplateLimits.MaxTemplates} templates are allowed; archive one first.");
-      }
       template.ArchivedAt = null;
       template.UpdatedAt = timeProvider.GetUtcNow();
       try
@@ -360,13 +355,6 @@ public static class TemplateEndpointRouteBuilderExtensions
             title: "The template has a newer version.",
             detail: $"Version {template.LatestVersion} was saved after version {request.BaseVersion}; open it and apply the changes again.",
             extensions: new Dictionary<string, object?> { ["latestVersion"] = template.LatestVersion });
-        }
-        if (template.LatestVersion >= TemplateLimits.MaxVersions)
-        {
-          return TypedResults.Problem(
-            statusCode: StatusCodes.Status422UnprocessableEntity,
-            title: "Too many versions.",
-            detail: $"A template keeps at most {TemplateLimits.MaxVersions} versions; create a new template.");
         }
 
         var now = timeProvider.GetUtcNow();

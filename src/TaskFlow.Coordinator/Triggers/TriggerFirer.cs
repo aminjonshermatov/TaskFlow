@@ -198,7 +198,9 @@ internal sealed partial class TriggerFirer(
       case TemplateRunPlan.NotFound notFound:
         return (null, null, notFound.Reason);
       case TemplateRunPlan.Archived archived:
-        return (null, null, archived.Reason);
+        trigger.Paused = true;
+        trigger.NextFireAt = null;
+        return (null, null, $"{archived.Reason} The trigger is paused.");
       case TemplateRunPlan.Invalid invalid:
         return (null, null, $"The template no longer accepts this trigger: {TemplateRuns.Describe(invalid.Errors)}");
     }

@@ -591,13 +591,26 @@
     "template.archivedChip": "archived",
     "template.restore": " Restore ",
     "template.archive": " Archive ",
-    "template.archivedNote": "Archived since",
     "template.archivedHint": "Running, editing and schedules are off; you can copy or restore it.",
     "template.archive.title": "Archive the template?",
     "template.archive.message": "It can no longer be run or changed, but its page and versions stay reachable from its runs. It can be restored, and its name becomes free for a new template.",
     "template.archive.confirm": "Archive",
     "templates.filter": "Which templates to show",
     "templates.active": " Active ",
-    "templates.archived": " Archive "
+    "templates.archived": " Archive ",
+    "scheduleTemplate.searchPlaceholder": "Search by name",
+    "template.archivedSince": "Archived since {$START_TAG_SPAN}{$INTERPOLATION}{$CLOSE_TAG_SPAN}.",
+    "templateTask.close": "Close",
+    "templateTask.timeout": "Timeout",
+    "templateTask.timeoutValue": "{$INTERPOLATION} s",
+    "templateTask.retry": "Attempts",
+    "templateTask.parents": "Waits for",
+    "templateTask.rule": "When to start",
+    "templateTask.parentOutputs": "Parent outputs",
+    "templateTask.tags": "Tags",
+    "templateTask.inputs": "Inputs",
+    "templateTask.outputs": "Outputs",
+    "templateTask.params": "Task parameters",
+    "templates.archivedAt": "archived since {$START_TAG_SPAN}{$INTERPOLATION}{$CLOSE_TAG_SPAN}"
   }
 }

@@ -84,9 +84,16 @@ import { TemplatesStore } from './templates.store';
                 other {{{ template.taskCount | tfNumber }} задач}
               }</span>
               ·
-              <span [title]="template.updatedAt | timeTitle">{{
-                template.updatedAt | dateTime
-              }}</span>
+              @if (template.archivedAt; as archivedAt) {
+                <span class="tf-templates__archived-at" i18n="@@templates.archivedAt"
+                  >в архиве с
+                  <span [title]="archivedAt | timeTitle">{{ archivedAt | dateTime }}</span></span
+                >
+              } @else {
+                <span [title]="template.updatedAt | timeTitle">{{
+                  template.updatedAt | dateTime
+                }}</span>
+              }
             </span>
           </li>
         }

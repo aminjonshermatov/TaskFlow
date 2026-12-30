@@ -26,6 +26,7 @@ import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dial
 import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
 import { openRunTemplate } from './run-template-dialog';
+import { TemplateTaskDetails } from './template-task-details';
 import { TemplateStore } from './template.store';
 
 const NO_STATUSES = new Map<string, never>();
@@ -41,6 +42,7 @@ const EXPANDED_CLASS = 'tf-run-expanded';
     RouterLink,
     RunGraph,
     RunTaskBar,
+    TemplateTaskDetails,
     TimeTitlePipe,
   ],
   providers: [TemplateStore],
@@ -73,6 +75,13 @@ export default class TemplatePage {
 
   private readonly document = inject(DOCUMENT);
   protected readonly expanded = signal(false);
+  protected readonly selectedKey = signal<string | null>(null);
+  protected readonly selectedTask = computed(() => {
+    const key = this.selectedKey();
+    return key === null
+      ? null
+      : (this.store.version()?.definition.tasks.find((task) => task.key === key) ?? null);
+  });
 
   constructor() {
     effect(() => {
@@ -87,6 +96,10 @@ export default class TemplatePage {
         equal: (a, b) => a.id === b.id && a.version === b.version,
       }),
     );
+  }
+
+  protected selectKey(key: string): void {
+    this.selectedKey.set(this.selectedKey() === key ? null : key);
   }
 
   protected toggleFullscreen(): void {

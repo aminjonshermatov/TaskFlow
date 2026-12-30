@@ -31,6 +31,29 @@
   margin: 1rem 0;
 }
 
+.tf-template__graph-box--with-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem);
+  gap: 1rem;
+  align-items: start;
+}
+
+.tf-template__task {
+  max-height: 22rem;
+  overflow: auto;
+  padding-right: 0.25rem;
+}
+
+.tf-template__graph-box--expanded .tf-template__task {
+  max-height: calc(100dvh - 2rem);
+}
+
+@media (width < 900px) {
+  .tf-template__graph-box--with-task {
+    grid-template-columns: 1fr;
+  }
+}
+
 .tf-template__graph {
   height: 22rem;
 }
