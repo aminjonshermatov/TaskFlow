@@ -27,9 +27,25 @@
   color: var(--mat-sys-error);
 }
 
+.tf-template__graph-box {
+  margin: 1rem 0;
+}
+
 .tf-template__graph {
   height: 22rem;
-  margin: 1rem 0;
+}
+
+.tf-template__graph-box--expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  margin: 0;
+  padding: 1rem;
+  background: var(--mat-sys-surface);
+
+  .tf-template__graph {
+    height: calc(100dvh - 2rem);
+  }
 }
 
 .tf-template__title {

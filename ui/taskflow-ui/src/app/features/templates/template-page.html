@@ -78,13 +78,17 @@
         Это не последняя версия: её можно запустить, но изменить можно только последнюю.
       </p>
     }
-    <tf-run-graph
-      class="tf-template__graph"
-      [layout]="store.layout()"
-      [names]="store.names()"
-      [rules]="store.rules()"
-      [statusByJob]="noStatuses"
-    />
+    <div class="tf-template__graph-box" [class.tf-template__graph-box--expanded]="expanded()">
+      <tf-run-graph
+        class="tf-template__graph"
+        [layout]="store.layout()"
+        [names]="store.names()"
+        [rules]="store.rules()"
+        [statusByJob]="noStatuses"
+        [fullscreen]="expanded()"
+        (toggleFullscreen)="toggleFullscreen()"
+      />
+    </div>
 
     <section class="tf-template__section" [attr.aria-labelledby]="ids.params">
       <h2 class="tf-template__title" [id]="ids.params" i18n="@@template.params">Параметры</h2>

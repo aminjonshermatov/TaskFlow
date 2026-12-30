@@ -88,8 +88,8 @@
   flex-direction: column;
   gap: 0.75rem;
   min-height: 0;
-  overflow: auto;
-  padding-right: 0.25rem;
+  overflow: hidden auto;
+  padding: 0 0.75rem;
 }
 
 .tf-editor__title {

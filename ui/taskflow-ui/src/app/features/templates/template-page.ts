@@ -1,4 +1,14 @@
-import { Component, computed, inject, input, numberAttribute } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import {
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  input,
+  numberAttribute,
+  signal,
+} from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { Router, RouterLink } from '@angular/router';
@@ -15,6 +25,7 @@ import { openRunTemplate } from './run-template-dialog';
 import { TemplateStore } from './template.store';
 
 const NO_STATUSES = new Map<string, never>();
+const EXPANDED_CLASS = 'tf-run-expanded';
 
 @Component({
   selector: 'tf-template-page',
@@ -29,6 +40,10 @@ const NO_STATUSES = new Map<string, never>();
     TimeTitlePipe,
   ],
   providers: [TemplateStore],
+  host: {
+    '(document:fullscreenchange)': 'syncFullscreen()',
+    '(document:keydown.escape)': 'escape($event)',
+  },
   templateUrl: './template-page.html',
   styleUrl: './template-page.scss',
 })
@@ -49,12 +64,57 @@ export default class TemplatePage {
     () => this.store.version()?.version === this.store.template()?.latestVersion,
   );
 
+  private readonly document = inject(DOCUMENT);
+  protected readonly expanded = signal(false);
+
   constructor() {
+    effect(() => {
+      this.document.documentElement.classList.toggle(EXPANDED_CLASS, this.expanded());
+    });
+    inject(DestroyRef).onDestroy(() => {
+      this.leaveExpanded();
+      this.document.documentElement.classList.remove(EXPANDED_CLASS);
+    });
     this.store.show(
       computed(() => ({ id: this.id(), version: this.version() ?? null }), {
         equal: (a, b) => a.id === b.id && a.version === b.version,
       }),
     );
+  }
+
+  protected toggleFullscreen(): void {
+    if (this.expanded()) {
+      this.leaveExpanded();
+      return;
+    }
+    this.expanded.set(true);
+    this.document.documentElement.requestFullscreen().catch(() => undefined);
+  }
+
+  protected escape(event: Event): void {
+    if (
+      event.target instanceof Element &&
+      event.target.closest('.cdk-overlay-container') !== null
+    ) {
+      return;
+    }
+    this.leaveExpanded();
+  }
+
+  protected syncFullscreen(): void {
+    if (this.document.fullscreenElement === null) {
+      this.expanded.set(false);
+    }
+  }
+
+  private leaveExpanded(): void {
+    if (!this.expanded()) {
+      return;
+    }
+    this.expanded.set(false);
+    if (this.document.fullscreenElement !== null) {
+      this.document.exitFullscreen().catch(() => undefined);
+    }
   }
 
   protected versionLabel(version: TemplateVersionSummary): string {

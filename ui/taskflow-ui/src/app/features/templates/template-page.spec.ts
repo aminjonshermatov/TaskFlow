@@ -115,6 +115,25 @@ describe('templates pages', () => {
     expect(root().querySelector('.tf-template__edit')).not.toBeNull();
   });
 
+  it('expands the graph to the whole window and back', async () => {
+    const { harness, root } = await openTemplate();
+    const requestFullscreen = vi.fn(() => Promise.resolve());
+    document.documentElement.requestFullscreen = requestFullscreen;
+
+    root().querySelector<HTMLButtonElement>('.tf-run-graph__fullscreen')?.click();
+    await settle(harness);
+
+    expect(root().querySelector('.tf-template__graph-box--expanded')).not.toBeNull();
+    expect(requestFullscreen).toHaveBeenCalled();
+    expect(root().querySelector('.tf-run-graph__fullscreen')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await settle(harness);
+    expect(root().querySelector('.tf-template__graph-box--expanded')).toBeNull();
+  });
+
   it('runs a template with parameters after checking the required ones', async () => {
     const { harness, root } = await openTemplate();
 
