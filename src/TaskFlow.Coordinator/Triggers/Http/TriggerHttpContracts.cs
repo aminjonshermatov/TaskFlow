@@ -60,43 +60,47 @@ public sealed record TriggerHttpRequest(
     }
 
     var bodies = (request.Job is null ? 0 : 1) + (request.Run is null ? 0 : 1) + (request.Template is null ? 0 : 1);
-    switch (request)
+    if (bodies != 1)
     {
-      case var _ when bodies != 1:
-        errors["Job"] = ["Set exactly one of job, run and template: what the trigger starts."];
-        break;
-      case { Template: { } template }:
-        if (template.Version is < 1)
-        {
-          errors["Template.Version"] = ["Version starts at 1; leave it null for the latest version."];
-        }
-        break;
-      case { Job: { } job }:
-        if (job.StartAt is not null)
-        {
-          errors["Job.StartAt"] = ["A trigger starts its job when it fires; startAt is not allowed."];
-        }
-        else if (!SubmitJobHttpRequest.TryToCommand(job, out _, out var jobErrors))
-        {
-          foreach (var (field, messages) in jobErrors)
+      errors["Job"] = ["Set exactly one of job, run and template: what the trigger starts."];
+    }
+    else
+    {
+      switch (request)
+      {
+        case { Template: { } template }:
+          if (template.Version is < 1)
           {
-            errors[$"Job.{field}"] = messages;
+            errors["Template.Version"] = ["Version starts at 1; leave it null for the latest version."];
           }
-        }
-        break;
-      case { Run: { } run }:
-        if ((run.Tasks ?? []).Any(task => task?.StartAt is not null))
-        {
-          errors["Run.Tasks"] = ["A trigger starts its run when it fires; startAt is not allowed in its tasks."];
-        }
-        else if (!SubmitRunHttpRequest.TryToCommand(run, out _, out var runErrors))
-        {
-          foreach (var (field, messages) in runErrors)
+          break;
+        case { Job: { } job }:
+          if (job.StartAt is not null)
           {
-            errors[$"Run.{field}"] = messages;
+            errors["Job.StartAt"] = ["A trigger starts its job when it fires; startAt is not allowed."];
           }
-        }
-        break;
+          else if (!SubmitJobHttpRequest.TryToCommand(job, out _, out var jobErrors))
+          {
+            foreach (var (field, messages) in jobErrors)
+            {
+              errors[$"Job.{field}"] = messages;
+            }
+          }
+          break;
+        case { Run: { } run }:
+          if ((run.Tasks ?? []).Any(task => task?.StartAt is not null))
+          {
+            errors["Run.Tasks"] = ["A trigger starts its run when it fires; startAt is not allowed in its tasks."];
+          }
+          else if (!SubmitRunHttpRequest.TryToCommand(run, out _, out var runErrors))
+          {
+            foreach (var (field, messages) in runErrors)
+            {
+              errors[$"Run.{field}"] = messages;
+            }
+          }
+          break;
+      }
     }
 
     if (errors.Count > 0 || schedule is null)

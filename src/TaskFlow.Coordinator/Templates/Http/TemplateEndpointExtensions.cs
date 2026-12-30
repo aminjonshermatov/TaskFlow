@@ -219,28 +219,21 @@ public static class TemplateEndpointRouteBuilderExtensions
     TaskFlowDbContext dbContext,
     CancellationToken ct)
   {
-    var triggers = await dbContext.Triggers.AsNoTracking()
-      .Where(trigger => trigger.TemplateId == templateId)
-      .Select(trigger => trigger.Name ?? trigger.Id.ToString())
-      .ToListAsync(ct);
-    if (triggers.Count > 0)
-    {
-      return TypedResults.Problem(
-        statusCode: StatusCodes.Status409Conflict,
-        title: "The template is used by triggers.",
-        detail: $"Delete or change these triggers first: {string.Join(", ", triggers)}.");
-    }
     try
     {
       var deleted = await dbContext.Templates.Where(t => t.Id == templateId).ExecuteDeleteAsync(ct);
       return deleted == 0 ? TypedResults.NotFound() : TypedResults.NoContent();
     }
-    catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+    catch (Exception exception) when (IsForeignKeyViolation(exception))
     {
+      var triggers = await dbContext.Triggers.AsNoTracking()
+        .Where(trigger => trigger.TemplateId == templateId)
+        .Select(trigger => trigger.Name ?? trigger.Id.ToString())
+        .ToListAsync(ct);
       return TypedResults.Problem(
         statusCode: StatusCodes.Status409Conflict,
         title: "The template is used by triggers.",
-        detail: "A trigger started using it just now; delete or change it first.");
+        detail: $"Delete or change these triggers first: {string.Join(", ", triggers)}.");
     }
   }
 
@@ -337,6 +330,7 @@ public static class TemplateEndpointRouteBuilderExtensions
     RunTemplateHttpRequest request,
     RunService runService,
     TemplateMetrics metrics,
+    RunMetrics runMetrics,
     TaskFlowDbContext dbContext,
     HttpContext httpContext,
     CancellationToken ct)
@@ -366,13 +360,18 @@ public static class TemplateEndpointRouteBuilderExtensions
     switch (result)
     {
       case SubmitRunResult.Created created:
+        RunReads.Tag(created.RunId);
+        runMetrics.Submitted();
         metrics.RunCreated(TemplateMetrics.SourceApi);
-        var body = await RunEndpointRouteBuilderExtensions.LoadAsync(dbContext, created.RunId, ct)
+        var body = created.Snapshot is { } snapshot
+          ? RunReads.FromSnapshot(snapshot)
+          : await RunReads.LoadAsync(dbContext, created.RunId, ct)
           ?? throw new UnreachableException($"Run {created.RunId} was just created.");
         return TypedResults.CreatedAtRoute(body, RunEndpointRouteBuilderExtensions.GetRunRouteName, new { runId = created.RunId });
       case SubmitRunResult.Replayed replayed:
+        RunReads.Tag(replayed.RunId);
         httpContext.Response.Headers[IdempotencyHeaders.Replayed] = "true";
-        return TypedResults.Ok(await RunEndpointRouteBuilderExtensions.LoadAsync(dbContext, replayed.RunId, ct)
+        return TypedResults.Ok(await RunReads.LoadAsync(dbContext, replayed.RunId, ct)
           ?? throw new UnreachableException($"Run {replayed.RunId} was found by its key."));
       case SubmitRunResult.InputsNotReady notReady:
         return InputsProblem(notReady.Reason);
@@ -413,6 +412,10 @@ public static class TemplateEndpointRouteBuilderExtensions
 
   private static bool IsUniqueViolation(DbUpdateException exception) =>
     exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
+  private static bool IsForeignKeyViolation(Exception exception) =>
+    exception is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation }
+      || exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
 
   private static string Normalize(string name) => name.Trim().ToLowerInvariant();
 

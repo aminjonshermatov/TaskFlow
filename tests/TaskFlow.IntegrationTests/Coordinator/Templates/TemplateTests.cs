@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 
 using TaskFlow.Coordinator.Jobs.Http;
+using TaskFlow.Coordinator.Runs;
 using TaskFlow.Coordinator.Runs.Http;
 using TaskFlow.Coordinator.Templates;
 using TaskFlow.Coordinator.Templates.Http;
@@ -165,6 +166,7 @@ public sealed class TemplateTests(CoordinatorFixture coordinator) : IClassFixtur
   {
     var template = await CreateDeployAsync();
     var collector = new MetricCollector<long>(Factory.Services.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, TemplateMetrics.RunsName);
+    var submitted = new MetricCollector<long>(Factory.Services.GetRequiredService<IMeterFactory>(), OtelConstants.TaskFlow, RunMetrics.SubmittedName);
 
     using var missing = await Client.PostAsJsonAsync($"/api/templates/{template.Id}/runs", new { }, Ct);
     Assert.Equal(["Params.env"], (await ProblemAsync(missing)).Errors.Keys);
@@ -212,6 +214,7 @@ public sealed class TemplateTests(CoordinatorFixture coordinator) : IClassFixtur
     Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatch.StatusCode);
 
     Assert.Contains(collector.GetMeasurementSnapshot(), m => m.Value == 1 && Equals(m.Tags[TemplateMetrics.SourceTag], TemplateMetrics.SourceApi));
+    Assert.Equal(1, submitted.GetMeasurementSnapshot().Sum(m => m.Value));
   }
 
   [Fact]
