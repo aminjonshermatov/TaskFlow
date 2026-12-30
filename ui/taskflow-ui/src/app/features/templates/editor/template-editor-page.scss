@@ -19,7 +19,7 @@
 
 .tf-editor__field {
   display: flex;
-  flex: 1 1 12rem;
+  flex: none;
   flex-direction: column;
   gap: 0.25rem;
   font: var(--mat-sys-body-medium);
@@ -36,7 +36,11 @@
   }
 }
 
-.tf-editor__field--wide {
+.tf-editor__meta .tf-editor__field {
+  flex: 1 1 12rem;
+}
+
+.tf-editor__meta .tf-editor__field--wide {
   flex-basis: 20rem;
 }
 

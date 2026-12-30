@@ -228,6 +228,10 @@ export default class TemplateEditorPage {
     );
   }
 
+  protected shownParamProblem(param: EditorParam): string | null {
+    return param.name === '' && !this.checked() ? null : this.paramProblem(param);
+  }
+
   protected paramProblem(param: EditorParam): string | null {
     if (!PARAM_NAME_PATTERN.test(param.name.trim())) {
       return EDITOR_MESSAGES.paramName;

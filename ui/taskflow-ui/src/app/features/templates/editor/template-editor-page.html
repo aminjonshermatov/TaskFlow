@@ -236,12 +236,12 @@
                 type="text"
                 class="tf-mono tf-editor__param-name"
                 spellcheck="false"
-                [class.tf-editor__input--invalid]="paramProblem(param) !== null"
+                [class.tf-editor__input--invalid]="shownParamProblem(param) !== null"
                 [value]="param.name"
                 (input)="updateParam(param, { name: text($event) })"
               />
             </label>
-            @if (paramProblem(param); as problem) {
+            @if (shownParamProblem(param); as problem) {
               <p class="tf-editor__error">{{ problem }}</p>
             } @else {
               <p class="tf-editor__muted tf-mono">${{ envPrefix }}{{ param.name }}</p>
