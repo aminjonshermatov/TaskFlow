@@ -245,7 +245,7 @@ public sealed class TemplateTests(CoordinatorFixture coordinator) : IClassFixtur
   }
 
   [Fact]
-  public async Task Template_trigger_runs_the_latest_version_and_keeps_the_template_from_being_deleted()
+  public async Task Template_trigger_runs_the_latest_version_and_keeps_the_template_from_being_archived()
   {
     var template = await CreateDeployAsync();
 
@@ -286,6 +286,47 @@ public sealed class TemplateTests(CoordinatorFixture coordinator) : IClassFixtur
     Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (deletedTrigger.StatusCode, deleted.StatusCode));
     var orphan = await Client.GetFromJsonAsync<RunHttpResponse>($"/api/runs/{fire.RunId}", Ct);
     Assert.Equal(template.Id, orphan!.TemplateId);
+  }
+
+  [Fact]
+  public async Task Archived_template_stays_readable_frees_its_name_and_can_be_restored()
+  {
+    var name = UniqueName("archive");
+    var template = await CreateDeployAsync(name);
+
+    using var archived = await Client.DeleteAsync($"/api/templates/{template.Id}", Ct);
+    using var again = await Client.DeleteAsync($"/api/templates/{template.Id}", Ct);
+    Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (archived.StatusCode, again.StatusCode));
+
+    var stored = await Client.GetFromJsonAsync<TemplateHttpResponse>($"/api/templates/{template.Id}", Ct);
+    Assert.NotNull(stored!.ArchivedAt);
+    var version = await Client.GetFromJsonAsync<TemplateVersionHttpResponse>($"/api/templates/{template.Id}/versions/1", Ct);
+    Assert.Equal(1, version!.Version);
+
+    var active = await Client.GetFromJsonAsync<TemplatePageHttpResponse>($"/api/templates?q={name}", Ct);
+    var inArchive = await Client.GetFromJsonAsync<TemplatePageHttpResponse>($"/api/templates?q={name}&archived=true", Ct);
+    Assert.DoesNotContain(active!.Items, item => item.Id == template.Id);
+    Assert.Contains(inArchive!.Items, item => item.Id == template.Id && item.ArchivedAt != null);
+
+    using var run = await Client.PostAsJsonAsync($"/api/templates/{template.Id}/runs",
+      new { @params = new Dictionary<string, string> { ["env"] = "prod" } }, Ct);
+    using var newVersion = await Client.PostAsJsonAsync($"/api/templates/{template.Id}/versions",
+      new { baseVersion = 1, definition = Definition(Task("x")) }, Ct);
+    using var trigger = await Client.PostAsJsonAsync("/api/triggers",
+      new { cron = "* * * * *", template = new { templateId = template.Id, @params = new Dictionary<string, string> { ["env"] = "prod" } } }, Ct);
+    Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (run.StatusCode, newVersion.StatusCode));
+    Assert.Equal(["Template.TemplateId"], (await ProblemAsync(trigger)).Errors.Keys);
+
+    var successor = await CreateDeployAsync(name.ToUpperInvariant());
+    using var blocked = await Client.PostAsync($"/api/templates/{template.Id}/restore", null, Ct);
+    Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+
+    using var renamed = await Client.PatchAsJsonAsync($"/api/templates/{template.Id}", new { name = $"{name}-old" }, Ct);
+    Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+    using var restored = await Client.PostAsync($"/api/templates/{template.Id}/restore", null, Ct);
+    Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
+    Assert.Null((await restored.Content.ReadFromJsonAsync<TemplateHttpResponse>(Ct))!.ArchivedAt);
+    Assert.NotEqual(template.Id, successor.Id);
   }
 
   [Fact]

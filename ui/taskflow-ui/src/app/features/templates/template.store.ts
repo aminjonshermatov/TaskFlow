@@ -1,9 +1,10 @@
 import { computed, inject } from '@angular/core';
 import { Api } from '@core/api/generated/api';
 import { listRuns } from '@core/api/generated/fn/runs/list-runs';
-import { deleteTemplate } from '@core/api/generated/fn/templates/delete-template';
+import { archiveTemplate } from '@core/api/generated/fn/templates/archive-template';
 import { getTemplate } from '@core/api/generated/fn/templates/get-template';
 import { getTemplateVersion } from '@core/api/generated/fn/templates/get-template-version';
+import { restoreTemplate } from '@core/api/generated/fn/templates/restore-template';
 import { listTemplateVersions } from '@core/api/generated/fn/templates/list-template-versions';
 import { ApiError, toUserError } from '@core/http/api-error';
 import { SHOWS_OWN_ERRORS } from '@core/http/request-options';
@@ -150,24 +151,39 @@ export const TemplateStore = signalStore(
           }),
         ),
       ),
-      remove(done: () => void): void {
+      archive(): void {
+        const id = store.id();
+        const template = store.template();
+        if (id === null || template === null || store.deleting()) {
+          return;
+        }
+        patchState(store, { deleting: true, actionError: null });
+        api.invoke(archiveTemplate, { templateId: id }, SHOWS_OWN_ERRORS).subscribe({
+          next: () => {
+            patchState(store, {
+              deleting: false,
+              template: { ...template, archivedAt: new Date().toISOString() },
+            });
+          },
+          error: (error: unknown) => {
+            patchState(store, { deleting: false, actionError: toUserError(error) });
+          },
+        });
+      },
+      restore(): void {
         const id = store.id();
         if (id === null || store.deleting()) {
           return;
         }
         patchState(store, { deleting: true, actionError: null });
-        api
-          .invoke(deleteTemplate, { templateId: id }, SHOWS_OWN_ERRORS)
-          .pipe(map(() => null))
-          .subscribe({
-            next: () => {
-              patchState(store, { deleting: false });
-              done();
-            },
-            error: (error: unknown) => {
-              patchState(store, { deleting: false, actionError: toUserError(error) });
-            },
-          });
+        api.invoke(restoreTemplate, { templateId: id }, SHOWS_OWN_ERRORS).subscribe({
+          next: (template) => {
+            patchState(store, { deleting: false, template });
+          },
+          error: (error: unknown) => {
+            patchState(store, { deleting: false, actionError: toUserError(error) });
+          },
+        });
       },
     };
   }),

@@ -206,6 +206,7 @@ public static class TriggerEndpointRouteBuilderExtensions
     return plan switch
     {
       TemplateRunPlan.NotFound notFound => new Dictionary<string, string[]> { ["Template.TemplateId"] = [notFound.Reason] },
+      TemplateRunPlan.Archived archived => new Dictionary<string, string[]> { ["Template.TemplateId"] = [archived.Reason] },
       TemplateRunPlan.Invalid invalid => invalid.Errors,
       _ => null,
     };

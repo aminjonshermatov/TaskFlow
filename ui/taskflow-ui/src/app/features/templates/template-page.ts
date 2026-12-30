@@ -64,6 +64,9 @@ export default class TemplatePage {
   protected readonly envPrefix = PARAM_ENV_PREFIX;
   protected readonly noStatuses = NO_STATUSES;
   protected readonly ids = { params: 'tf-template-params', runs: 'tf-template-runs' } as const;
+  protected readonly archived = computed(
+    () => (this.store.template()?.archivedAt ?? null) !== null,
+  );
   protected readonly isLatest = computed(
     () => this.store.version()?.version === this.store.template()?.latestVersion,
   );
@@ -151,16 +154,16 @@ export default class TemplatePage {
       });
   }
 
-  protected remove(): void {
+  protected archive(): void {
     const data: ConfirmDialogData = {
-      title: $localize`:@@template.delete.title:Удалить шаблон?`,
-      message: $localize`:@@template.delete.message:Все версии удалятся. Run-ы, созданные из шаблона, останутся.`,
-      confirm: $localize`:@@template.delete.confirm:Удалить`,
+      title: $localize`:@@template.archive.title:Убрать шаблон в архив?`,
+      message: $localize`:@@template.archive.message:Его нельзя будет запускать и менять, но страница и версии останутся доступны по ссылкам из run-ов. Шаблон можно восстановить, а его имя освободится для нового.`,
+      confirm: $localize`:@@template.archive.confirm:В архив`,
     };
     confirmInDialog(this.dialog, data)
       .pipe(filter(Boolean))
       .subscribe(() => {
-        this.store.remove(() => void this.router.navigate(['/templates']));
+        this.store.archive();
       });
   }
 }

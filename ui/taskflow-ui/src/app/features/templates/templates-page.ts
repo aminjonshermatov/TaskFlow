@@ -32,6 +32,32 @@ import { TemplatesStore } from './templates.store';
       />
     </label>
 
+    <div
+      class="tf-templates__filters"
+      role="group"
+      i18n-aria-label="@@templates.filter"
+      aria-label="Какие шаблоны показывать"
+    >
+      <button
+        type="button"
+        class="tf-templates__chip"
+        [attr.aria-pressed]="!store.archived()"
+        (click)="store.showArchived(false)"
+        i18n="@@templates.active"
+      >
+        Активные
+      </button>
+      <button
+        type="button"
+        class="tf-templates__chip tf-templates__chip--archived"
+        [attr.aria-pressed]="store.archived()"
+        (click)="store.showArchived(true)"
+        i18n="@@templates.archived"
+      >
+        Архив
+      </button>
+    </div>
+
     @if (store.error(); as error) {
       <p class="tf-templates__error" role="alert"><tf-error-text [error]="error" /></p>
     }
@@ -96,6 +122,28 @@ import { TemplatesStore } from './templates.store';
       background: var(--mat-sys-surface-container-lowest);
       color: var(--mat-sys-on-surface);
       font: var(--mat-sys-body-large);
+    }
+
+    .tf-templates__filters {
+      display: flex;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+    }
+
+    .tf-templates__chip {
+      padding: 0.25rem 0.875rem;
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-radius: 8px;
+      background: transparent;
+      color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-label-large);
+      cursor: pointer;
+
+      &[aria-pressed='true'] {
+        border-color: transparent;
+        background: var(--mat-sys-secondary-container);
+        color: var(--mat-sys-on-secondary-container);
+      }
     }
 
     .tf-templates__error {
