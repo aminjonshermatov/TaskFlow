@@ -32,7 +32,7 @@ import {
 } from '@entities/template/model/template';
 import { ErrorText, type UserError } from '@shared/ui/error-text';
 import { type Observable, catchError, firstValueFrom, map, of, startWith, switchMap } from 'rxjs';
-import { EditorCanvas, type EditorSelection } from './editor-canvas';
+import { EditorCanvas, type EditorSelection, selectedIds } from './editor-canvas';
 import {
   type EditorEdge,
   type EditorParam,
@@ -147,6 +147,10 @@ export default class TemplateEditorPage {
     return selection?.kind === 'task'
       ? (this.tasks().find((task) => task.id === selection.id) ?? null)
       : null;
+  });
+  protected readonly selectedCount = computed(() => {
+    const selection = this.selection();
+    return selection?.kind === 'tasks' ? selection.ids.length : 0;
   });
   protected readonly selectedEdge = computed(() => {
     const selection = this.selection();
@@ -276,9 +280,10 @@ export default class TemplateEditorPage {
         edges.filter((edge) => edge.parent !== selection.parent || edge.child !== selection.child),
       );
     } else {
-      this.tasks.update((tasks) => tasks.filter((task) => task.id !== selection.id));
+      const removed = new Set(selectedIds(selection));
+      this.tasks.update((tasks) => tasks.filter((task) => !removed.has(task.id)));
       this.edges.update((edges) =>
-        edges.filter((edge) => edge.parent !== selection.id && edge.child !== selection.id),
+        edges.filter((edge) => !removed.has(edge.parent) && !removed.has(edge.child)),
       );
     }
     this.selection.set(null);

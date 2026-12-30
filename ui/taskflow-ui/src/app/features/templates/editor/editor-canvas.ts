@@ -26,6 +26,7 @@ import {
 
 export type EditorSelection =
   | { readonly kind: 'task'; readonly id: string }
+  | { readonly kind: 'tasks'; readonly ids: readonly string[] }
   | { readonly kind: 'edge'; readonly parent: string; readonly child: string };
 
 export const EDGE_PROBLEM_TEXT: Readonly<Record<EdgeProblem, string>> = {
@@ -48,6 +49,24 @@ interface ViewBox {
   readonly height: number;
 }
 
+export function selectedIds(selection: EditorSelection | null): readonly string[] {
+  if (selection?.kind === 'task') {
+    return [selection.id];
+  }
+  return selection?.kind === 'tasks' ? selection.ids : [];
+}
+
+export function selectionOf(ids: readonly string[]): EditorSelection | null {
+  if (ids.length === 0) {
+    return null;
+  }
+  return ids.length === 1 ? { kind: 'task', id: ids[0] ?? '' } : { kind: 'tasks', ids };
+}
+
+function withModifier(event: MouseEvent | KeyboardEvent): boolean {
+  return event.shiftKey || event.ctrlKey || event.metaKey;
+}
+
 type Gesture =
   | {
       readonly kind: 'pan';
@@ -59,10 +78,12 @@ type Gesture =
   | {
       readonly kind: 'drag';
       readonly task: EditorTask;
+      readonly group: readonly { readonly task: EditorTask; readonly from: NodePosition }[];
       readonly start: NodePosition;
-      readonly from: NodePosition;
+      readonly toggle: boolean;
       moved: boolean;
     }
+  | { readonly kind: 'band'; readonly start: NodePosition }
   | { readonly kind: 'connect'; readonly parent: string };
 
 @Component({
@@ -82,6 +103,8 @@ type Gesture =
       (pointermove)="move($event)"
       (pointerup)="end($event)"
       (pointercancel)="cancel()"
+      (keydown)="keyOnCanvas($event)"
+      tabindex="0"
     >
       <defs>
         <marker
@@ -112,6 +135,15 @@ type Gesture =
             marker-end="url(#tf-editor-arrow)"
           />
         </g>
+      }
+      @if (band(); as box) {
+        <rect
+          class="tf-editor-canvas__band"
+          [attr.x]="box.x"
+          [attr.y]="box.y"
+          [attr.width]="box.width"
+          [attr.height]="box.height"
+        />
       }
       @if (pending(); as line) {
         <path class="tf-editor-canvas__pending" [attr.d]="line.path" />
@@ -199,8 +231,20 @@ type Gesture =
     }
 
     .tf-editor-canvas__pending,
-    .tf-editor-canvas__problem {
+    .tf-editor-canvas__problem,
+    .tf-editor-canvas__band {
       pointer-events: none;
+    }
+
+    .tf-editor-canvas__band {
+      fill: color-mix(in srgb, var(--mat-sys-primary) 12%, transparent);
+      stroke: var(--mat-sys-primary);
+      stroke-dasharray: 4 3;
+    }
+
+    .tf-editor-canvas__svg:focus-visible {
+      outline: 2px solid var(--mat-sys-primary);
+      outline-offset: -2px;
     }
 
     .tf-editor-canvas__edge-line {
@@ -442,9 +486,22 @@ export class EditorCanvas {
     return nodeLabel(text.split('\n')[0] ?? '');
   }
 
+  protected readonly band = signal<ViewBox | null>(null);
+  private readonly selectedSet = computed(() => new Set(selectedIds(this.selection())));
+
   protected isSelected(id: string): boolean {
-    const selection = this.selection();
-    return selection?.kind === 'task' && selection.id === id;
+    return this.selectedSet().has(id);
+  }
+
+  protected keyOnCanvas(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      this.choose.emit(selectionOf(this.tasks().map((task) => task.id)));
+      return;
+    }
+    if (event.key === 'Escape' && this.selection() !== null) {
+      this.choose.emit(null);
+    }
   }
 
   protected selectEdge(parent: string, child: string): void {
@@ -465,6 +522,13 @@ export class EditorCanvas {
     if (event.button !== 0) {
       return;
     }
+    if (event.shiftKey) {
+      const start = this.toGraph(event.clientX, event.clientY);
+      this.gesture = { kind: 'band', start };
+      this.canvas().nativeElement.setPointerCapture(event.pointerId);
+      this.band.set({ x: start.x, y: start.y, width: 0, height: 0 });
+      return;
+    }
     this.gesture = {
       kind: 'pan',
       x: event.clientX,
@@ -479,11 +543,18 @@ export class EditorCanvas {
     if (event.button !== 0) {
       return;
     }
+    const toggle = withModifier(event);
+    const selected = this.selectedSet();
+    const group =
+      !toggle && selected.has(task.id) && selected.size > 1
+        ? this.tasks().filter((other) => selected.has(other.id))
+        : [task];
     this.gesture = {
       kind: 'drag',
       task,
+      group: group.map((member) => ({ task: member, from: member.position() })),
       start: this.toGraph(event.clientX, event.clientY),
-      from: task.position(),
+      toggle,
       moved: false,
     };
   }
@@ -506,6 +577,16 @@ export class EditorCanvas {
     const svg = this.canvas().nativeElement;
     if (gesture.kind === 'connect') {
       this.updatePending(event);
+      return;
+    }
+    if (gesture.kind === 'band') {
+      const point = this.toGraph(event.clientX, event.clientY);
+      this.band.set({
+        x: Math.min(gesture.start.x, point.x),
+        y: Math.min(gesture.start.y, point.y),
+        width: Math.abs(point.x - gesture.start.x),
+        height: Math.abs(point.y - gesture.start.y),
+      });
       return;
     }
     if (gesture.kind === 'pan') {
@@ -537,10 +618,16 @@ export class EditorCanvas {
       gesture.moved = true;
       svg.setPointerCapture(event.pointerId);
     }
-    const next = { x: snap(gesture.from.x + dx), y: snap(gesture.from.y + dy) };
-    const current = gesture.task.position();
-    if (next.x !== current.x || next.y !== current.y) {
-      gesture.task.position.set(next);
+    let changed = false;
+    for (const member of gesture.group) {
+      const next = { x: snap(member.from.x + dx), y: snap(member.from.y + dy) };
+      const current = member.task.position();
+      if (next.x !== current.x || next.y !== current.y) {
+        member.task.position.set(next);
+        changed = true;
+      }
+    }
+    if (changed) {
       this.moved.emit();
     }
   }
@@ -563,8 +650,41 @@ export class EditorCanvas {
       }
       return;
     }
+    if (gesture.kind === 'band') {
+      const box = this.band();
+      this.band.set(null);
+      if (box !== null) {
+        this.choose.emit(
+          selectionOf(
+            this.tasks()
+              .filter((task) => {
+                const { x, y } = task.position();
+                return (
+                  x < box.x + box.width &&
+                  x + NODE_WIDTH > box.x &&
+                  y < box.y + box.height &&
+                  y + NODE_HEIGHT > box.y
+                );
+              })
+              .map((task) => task.id),
+          ),
+        );
+      }
+      return;
+    }
     if (gesture.kind === 'drag' && !gesture.moved) {
-      this.choose.emit({ kind: 'task', id: gesture.task.id });
+      if (gesture.toggle) {
+        const ids = selectedIds(this.selection());
+        this.choose.emit(
+          selectionOf(
+            ids.includes(gesture.task.id)
+              ? ids.filter((id) => id !== gesture.task.id)
+              : [...ids, gesture.task.id],
+          ),
+        );
+      } else {
+        this.choose.emit({ kind: 'task', id: gesture.task.id });
+      }
       return;
     }
     if (gesture.kind === 'pan' && !gesture.moved) {
@@ -575,6 +695,7 @@ export class EditorCanvas {
   protected cancel(): void {
     this.gesture = null;
     this.pending.set(null);
+    this.band.set(null);
   }
 
   protected keyOnNode(event: KeyboardEvent, task: EditorTask): void {
@@ -586,9 +707,17 @@ export class EditorCanvas {
       ArrowDown: { x: 0, y: step },
     };
     const delta = moves[event.key];
+    const selected = this.selectedSet();
+    const inGroup = selected.has(task.id) && selected.size > 1;
     if (delta !== undefined) {
       event.preventDefault();
-      task.position.update((position) => ({ x: position.x + delta.x, y: position.y + delta.y }));
+      const group = inGroup ? this.tasks().filter((other) => selected.has(other.id)) : [task];
+      for (const member of group) {
+        member.position.update((position) => ({
+          x: position.x + delta.x,
+          y: position.y + delta.y,
+        }));
+      }
       this.moved.emit();
       return;
     }
@@ -599,7 +728,10 @@ export class EditorCanvas {
     }
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
-      this.choose.emit({ kind: 'task', id: task.id });
+      event.stopPropagation();
+      if (!inGroup) {
+        this.choose.emit({ kind: 'task', id: task.id });
+      }
       this.remove.emit();
     }
   }

@@ -236,6 +236,42 @@ describe('TemplateEditorPage', () => {
     ]);
   });
 
+  it('selects several tasks, moves them together and deletes them at once', async () => {
+    const { root, settle, click } = await open('/templates/new');
+    await settle();
+    await click('.tf-editor__add');
+    await click('.tf-editor__add');
+    const svg = root().querySelector<SVGSVGElement>('.tf-editor-canvas__svg');
+    svg?.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true }));
+    await settle();
+    expect(root().querySelectorAll('.tf-editor-canvas__node--selected')).toHaveLength(3);
+    expect(root().querySelector('.tf-editor__title')?.textContent).toContain('3');
+
+    const before = nodes(root()).map((node) => node.getAttribute('transform'));
+    nodes(root())[1]?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+    );
+    await settle();
+    const after = nodes(root()).map((node) => node.getAttribute('transform'));
+    expect(after.every((value, index) => value !== before[index])).toBe(true);
+
+    nodes(root())[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    await settle();
+    expect(nodes(root())).toHaveLength(0);
+  });
+
+  it('deletes several selected tasks from the panel', async () => {
+    const { root, settle, canvas, click } = await open('/templates/new');
+    await settle();
+    await click('.tf-editor__add');
+    const [first, second] = nodes(root()).map((node) => node.getAttribute('data-task') ?? '');
+    canvas().choose.emit({ kind: 'tasks', ids: [first ?? '', second ?? ''] });
+    await settle();
+    await click('.tf-editor__remove-many');
+
+    expect(nodes(root())).toHaveLength(0);
+  });
+
   it('does not send a graph with a bad key and selects that task', async () => {
     const { root, settle, type, click } = await open('/templates/new');
     await settle();

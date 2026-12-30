@@ -210,6 +210,32 @@
           </div>
         }
         <tf-job-spec-form [spec]="task.spec" [withStartTime]="false" (submitShortcut)="save()" />
+      } @else if (selectedCount() > 0) {
+        <h2 class="tf-editor__title" i18n="@@editor.manyTitle">
+          Выбрано задач: {{ selectedCount() }}
+        </h2>
+        <p class="tf-editor__muted" i18n="@@editor.manyHint">
+          Перетащите любую из них, чтобы сдвинуть все; стрелки двигают группу.
+        </p>
+        <div class="tf-editor__many-actions">
+          <button
+            matButton="tonal"
+            type="button"
+            class="tf-editor__remove-many"
+            (click)="removeSelected()"
+            i18n="@@editor.removeMany"
+          >
+            Удалить выбранные
+          </button>
+          <button
+            matButton
+            type="button"
+            (click)="selection.set(null)"
+            i18n="@@editor.clearSelection"
+          >
+            Снять выбор
+          </button>
+        </div>
       } @else if (selectedEdge(); as edge) {
         <h2 class="tf-editor__title" i18n="@@editor.edgeTitle">Зависимость</h2>
         <p>
@@ -295,7 +321,8 @@
         </button>
         <p class="tf-editor__muted tf-editor__help" i18n="@@editor.help">
           Узлы перетаскиваются мышкой или стрелками. Зависимость — потяните от кружка справа у
-          родителя к задаче-ребёнку. Delete удаляет выбранное.
+          родителя к задаче-ребёнку. Shift или Ctrl + клик — выбрать несколько, Shift + рамка по
+          пустому месту — выбрать областью, Ctrl + A — все. Delete удаляет выбранное.
         </p>
       }
     </aside>

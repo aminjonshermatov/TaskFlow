@@ -157,3 +157,9 @@
     font: var(--mat-sys-body-medium);
   }
 }
+
+.tf-editor__many-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

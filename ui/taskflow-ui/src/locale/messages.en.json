@@ -522,7 +522,7 @@
     "editor.param.default": "Default",
     "editor.param.remove": " Delete parameter ",
     "editor.param.add": " Add parameter ",
-    "editor.help": " Drag nodes with the mouse or move them with the arrow keys. A dependency: drag from the circle on the right of the parent to the child task. Delete removes the selection. ",
+    "editor.help": " Drag nodes with the mouse or move them with the arrow keys. A dependency: drag from the circle on the right of the parent to the child task. Shift or Ctrl + click selects several, Shift + drag on empty space selects an area, Ctrl + A selects all. Delete removes the selection. ",
     "editor.key.pattern": "A key is 1–64 characters: a-z, 0-9, “_” and “-”.",
     "editor.key.duplicate": "This key exists.",
     "editor.param.name": "A name is lowercase Latin letters, digits and “_”, starting with a letter, up to 32 characters.",
@@ -573,6 +573,10 @@
     "editor.dependsOn": "Depends on",
     "editor.copySuffix": " (copy)",
     "editor.copyTitle": "Copy of “{$INTERPOLATION}” v{$INTERPOLATION_1}",
-    "template.copy": "Copy"
+    "template.copy": "Copy",
+    "editor.manyTitle": " Tasks selected: {$INTERPOLATION} ",
+    "editor.manyHint": " Drag any of them to move all; arrow keys move the group. ",
+    "editor.removeMany": " Delete selected ",
+    "editor.clearSelection": " Clear selection "
   }
 }
