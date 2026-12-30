@@ -86,8 +86,15 @@
     >
       Разложить
     </button>
-    <button matButton type="button" class="tf-editor__fit" (click)="fit()" i18n="@@editor.fit">
-      Показать всё
+    <button
+      matIconButton
+      type="button"
+      class="tf-editor__fit"
+      [attr.aria-label]="fitLabel"
+      [title]="fitLabel"
+      (click)="fit()"
+    >
+      <mat-icon svgIcon="tf:fit_screen" />
     </button>
     <button
       matButton
@@ -322,7 +329,8 @@
         <p class="tf-editor__muted tf-editor__help" i18n="@@editor.help">
           Узлы перетаскиваются мышкой или стрелками. Зависимость — потяните от кружка справа у
           родителя к задаче-ребёнку. Shift или Ctrl + клик — выбрать несколько, Shift + рамка по
-          пустому месту — выбрать областью, Ctrl + A — все. Delete удаляет выбранное.
+          пустому месту — выбрать областью, Ctrl + A — все. Ctrl + C и Ctrl + V — копировать задачи.
+          Delete удаляет выбранное.
         </p>
       }
     </aside>

@@ -33,8 +33,21 @@ function sameWorker(a: JobWorker, b: JobWorker): boolean {
     a.host === b.host &&
     a.slots === b.slots &&
     a.lastSeenAt === b.lastSeenAt &&
+    sameWorkerLimits(a.limits, b.limits) &&
     a.runningJobIds.length === b.runningJobIds.length &&
     a.runningJobIds.every((jobId, index) => jobId === b.runningJobIds[index])
+  );
+}
+
+function sameWorkerLimits(a: JobWorker['limits'], b: JobWorker['limits']): boolean {
+  if (a === null || b === null) {
+    return a === b;
+  }
+  return (
+    a.defaultMemoryMiB === b.defaultMemoryMiB &&
+    a.maxMemoryMiB === b.maxMemoryMiB &&
+    a.defaultCpuMillis === b.defaultCpuMillis &&
+    a.maxCpuMillis === b.maxCpuMillis
   );
 }
 

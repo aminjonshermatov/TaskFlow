@@ -25,6 +25,8 @@ function attempt(overrides: Partial<JobAttempt> = {}): JobAttempt {
     error: null,
     startedAt: '2026-12-22T10:00:01Z',
     finishedAt: null,
+    memoryMiB: null,
+    cpuMillis: null,
     ...overrides,
   };
 }

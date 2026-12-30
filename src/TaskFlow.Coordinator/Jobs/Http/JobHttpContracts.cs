@@ -375,7 +375,9 @@ public sealed record JobAttemptHttpResponse(
   int? ExitCode,
   string? Error,
   DateTimeOffset? StartedAt,
-  DateTimeOffset? FinishedAt)
+  DateTimeOffset? FinishedAt,
+  int? MemoryMiB,
+  int? CpuMillis)
 {
   public static JobAttemptHttpResponse FromDomain(JobAttempt attempt) => new(
     Attempt: attempt.Attempt,
@@ -384,7 +386,9 @@ public sealed record JobAttemptHttpResponse(
     ExitCode: attempt.ExitCode,
     Error: attempt.Error,
     StartedAt: attempt.StartedAt,
-    FinishedAt: attempt.FinishedAt);
+    FinishedAt: attempt.FinishedAt,
+    MemoryMiB: attempt.MemoryMiB,
+    CpuMillis: attempt.CpuMillis);
 
   private static string ResultName(JobResult result) => result switch
   {

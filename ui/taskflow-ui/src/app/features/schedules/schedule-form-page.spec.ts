@@ -4,6 +4,7 @@ import { DeferBlockBehavior, TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { APP_CONFIG } from '@core/config/app-config';
+import { provideWorkerLimitsStub } from '@entities/job/testing/worker-limits-stub';
 import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
 import { Notifier } from '@core/notifications/notifier';
@@ -46,6 +47,7 @@ describe('ScheduleFormPage', () => {
         ),
         provideTaskFlowHttp(),
         provideHttpClientTesting(),
+        provideWorkerLimitsStub(),
         provideIcons(),
         {
           provide: APP_CONFIG,

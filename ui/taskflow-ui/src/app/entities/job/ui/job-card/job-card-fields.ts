@@ -28,6 +28,8 @@ export type JobCardFieldsView = Omit<
   | 'triggerId'
 > & {
   readonly firstStartedAt: string | null;
+  readonly appliedMemoryMiB: number | null;
+  readonly appliedCpuMillis: number | null;
 };
 
 export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | null): boolean {
@@ -44,6 +46,8 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
     a.timeoutSeconds === b.timeoutSeconds &&
     a.memoryMiB === b.memoryMiB &&
     a.cpuMillis === b.cpuMillis &&
+    a.appliedMemoryMiB === b.appliedMemoryMiB &&
+    a.appliedCpuMillis === b.appliedCpuMillis &&
     a.firstStartedAt === b.firstStartedAt &&
     a.retry.maxAttempts === b.retry.maxAttempts &&
     a.retry.backoffSeconds === b.retry.backoffSeconds &&
@@ -112,6 +116,10 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
         <dt i18n="@@limits.memory">Память</dt>
         @if (fields().memoryMiB; as memoryMiB) {
           <dd i18n="@@limits.memoryValue">{{ memoryMiB | tfNumber }} MiB</dd>
+        } @else if (fields().appliedMemoryMiB; as memoryMiB) {
+          <dd class="tf-job-card-fields__applied" i18n="@@limits.memoryApplied">
+            {{ memoryMiB | tfNumber }} MiB (по умолчанию)
+          </dd>
         } @else {
           <dd>{{ limitDefault }}</dd>
         }
@@ -120,6 +128,10 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
         <dt i18n="@@limits.cpu">CPU, ядра</dt>
         @if (fields().cpuMillis; as cpuMillis) {
           <dd>{{ coresOf(cpuMillis) | tfNumber }}</dd>
+        } @else if (fields().appliedCpuMillis; as cpuMillis) {
+          <dd class="tf-job-card-fields__applied" i18n="@@limits.cpuApplied">
+            {{ coresOf(cpuMillis) | tfNumber }} (по умолчанию)
+          </dd>
         } @else {
           <dd>{{ limitDefault }}</dd>
         }

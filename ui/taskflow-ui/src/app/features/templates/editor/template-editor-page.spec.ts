@@ -6,6 +6,7 @@ import { Router, provideRouter, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 import { CONFIRM } from '@core/browser/confirm';
 import { APP_CONFIG } from '@core/config/app-config';
+import { provideWorkerLimitsStub } from '@entities/job/testing/worker-limits-stub';
 import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
 import { Notifier } from '@core/notifications/notifier';
@@ -67,6 +68,7 @@ describe('TemplateEditorPage', () => {
         ),
         provideTaskFlowHttp(),
         provideHttpClientTesting(),
+        provideWorkerLimitsStub(),
         provideIcons(),
         {
           provide: APP_CONFIG,
@@ -158,6 +160,19 @@ describe('TemplateEditorPage', () => {
     expect(TestBed.inject(Router).url).toBe(`/templates/${TEMPLATE.id}`);
     expect(confirm).not.toHaveBeenCalled();
     backend.match(() => true);
+  });
+
+  it('fits the graph from an icon button that has a name', async () => {
+    const { root, settle, canvas, click } = await open('/templates/new');
+    await settle();
+    const fit = vi.spyOn(canvas(), 'fitToContent');
+
+    await click('.tf-editor__fit');
+
+    expect(fit).toHaveBeenCalledOnce();
+    const button = root().querySelector('.tf-editor__fit');
+    expect(button?.getAttribute('aria-label')).toBeTruthy();
+    expect(button?.querySelector('mat-icon svg')).not.toBeNull();
   });
 
   it('adds and removes dependencies from the task panel without the mouse', async () => {
@@ -257,6 +272,65 @@ describe('TemplateEditorPage', () => {
 
     nodes(root())[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
     await settle();
+    expect(nodes(root())).toHaveLength(0);
+  });
+
+  it('copies tasks with the keyboard, but leaves the shortcut to the fields', async () => {
+    const { root, settle, type } = await open('/templates/new');
+    await settle();
+    const press = async (target: Element | null, key: string): Promise<boolean> => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      target?.dispatchEvent(event);
+      await settle();
+      return event.defaultPrevented;
+    };
+    const node = nodes(root())[0] ?? null;
+    expect(await press(node, 'v')).toBe(false);
+    node?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    await type('.tf-editor__key', 'build');
+
+    const field = root().querySelector('.tf-editor__key');
+    expect(await press(field, 'c')).toBe(false);
+    expect(await press(document.body, 'v')).toBe(false);
+
+    expect(await press(node, 'c')).toBe(true);
+    expect(await press(document.body, 'v')).toBe(true);
+    expect(await press(field, 'v')).toBe(false);
+    expect(nodes(root()).map((item) => item.getAttribute('aria-label'))).toEqual([
+      'build',
+      'build-copy',
+    ]);
+    expect(nodes(root())[1]?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('selects all and deletes without the focus on the canvas, but not from a field', async () => {
+    const { root, settle, click } = await open('/templates/new');
+    await settle();
+    await click('.tf-editor__add');
+    const press = async (target: Element | null, init: KeyboardEventInit): Promise<void> => {
+      target?.dispatchEvent(
+        new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }),
+      );
+      await settle();
+    };
+    const selected = (): number =>
+      root().querySelectorAll('.tf-editor-canvas__node--selected').length;
+    const field = root().querySelector('.tf-editor__key');
+
+    await press(field, { key: 'a', ctrlKey: true });
+    await press(field, { key: 'Delete' });
+    expect(selected()).toBe(1);
+    expect(nodes(root())).toHaveLength(2);
+
+    await press(root().querySelector('.tf-editor__add'), { key: 'a', ctrlKey: true });
+    expect(selected()).toBe(2);
+    await press(document.body, { key: 'Delete' });
     expect(nodes(root())).toHaveLength(0);
   });
 

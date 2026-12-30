@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dialog';
 import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
+import { appliedLimits } from '../../model/job-attempt';
 import { JobStatusChip } from '../job-status-chip';
 import { LogTerminal } from '../log-terminal/log-terminal';
 import { JobAttemptRow } from './job-attempt-row';
@@ -62,6 +63,7 @@ export class JobCard {
       if (job === undefined) {
         return null;
       }
+      const applied = appliedLimits(this.store.attempts());
       return {
         id: job.id,
         command: job.command,
@@ -72,6 +74,8 @@ export class JobCard {
         timeoutSeconds: job.timeoutSeconds,
         memoryMiB: job.memoryMiB,
         cpuMillis: job.cpuMillis,
+        appliedMemoryMiB: applied.memoryMiB,
+        appliedCpuMillis: applied.cpuMillis,
         retry: job.retry,
         firstStartedAt: this.store.attempts()[0]?.startedAt ?? null,
       };

@@ -11,6 +11,7 @@ import { JobEvents } from '../../data/job-events';
 import { JobsStore } from '../../data/jobs.store';
 import { jobFixture } from '../../testing/job-fixtures';
 import { resource } from '@entities/resource/testing/resource-fixtures';
+import { FORMAT_NUMBER } from '@shared/format/number';
 import { formatDuration } from '@shared/format/duration';
 import { JOB_STATUS_VIEWS } from '../job-status-chip';
 import { JobCard } from './job-card';
@@ -253,6 +254,8 @@ describe('JobCard', () => {
           error: null,
           startedAt: '2026-12-22T10:00:00Z',
           finishedAt: '2026-12-22T10:00:05Z',
+          memoryMiB: 512,
+          cpuMillis: 1000,
         },
         {
           attempt: 2,
@@ -262,6 +265,8 @@ describe('JobCard', () => {
           error: null,
           startedAt: '2026-12-22T10:00:20Z',
           finishedAt: null,
+          memoryMiB: 768,
+          cpuMillis: 1500,
         },
       ],
     });
@@ -275,6 +280,11 @@ describe('JobCard', () => {
       formatDuration(5_000),
     );
     expect(element.querySelectorAll('.tf-job-attempt-row__none')).toHaveLength(1);
+    const applied = Array.from(
+      element.querySelectorAll('.tf-job-card-fields__applied'),
+      (value) => /[\d.,]+/.exec(value.textContent)?.[0],
+    );
+    expect(applied).toEqual(['768', TestBed.inject(FORMAT_NUMBER)(1.5)]);
   });
 
   it('marks the last attempt when its result differs from the job status', async () => {
