@@ -17,11 +17,36 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
     -o /app/publish \
     /p:UseAppHost=false
 
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS python-packages
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=uv /uv /uvx /usr/local/bin/
+COPY src/TaskFlow.Worker/job-tools/requirements.txt /tmp/requirements.txt
+RUN uv pip install --system --break-system-packages --no-cache --compile-bytecode \
+        --require-hashes --only-binary :all: -r /tmp/requirements.txt
+
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bubblewrap procps curl ca-certificates \
+    && apt-get install -y --no-install-recommends \
+        bubblewrap procps curl ca-certificates \
+        bc file gettext-base git less openssh-client rsync tree wget \
+        bzip2 p7zip-full pigz unzip xz-utils zip zstd \
+        fd-find gawk jq libxml2-utils miller ripgrep xmlstarlet \
+        dnsutils iputils-ping netcat-openbsd socat \
+        lsof strace time \
+        nano vim-tiny \
+        python3 python3-pip python3-venv \
+        postgresql-client redis-tools sqlite3 \
+        rclone \
+        build-essential ccache clang cmake gdb ninja-build pkg-config \
+    && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=python-packages /usr/local/ /usr/local/
 
 RUN test -x /bin/bash && test -x /bin/sh && command -v bwrap ps curl
 
