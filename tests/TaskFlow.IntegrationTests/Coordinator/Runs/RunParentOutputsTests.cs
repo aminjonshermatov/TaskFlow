@@ -47,6 +47,7 @@ public sealed class RunParentOutputsTests(CoordinatorFixture coordinator, InfraF
         services.Replace(ServiceDescriptor.Scoped<IAttemptStartCheck, SagaAttemptStartCheck>());
         services.AddHttpClient();
         services.AddOptions<ResourceTransferOptions>();
+        services.AddSingleton<ResourceCache>();
         services.AddSingleton<IResourceTransfers, ResourceTransfers>();
         services.AddSingleton<IProcessRunner>(sp => runner.Use(sp.GetRequiredService<IResourceTransfers>()));
       });
