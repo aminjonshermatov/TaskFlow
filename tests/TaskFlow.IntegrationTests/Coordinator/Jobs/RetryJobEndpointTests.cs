@@ -203,6 +203,7 @@ public sealed class RetryJobEndpointTests(CoordinatorFixture coordinator) : ICla
   [Theory]
   [InlineData(JobStatus.Failed)]
   [InlineData(JobStatus.TimedOut)]
+  [InlineData(JobStatus.OutOfMemory)]
   [InlineData(JobStatus.Lost)]
   public async Task FailedJob_Is202AndGetsExactlyOneMoreAttempt_SecondRequestIs409(string state)
   {

@@ -25,6 +25,31 @@ public sealed class SubmitJobHttpRequestTests
     Assert.Equal(10, command.BackoffSeconds);
   }
 
+  [Theory]
+  [InlineData(16, 100)]
+  [InlineData(1_048_576, 256_000)]
+  [InlineData(null, null)]
+  public void LimitsInRangeArePassedOn(int? memoryMiB, int? cpuMillis)
+  {
+    var request = ValidRequest() with { MemoryMiB = memoryMiB, CpuMillis = cpuMillis };
+
+    Assert.True(SubmitJobHttpRequest.TryToCommand(request, out var command, out _));
+    Assert.Equal((memoryMiB, cpuMillis), (command.MemoryMiB, command.CpuMillis));
+  }
+
+  [Theory]
+  [InlineData(15, null, "MemoryMiB")]
+  [InlineData(1_048_577, null, "MemoryMiB")]
+  [InlineData(null, 99, "CpuMillis")]
+  [InlineData(null, 256_001, "CpuMillis")]
+  public void LimitsOutOfRangeAreRejected(int? memoryMiB, int? cpuMillis, string field)
+  {
+    var request = ValidRequest() with { MemoryMiB = memoryMiB, CpuMillis = cpuMillis };
+
+    Assert.False(SubmitJobHttpRequest.TryToCommand(request, out _, out var errors));
+    Assert.Equal([field], errors.Keys);
+  }
+
   [Fact]
   public void MissingRetryUsesAtMostOnceDefaults()
   {

@@ -36,6 +36,7 @@ internal sealed class JobStateConfiguration : IEntityTypeConfiguration<JobState>
     builder.Property(jobState => jobState.TaskKey).HasMaxLength(RunLimits.TaskKeyMaxLength);
     builder.OwnsMany(jobState => jobState.Outputs, outputs => outputs.ToJson("outputs"));
     builder.Property(jobState => jobState.Params).AsParamValues();
+    builder.Property(jobState => jobState.MemoryMiB).HasColumnName("memory_mib");
   }
 }
 
@@ -50,6 +51,8 @@ public sealed class JobState : SagaStateMachineInstance
   public string[] Tags { get; set; } = [];
   public DateTimeOffset StartAt { get; set; }
   public int TimeoutSeconds { get; set; }
+  public int? MemoryMiB { get; set; }
+  public int? CpuMillis { get; set; }
   public int MaxAttempts { get; set; } = 1;
   public RetryOn RetryOn { get; set; } = RetryOn.Lost;
   public int BackoffSeconds { get; set; }

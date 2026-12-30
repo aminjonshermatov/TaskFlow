@@ -75,7 +75,39 @@ public sealed class RunJobConsumerTests
     await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
 
     var request = Assert.Single(runner.Requests);
-    Assert.Equal(new ProcessRunRequest(jobId, Attempt, Command, TimeSpan.FromSeconds(TimeoutSeconds)), request);
+    Assert.Equal(new ProcessRunRequest(jobId, Attempt, Command, TimeSpan.FromSeconds(TimeoutSeconds), new AttemptLimits(1024, 1000)), request);
+  }
+
+  [Fact]
+  public async Task Limits_of_the_job_replace_the_defaults_of_the_worker()
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    await using var provider = BuildProvider(runner, out _);
+    var harness = await provider.StartTestHarness();
+    runner.Harness = harness;
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds, MemoryMiB: 8192, CpuMillis: 250));
+
+    Assert.Equal(new AttemptLimits(8192, 250), Assert.Single(runner.Requests).Limits);
+  }
+
+  [Theory]
+  [InlineData(8193, null, "8193 MiB")]
+  [InlineData(null, 4001, "4001 CPU")]
+  public async Task Job_that_asks_for_more_than_the_worker_allows_fails_without_running(int? memoryMiB, int? cpuMillis, string expected)
+  {
+    var runner = new FakeProcessRunner(new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null));
+    await using var provider = BuildProvider(runner, out _);
+    var harness = await provider.StartTestHarness();
+    runner.Harness = harness;
+
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds, MemoryMiB: memoryMiB, CpuMillis: cpuMillis));
+
+    Assert.Empty(runner.Requests);
+    Assert.Empty(Published<JobStarted>(harness));
+    var finished = Assert.Single(Published<JobFinished>(harness));
+    Assert.Equal(JobResult.Failed, finished.Result);
+    Assert.Contains(expected, finished.Error, StringComparison.Ordinal);
   }
 
   [Theory]

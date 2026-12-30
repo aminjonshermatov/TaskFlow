@@ -6,4 +6,6 @@ public sealed record RunJob(
   string Command,
   int TimeoutSeconds,
   bool UsesResources = false,
-  IReadOnlyDictionary<string, string>? Params = null);
+  IReadOnlyDictionary<string, string>? Params = null,
+  int? MemoryMiB = null,
+  int? CpuMillis = null);

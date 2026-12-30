@@ -20,6 +20,13 @@ internal static class ExecutionServiceCollectionExtensions
         .ValidateOnStart();
       services.AddSingleton<IValidateOptions<ProcessRunnerOptions>, ValidateProcessRunnerOptions>();
 
+      services
+        .AddOptions<AttemptLimitsOptions>()
+        .BindConfiguration(AttemptLimitsOptions.SectionName)
+        .Validate(options => options.DefaultsFit, "Limits: the default memory and CPU must not exceed the maximum.")
+        .ValidateOnStart();
+      services.AddSingleton<IValidateOptions<AttemptLimitsOptions>, ValidateAttemptLimitsOptions>();
+
       services.AddSingleton<CgroupSubtree>();
       services.AddSingleton<IAttemptKiller, CgroupAttemptKiller>();
       services.AddHostedService<CgroupStartupCheck>();

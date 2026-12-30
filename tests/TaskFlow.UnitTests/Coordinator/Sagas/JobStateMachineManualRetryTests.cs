@@ -67,6 +67,7 @@ public sealed class JobStateMachineManualRetryTests
   [Theory]
   [InlineData(JobStatus.Failed)]
   [InlineData(JobStatus.TimedOut)]
+  [InlineData(JobStatus.OutOfMemory)]
   [InlineData(JobStatus.Lost)]
   public async Task RetryJob_reopens_a_failed_job_for_exactly_one_more_attempt(string status)
   {
@@ -137,7 +138,7 @@ public sealed class JobStateMachineManualRetryTests
   [InlineData(JobStatus.Canceled)]
   [InlineData(JobStatus.UpstreamFailed)]
   [InlineData(JobStatus.Running)]
-  public async Task RetryJob_is_ignored_outside_failed_timed_out_and_lost(string status)
+  public async Task RetryJob_is_ignored_outside_the_retryable_statuses(string status)
   {
     await using var harness = await JobStateMachineHarness.StartAsync();
     var jobId = Seed(harness, m => m.GetState(status), attempt: 1);

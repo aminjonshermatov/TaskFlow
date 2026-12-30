@@ -155,6 +155,8 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       Description = task.Job.Description,
       Tags = task.Job.Tags ?? [],
       TimeoutSeconds = task.Job.TimeoutSeconds,
+      MemoryMiB = task.Job.MemoryMiB,
+      CpuMillis = task.Job.CpuMillis,
       BackoffSeconds = task.Job.BackoffSeconds,
       MaxAttempts = task.Job.MaxAttempts,
       AttemptLimit = task.Job.MaxAttempts,

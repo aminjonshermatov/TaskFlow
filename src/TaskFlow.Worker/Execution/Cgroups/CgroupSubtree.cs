@@ -10,6 +10,9 @@ internal sealed partial class CgroupSubtree(
   private const string CgroupMount = "/sys/fs/cgroup";
   private const string WorkerLeaf = "worker";
   private const string JobsDir = "jobs";
+  private const int MaxMovePasses = 20;
+
+  private static readonly string[] RequiredControllers = ["memory", "cpu"];
 
   private readonly ProcessRunnerOptions _options = processRunnerOptions.Value;
   private readonly Lazy<string> _root = new(() => ResolveRoot(processRunnerOptions.Value));
@@ -24,6 +27,8 @@ internal sealed partial class CgroupSubtree(
   {
     EnsureLayout();
     await MoveSelfToWorkerLeafAsync(ct);
+    await MoveRootProcessesToWorkerLeafAsync(ct);
+    EnableControllers();
     await CleanupStaleAsync(ct);
     LogInitialized(Root);
   }
@@ -79,6 +84,44 @@ internal sealed partial class CgroupSubtree(
     {
       throw new CgroupUnavailableException($"Cannot move the worker into '{WorkerLeafPath}': {e.Message}", e);
     }
+  }
+
+  public async Task MoveRootProcessesToWorkerLeafAsync(CancellationToken ct)
+  {
+    string rootProcs = Path.Combine(Root, "cgroup.procs");
+    string leafProcs = Path.Combine(WorkerLeafPath, "cgroup.procs");
+    string[] left = [];
+    string? error = null;
+    for (var pass = 0; pass < MaxMovePasses; pass++)
+    {
+      left = await File.ReadAllLinesAsync(rootProcs, ct);
+      if (left.Length == 0)
+      {
+        return;
+      }
+
+      foreach (string pid in left)
+      {
+        try
+        {
+          await File.WriteAllTextAsync(leafProcs, pid, ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+          error = e.Message;
+        }
+      }
+    }
+
+    throw new CgroupUnavailableException(
+      $"Cannot move processes {string.Join(", ", left)} out of '{Root}': {error}. " +
+      "Resource limits need a cgroup without processes of its own.");
+  }
+
+  public void EnableControllers()
+  {
+    EnableControllers(Root);
+    EnableControllers(JobsPath);
   }
 
   public async Task<int> CleanupStaleAsync(CancellationToken ct)
@@ -140,6 +183,28 @@ internal sealed partial class CgroupSubtree(
     return new JobCgroup(path, timeProvider);
   }
 
+  private static void EnableControllers(string path)
+  {
+    try
+    {
+      string[] available = File.ReadAllText(Path.Combine(path, "cgroup.controllers")).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+      string[] missing = [.. RequiredControllers.Except(available)];
+      if (missing.Length > 0)
+      {
+        throw new CgroupUnavailableException(
+          $"Cgroup '{path}' has no {string.Join(" and ", missing)} controller, so attempts cannot be limited.");
+      }
+
+      File.WriteAllText(
+        Path.Combine(path, "cgroup.subtree_control"),
+        string.Join(' ', RequiredControllers.Select(controller => $"+{controller}")));
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+      throw new CgroupUnavailableException($"Cannot enable the memory and cpu controllers in '{path}': {e.Message}", e);
+    }
+  }
+
   private static string ResolveRoot(ProcessRunnerOptions options)
   {
     if (!string.IsNullOrEmpty(options.CgroupRoot))
@@ -151,7 +216,12 @@ internal sealed partial class CgroupSubtree(
     {
       if (line.StartsWith("0::", StringComparison.Ordinal))
       {
-        return Path.TrimEndingDirectorySeparator(CgroupMount + line["0::".Length..]);
+        string own = Path.TrimEndingDirectorySeparator(CgroupMount + line["0::".Length..]);
+        return Path.GetFileName(own) == WorkerLeaf
+            && Path.GetDirectoryName(own) is { } parent
+            && Directory.Exists(Path.Combine(parent, JobsDir))
+          ? parent
+          : own;
       }
     }
 

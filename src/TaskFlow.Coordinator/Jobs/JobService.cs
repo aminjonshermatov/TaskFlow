@@ -86,6 +86,8 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
       Description = command.Description,
       Tags = command.Tags ?? [],
       TimeoutSeconds = command.TimeoutSeconds,
+      MemoryMiB = command.MemoryMiB,
+      CpuMillis = command.CpuMillis,
       BackoffSeconds = command.BackoffSeconds,
       MaxAttempts = command.MaxAttempts,
       AttemptLimit = command.MaxAttempts,
@@ -117,13 +119,15 @@ public sealed class JobService(TaskFlowDbContext dbContext, IServiceScopeFactory
         insert into jobs (
           correlation_id, current_state, command, name, description, tags, start_at, due_at,
           timeout_seconds, max_attempts, attempt_limit, retry_on, backoff_seconds, current_attempt,
-          idempotency_key, request_hash, trace_parent, created_at, updated_at, outputs, trigger_id, params)
+          idempotency_key, request_hash, trace_parent, created_at, updated_at, outputs, trigger_id, params,
+          memory_mib, cpu_millis)
         values (
           {job.CorrelationId}, {job.CurrentState}, {job.Command}, {job.Name}, {job.Description}, {job.Tags},
           {job.StartAt}, {job.DueAt},
           {job.TimeoutSeconds}, {job.MaxAttempts}, {job.AttemptLimit}, {(int)job.RetryOn}, {job.BackoffSeconds}, {job.CurrentAttempt},
           {job.IdempotencyKey}, {job.RequestHash}, {job.TraceParent}, {job.CreatedAt}, {job.UpdatedAt},
-          {OutputsJson(job.Outputs)}::jsonb, {job.TriggerId}, {JsonSerializer.Serialize(job.Params)}::jsonb)
+          {OutputsJson(job.Outputs)}::jsonb, {job.TriggerId}, {JsonSerializer.Serialize(job.Params)}::jsonb,
+          {job.MemoryMiB}, {job.CpuMillis})
         on conflict do nothing
         returning correlation_id as "Value"
         """)

@@ -150,7 +150,7 @@ public sealed class JobServiceTests(InfraFixture infra)
     using var host = await StartHostAsync();
     var key = Key("key-1");
 
-    var result = await SubmitAsync(host, key, HashA, Command());
+    var result = await SubmitAsync(host, key, HashA, Command() with { MemoryMiB = 256, CpuMillis = 1500 });
 
     var created = Assert.IsType<SubmitJobResult.Created>(result);
     await using var scope = host.Services.CreateAsyncScope();
@@ -161,6 +161,7 @@ public sealed class JobServiceTests(InfraFixture infra)
     Assert.Equal("scheduled", stored.CurrentState);
     Assert.Equal("echo hi", stored.Command);
     Assert.Equal(10, stored.TimeoutSeconds);
+    Assert.Equal((256, 1500), (stored.MemoryMiB, stored.CpuMillis));
     Assert.Equal(2, stored.MaxAttempts);
     Assert.Equal(RetryOn.Lost | RetryOn.TimedOut, stored.RetryOn);
     Assert.Equal(5, stored.BackoffSeconds);

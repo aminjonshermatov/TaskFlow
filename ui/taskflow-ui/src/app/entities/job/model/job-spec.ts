@@ -40,10 +40,20 @@ export const RETRY_REASONS = [
 
 export const JOB_LIMITS = {
   timeoutSeconds: { min: 1, max: 86_400 },
+  memoryMiB: { min: 16, max: 1_048_576 },
+  cpuCores: { min: 0.1, max: 256 },
   maxAttempts: { min: 1, max: 10 },
   retryAttempts: { min: 2, max: 10 },
   backoffSeconds: { min: 0, max: 3_600 },
 } as const;
+
+const MILLIS_PER_CORE = 1000;
+
+export const LIMIT_DEFAULT_TEXT = $localize`:@@limits.default:по умолчанию`;
+
+export function coresOf(cpuMillis: number): number {
+  return cpuMillis / MILLIS_PER_CORE;
+}
 
 export interface JobRetry {
   readonly maxAttempts: number;
@@ -84,6 +94,8 @@ export interface JobSpec {
   readonly tags: readonly string[];
   readonly startAt: string | null;
   readonly timeoutSeconds: number;
+  readonly memoryMiB: number | null;
+  readonly cpuMillis: number | null;
   readonly retry: JobRetry;
   readonly inputs: readonly JobInputSpec[];
   readonly outputs: readonly JobOutputSpec[];
@@ -113,6 +125,8 @@ export interface JobSpecDraft {
   startMode: StartMode;
   startAt: string;
   timeoutSeconds: number;
+  memoryMiB: number | null;
+  cpuCores: number | null;
   mode: DeliveryMode;
   maxAttempts: number;
   retryOn: Record<RetryReason, boolean>;
@@ -131,6 +145,8 @@ export function defaultJobSpecDraft(command = ''): JobSpecDraft {
     startMode: 'now',
     startAt: '',
     timeoutSeconds: 60,
+    memoryMiB: null,
+    cpuCores: null,
     mode: 'at-most-once',
     maxAttempts: 3,
     retryOn: { lost: true, failed: false, timed_out: false },
@@ -192,6 +208,8 @@ export function draftToSpec(draft: JobSpecDraft): JobSpec {
     tags: draft.tags,
     startAt,
     timeoutSeconds: draft.timeoutSeconds,
+    memoryMiB: draft.memoryMiB,
+    cpuMillis: draft.cpuCores === null ? null : Math.round(draft.cpuCores * MILLIS_PER_CORE),
     retry,
     inputs: draft.inputs.map((input) => {
       const path = input.path.trim();
@@ -218,6 +236,8 @@ export type ClonableJob = Pick<
   | 'tags'
   | 'startAt'
   | 'timeoutSeconds'
+  | 'memoryMiB'
+  | 'cpuMillis'
   | 'retry'
   | 'inputs'
   | 'outputs'
@@ -232,6 +252,8 @@ export function cloneSpec(job: ClonableJob, now: number): JobSpec {
     tags: [...job.tags],
     startAt: Date.parse(job.startAt) > now ? job.startAt : null,
     timeoutSeconds: job.timeoutSeconds,
+    memoryMiB: job.memoryMiB,
+    cpuMillis: job.cpuMillis,
     retry: {
       maxAttempts: job.retry.maxAttempts,
       retryOn: [...job.retry.retryOn],
@@ -270,6 +292,8 @@ export function specFromRequest(request: SubmitJobHttpRequest): JobSpec {
     tags: [...(request.tags ?? [])],
     startAt: null,
     timeoutSeconds: request.timeoutSeconds,
+    memoryMiB: request.memoryMiB ?? null,
+    cpuMillis: request.cpuMillis ?? null,
     retry: {
       maxAttempts: request.retry?.maxAttempts ?? 1,
       retryOn: [...(request.retry?.retryOn ?? [])],
@@ -297,6 +321,8 @@ export function specToDraft(spec: JobSpec): JobSpecDraft {
     startMode: spec.startAt === null ? 'now' : 'at',
     startAt: spec.startAt === null ? '' : toLocalDateTimeInput(new Date(spec.startAt)),
     timeoutSeconds: spec.timeoutSeconds,
+    memoryMiB: spec.memoryMiB,
+    cpuCores: spec.cpuMillis === null ? null : coresOf(spec.cpuMillis),
     mode: atMostOnce ? 'at-most-once' : 'at-least-once',
     maxAttempts: atMostOnce ? defaults.maxAttempts : spec.retry.maxAttempts,
     retryOn: atMostOnce
@@ -327,6 +353,8 @@ export function toSubmitRequest(spec: JobSpec): SubmitJobHttpRequest {
     ...(spec.tags.length === 0 ? {} : { tags: [...spec.tags] }),
     startAt: spec.startAt,
     timeoutSeconds: spec.timeoutSeconds,
+    ...(spec.memoryMiB === null ? {} : { memoryMiB: spec.memoryMiB }),
+    ...(spec.cpuMillis === null ? {} : { cpuMillis: spec.cpuMillis }),
     retry: {
       maxAttempts: spec.retry.maxAttempts,
       retryOn: [...spec.retry.retryOn],
@@ -533,6 +561,20 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
   min(spec.timeoutSeconds, JOB_LIMITS.timeoutSeconds.min);
   max(spec.timeoutSeconds, JOB_LIMITS.timeoutSeconds.max);
 
+  min(spec.memoryMiB, JOB_LIMITS.memoryMiB.min);
+  max(spec.memoryMiB, JOB_LIMITS.memoryMiB.max);
+  validate(spec.memoryMiB, ({ value }) => {
+    const memory = value();
+    return memory === null || Number.isInteger(memory)
+      ? undefined
+      : {
+          kind: 'memoryWhole',
+          message: $localize`:@@jobSpec.memory.whole:Память — целое число MiB.`,
+        };
+  });
+  min(spec.cpuCores, JOB_LIMITS.cpuCores.min);
+  max(spec.cpuCores, JOB_LIMITS.cpuCores.max);
+
   applyWhen(
     spec,
     ({ value }) => value().startMode === 'at',
@@ -577,6 +619,8 @@ type ServerErrorField = keyof Pick<
   | 'tags'
   | 'startAt'
   | 'timeoutSeconds'
+  | 'memoryMiB'
+  | 'cpuCores'
   | 'maxAttempts'
   | 'retryOn'
   | 'backoffSeconds'
@@ -589,6 +633,8 @@ const SERVER_ERROR_FIELDS: Readonly<Record<string, ServerErrorField>> = {
   tags: 'tags',
   startat: 'startAt',
   timeoutseconds: 'timeoutSeconds',
+  memorymib: 'memoryMiB',
+  cpumillis: 'cpuCores',
   'retry.maxattempts': 'maxAttempts',
   'retry.retryon': 'retryOn',
   'retry.backoffseconds': 'backoffSeconds',
@@ -608,6 +654,10 @@ export function serverFieldMessage(field: ServerErrorField, format: FormatNumber
       return $localize`:@@jobSpec.server.startAt:Сервер не принял время запуска.`;
     case 'timeoutSeconds':
       return $localize`:@@jobSpec.server.timeout:Сервер не принял таймаут. Допустимо от ${format(JOB_LIMITS.timeoutSeconds.min)}:min: до ${format(JOB_LIMITS.timeoutSeconds.max)}:max: с.`;
+    case 'memoryMiB':
+      return $localize`:@@jobSpec.server.memory:Сервер не принял лимит памяти. Допустимо от ${format(JOB_LIMITS.memoryMiB.min)}:min: до ${format(JOB_LIMITS.memoryMiB.max)}:max: MiB.`;
+    case 'cpuCores':
+      return $localize`:@@jobSpec.server.cpu:Сервер не принял лимит CPU. Допустимо от ${format(JOB_LIMITS.cpuCores.min)}:min: до ${format(JOB_LIMITS.cpuCores.max)}:max: ядер.`;
     case 'maxAttempts':
       return $localize`:@@jobSpec.server.maxAttempts:Сервер не принял число попыток. Допустимо от ${format(JOB_LIMITS.retryAttempts.min)}:min: до ${format(JOB_LIMITS.retryAttempts.max)}:max:.`;
     case 'retryOn':

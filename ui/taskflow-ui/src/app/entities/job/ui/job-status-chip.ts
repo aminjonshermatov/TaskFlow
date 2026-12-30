@@ -49,6 +49,11 @@ export const JOB_STATUS_VIEWS = {
     icon: 'tf:timer_off',
     color: 'var(--tf-status-timed-out)',
   },
+  out_of_memory: {
+    label: $localize`:@@jobStatus.outOfMemory:Не хватило памяти`,
+    icon: 'tf:memory',
+    color: 'var(--tf-status-out-of-memory)',
+  },
   lost: {
     label: $localize`:@@jobStatus.lost:Потерян`,
     icon: 'tf:link_off',

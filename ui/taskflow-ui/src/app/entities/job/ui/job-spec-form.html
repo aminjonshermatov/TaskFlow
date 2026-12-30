@@ -117,6 +117,29 @@
         />
       </label>
       <tf-field-errors [field]="spec().timeoutSeconds" [id]="id + '-timeoutSeconds-errors'" />
+
+      <label class="tf-spec__field">
+        <span i18n="@@jobSpec.memory">Память, MiB</span>
+        <input
+          type="number"
+          [placeholder]="limitDefault"
+          [formField]="spec().memoryMiB"
+          [attr.aria-describedby]="id + '-memoryMiB-errors'"
+        />
+      </label>
+      <tf-field-errors [field]="spec().memoryMiB" [id]="id + '-memoryMiB-errors'" />
+
+      <label class="tf-spec__field">
+        <span i18n="@@jobSpec.cpu">CPU, ядра</span>
+        <input
+          type="number"
+          [attr.step]="'any'"
+          [placeholder]="limitDefault"
+          [formField]="spec().cpuCores"
+          [attr.aria-describedby]="id + '-cpuCores-errors'"
+        />
+      </label>
+      <tf-field-errors [field]="spec().cpuCores" [id]="id + '-cpuCores-errors'" />
     </section>
 
     <section class="tf-spec__card" [attr.aria-labelledby]="id + '-reliability'">

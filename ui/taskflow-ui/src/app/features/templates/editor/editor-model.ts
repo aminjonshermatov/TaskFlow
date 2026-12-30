@@ -165,12 +165,15 @@ function draftOf(task: TemplateTask): JobSpecDraft {
   const spec = specFromRequest({
     command: task.command,
     timeoutSeconds: task.timeoutSeconds,
+    memoryMiB: task.memoryMiB ?? null,
+    cpuMillis: task.cpuMillis ?? null,
     retry: task.retry ?? null,
     name: task.name ?? null,
     description: task.description ?? null,
     tags: task.tags ?? null,
     inputs: task.inputs ?? null,
     outputs: task.outputs ?? null,
+    params: task.params ?? null,
   });
   return specToDraft(spec);
 }

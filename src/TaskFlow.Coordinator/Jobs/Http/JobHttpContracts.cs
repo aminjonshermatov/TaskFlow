@@ -34,7 +34,11 @@ public sealed record SubmitJobHttpRequest(
   JobInputHttpRequest[]? Inputs = null,
   [property: MaxLength(ResourceLimits.MaxOutputsPerJob)]
   JobOutputHttpRequest[]? Outputs = null,
-  Dictionary<string, string>? Params = null)
+  Dictionary<string, string>? Params = null,
+  [property: Range(JobLimits.MemoryMiBMin, JobLimits.MemoryMiBMax)]
+  int? MemoryMiB = null,
+  [property: Range(JobLimits.CpuMillisMin, JobLimits.CpuMillisMax)]
+  int? CpuMillis = null)
 {
   public static void ValidateParams(IReadOnlyDictionary<string, string>? parameters, Dictionary<string, string[]> errors)
   {
@@ -75,6 +79,15 @@ public sealed record SubmitJobHttpRequest(
     if (request.TimeoutSeconds is < JobLimits.TimeoutSecondsMin or > JobLimits.TimeoutSecondsMax)
     {
       errors["TimeoutSeconds"] = [OutOfRange("Timeout", JobLimits.TimeoutSecondsMin, JobLimits.TimeoutSecondsMax)];
+    }
+
+    if (request.MemoryMiB is < JobLimits.MemoryMiBMin or > JobLimits.MemoryMiBMax)
+    {
+      errors["MemoryMiB"] = [OutOfRange("Memory limit", JobLimits.MemoryMiBMin, JobLimits.MemoryMiBMax)];
+    }
+    if (request.CpuMillis is < JobLimits.CpuMillisMin or > JobLimits.CpuMillisMax)
+    {
+      errors["CpuMillis"] = [OutOfRange("CPU limit", JobLimits.CpuMillisMin, JobLimits.CpuMillisMax)];
     }
 
     if (TextError("Name", request.Name, JobLimits.NameMaxLength, allowLineBreaks: false) is { } nameError)
@@ -147,7 +160,9 @@ public sealed record SubmitJobHttpRequest(
       Tags: request.Tags,
       Inputs: request.Inputs is null ? null : [.. request.Inputs.Select(input => new SubmitJobInput(input.ResourceId, input.Path))],
       Outputs: request.Outputs is null ? null : [.. request.Outputs.Select(output => new SubmitJobOutput(output.Name, output.Path))],
-      Params: request.Params is null ? null : new Dictionary<string, string>(request.Params, StringComparer.Ordinal));
+      Params: request.Params is null ? null : new Dictionary<string, string>(request.Params, StringComparer.Ordinal),
+      MemoryMiB: request.MemoryMiB,
+      CpuMillis: request.CpuMillis);
     return true;
   }
 
@@ -268,6 +283,8 @@ public sealed record JobHttpResponse(
     string? Description,
     IReadOnlyList<string> Tags,
     int TimeoutSeconds,
+    int? MemoryMiB,
+    int? CpuMillis,
     RetryHttpResponse Retry,
     int CurrentAttempt,
     int AttemptLimit,
@@ -297,6 +314,8 @@ public sealed record JobHttpResponse(
       Description: null,
       Tags: job.Tags,
       TimeoutSeconds: job.TimeoutSeconds,
+      MemoryMiB: job.MemoryMiB,
+      CpuMillis: job.CpuMillis,
       Retry: new RetryHttpResponse(
         MaxAttempts: job.MaxAttempts,
         RetryOn: RetryOnNames.ToNames(job.RetryOn),
@@ -374,6 +393,7 @@ public sealed record JobAttemptHttpResponse(
     JobResult.TimedOut => JobStatus.TimedOut,
     JobResult.Canceled => JobStatus.Canceled,
     JobResult.Lost => JobStatus.Lost,
+    JobResult.OutOfMemory => JobStatus.OutOfMemory,
     _ => throw new ArgumentOutOfRangeException(nameof(result), result, null),
   };
 }
