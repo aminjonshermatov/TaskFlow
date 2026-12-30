@@ -118,7 +118,13 @@ describe('templates pages', () => {
   it('expands the graph to the whole window and back', async () => {
     const { harness, root } = await openTemplate();
     const requestFullscreen = vi.fn(() => Promise.resolve());
+    const exitFullscreen = vi.fn(() => Promise.resolve());
     document.documentElement.requestFullscreen = requestFullscreen;
+    document.exitFullscreen = exitFullscreen;
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => document.documentElement,
+    });
 
     root().querySelector<HTMLButtonElement>('.tf-run-graph__fullscreen')?.click();
     await settle(harness);
@@ -132,6 +138,8 @@ describe('templates pages', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await settle(harness);
     expect(root().querySelector('.tf-template__graph-box--expanded')).toBeNull();
+    expect(exitFullscreen).toHaveBeenCalled();
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => null });
   });
 
   it('runs a template with parameters after checking the required ones', async () => {
