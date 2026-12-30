@@ -252,6 +252,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("attempt");
 
+                    b.Property<int?>("CpuMillis")
+                        .HasColumnType("integer")
+                        .HasColumnName("cpu_millis");
+
                     b.Property<string>("Error")
                         .HasColumnType("text")
                         .HasColumnName("error");
@@ -263,6 +267,10 @@ namespace TaskFlow.Persistence.Migrations
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finished_at");
+
+                    b.Property<int?>("MemoryMiB")
+                        .HasColumnType("integer")
+                        .HasColumnName("memory_mib");
 
                     b.Property<int?>("Result")
                         .HasColumnType("integer")
@@ -1062,6 +1070,14 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("id");
 
+                    b.Property<int?>("DefaultCpuMillis")
+                        .HasColumnType("integer")
+                        .HasColumnName("default_cpu_millis");
+
+                    b.Property<int?>("DefaultMemoryMiB")
+                        .HasColumnType("integer")
+                        .HasColumnName("default_memory_mib");
+
                     b.Property<string>("Host")
                         .IsRequired()
                         .HasColumnType("text")
@@ -1070,6 +1086,14 @@ namespace TaskFlow.Persistence.Migrations
                     b.Property<DateTimeOffset>("LastSeenAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_seen_at");
+
+                    b.Property<int?>("MaxCpuMillis")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_cpu_millis");
+
+                    b.Property<int?>("MaxMemoryMiB")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_memory_mib");
 
                     b.PrimitiveCollection<Guid[]>("RunningJobIds")
                         .IsRequired()

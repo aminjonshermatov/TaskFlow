@@ -15,13 +15,14 @@ import {
 } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { Clock } from '@core/time/clock';
+import { coresOf } from '@entities/job/model/job-spec';
 import { NumberPipe } from '@shared/format/number.pipe';
 import { RelativeTimePipe } from '@shared/format/relative-time.pipe';
 import { TimeTitlePipe } from '@shared/format/time-title.pipe';
 import { type JobWorker, WorkersStore } from './workers.store';
 
-const BASE_COLUMNS = ['id', 'job', 'lastSeenAt'] as const;
-const WITH_HOST = ['id', 'host', 'job', 'lastSeenAt'] as const;
+const BASE_COLUMNS = ['id', 'job', 'limits', 'lastSeenAt'] as const;
+const WITH_HOST = ['id', 'host', 'job', 'limits', 'lastSeenAt'] as const;
 
 @Component({
   selector: 'tf-workers-page',
@@ -50,6 +51,8 @@ export default class WorkersPage {
   protected readonly now = toSignal(inject(Clock).now$, { initialValue: Date.now() });
 
   protected readonly columns = computed(() => (this.store.showHost() ? WITH_HOST : BASE_COLUMNS));
+
+  protected readonly coresOf = coresOf;
 
   protected readonly trackById = (_: number, worker: JobWorker): string => worker.id;
 }

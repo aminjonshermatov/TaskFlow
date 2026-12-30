@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.Extensions.Options;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Workers;
 
 namespace TaskFlow.Worker.Execution;
 
@@ -27,6 +28,8 @@ internal sealed class AttemptLimitsOptions
   public bool DefaultsFit => DefaultMemoryMiB <= MaxMemoryMiB && DefaultCpuMillis <= MaxCpuMillis;
 
   public AttemptLimits For(RunJob job) => new(job.MemoryMiB ?? DefaultMemoryMiB, job.CpuMillis ?? DefaultCpuMillis);
+
+  public WorkerLimits ToWorkerLimits() => new(DefaultMemoryMiB, MaxMemoryMiB, DefaultCpuMillis, MaxCpuMillis);
 
   public string? ProblemOf(AttemptLimits limits)
   {

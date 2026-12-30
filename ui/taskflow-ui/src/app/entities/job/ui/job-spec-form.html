@@ -122,24 +122,38 @@
         <span i18n="@@jobSpec.memory">Память, MiB</span>
         <input
           type="number"
-          [placeholder]="limitDefault"
+          [placeholder]="memoryPlaceholder()"
           [formField]="spec().memoryMiB"
-          [attr.aria-describedby]="id + '-memoryMiB-errors'"
+          [attr.aria-describedby]="id + '-memoryMiB-errors ' + id + '-memoryMiB-limit'"
         />
       </label>
       <tf-field-errors [field]="spec().memoryMiB" [id]="id + '-memoryMiB-errors'" />
+      @if (limits(); as limits) {
+        <tf-job-limit-note
+          [id]="id + '-memoryMiB-limit'"
+          [ceiling]="limits.memoryMiB.ceiling"
+          [value]="spec().memoryMiB().value()"
+        />
+      }
 
       <label class="tf-spec__field">
         <span i18n="@@jobSpec.cpu">CPU, ядра</span>
         <input
           type="number"
           [attr.step]="'any'"
-          [placeholder]="limitDefault"
+          [placeholder]="cpuPlaceholder()"
           [formField]="spec().cpuCores"
-          [attr.aria-describedby]="id + '-cpuCores-errors'"
+          [attr.aria-describedby]="id + '-cpuCores-errors ' + id + '-cpuCores-limit'"
         />
       </label>
       <tf-field-errors [field]="spec().cpuCores" [id]="id + '-cpuCores-errors'" />
+      @if (limits(); as limits) {
+        <tf-job-limit-note
+          [id]="id + '-cpuCores-limit'"
+          [ceiling]="limits.cpuCores.ceiling"
+          [value]="spec().cpuCores().value()"
+        />
+      }
     </section>
 
     <section class="tf-spec__card" [attr.aria-labelledby]="id + '-reliability'">

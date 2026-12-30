@@ -13,6 +13,7 @@ internal sealed class JobAttemptConfiguration : IEntityTypeConfiguration<JobAtte
 
     builder.HasKey(jobAttempt => new { jobAttempt.JobId, jobAttempt.Attempt });
     builder.HasOne<JobState>().WithMany(job => job.Attempts).HasForeignKey(attempt => attempt.JobId);
+    builder.Property(jobAttempt => jobAttempt.MemoryMiB).HasColumnName("memory_mib");
   }
 }
 
@@ -21,6 +22,9 @@ public sealed class JobAttempt
   public Guid JobId { get; set; }
   public int Attempt { get; set; }
   public string? WorkerId { get; set; }
+
+  public int? MemoryMiB { get; set; }
+  public int? CpuMillis { get; set; }
 
   public JobResult? Result { get; set; }
   public int? ExitCode { get; set; }

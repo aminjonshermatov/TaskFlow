@@ -5,7 +5,11 @@ import { Clock } from '@core/time/clock';
 import { FieldErrors } from '@shared/forms/field-errors';
 import { CodeEditor } from '@shared/ui/code-editor/code-editor';
 import { type JobSpecDraft, LIMIT_DEFAULT_TEXT, RETRY_REASONS } from '../model/job-spec';
+import { type LimitBounds, formatRange } from '../model/worker-limits';
+import { WorkerLimitsSource } from '../data/worker-limits-source';
+import { FORMAT_NUMBER } from '@shared/format/number';
 import { NumberPipe } from '@shared/format/number.pipe';
+import { JobLimitNote } from './job-limit-note';
 import { JobResourcesFields } from './job-resources-fields';
 import { JobParamsFields } from './job-params-fields';
 import { JobTagInput } from './job-tag-input';
@@ -18,6 +22,7 @@ let nextId = 0;
     CodeEditor,
     FieldErrors,
     FormField,
+    JobLimitNote,
     JobParamsFields,
     JobResourcesFields,
     JobTagInput,
@@ -34,7 +39,13 @@ export class JobSpecForm {
 
   protected readonly id = `tf-job-spec-${String(nextId++)}`;
   protected readonly reasons = RETRY_REASONS;
-  protected readonly limitDefault = LIMIT_DEFAULT_TEXT;
+  protected readonly limits = inject(WorkerLimitsSource).limits;
+  private readonly format = inject(FORMAT_NUMBER);
+
+  protected readonly memoryPlaceholder = computed(() =>
+    this.placeholderOf(this.limits()?.memoryMiB),
+  );
+  protected readonly cpuPlaceholder = computed(() => this.placeholderOf(this.limits()?.cpuCores));
 
   protected readonly errorCount = computed(() => {
     const state = this.spec()();
@@ -52,4 +63,12 @@ export class JobSpecForm {
     const startAt = this.spec().startAt().value();
     return startAt !== '' && Date.parse(startAt) <= this.now();
   });
+
+  constructor() {
+    inject(WorkerLimitsSource).refresh();
+  }
+
+  private placeholderOf(bounds: LimitBounds | undefined): string {
+    return bounds === undefined ? LIMIT_DEFAULT_TEXT : formatRange(bounds.byDefault, this.format);
+  }
 }

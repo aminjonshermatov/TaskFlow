@@ -6,6 +6,7 @@ import { Router, provideRouter, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 import { CONFIRM } from '@core/browser/confirm';
 import { APP_CONFIG } from '@core/config/app-config';
+import { provideWorkerLimitsStub } from '@entities/job/testing/worker-limits-stub';
 import { provideTaskFlowHttp } from '@core/http/provide-http';
 import { provideIcons } from '@core/icons/icons';
 import { Notifier } from '@core/notifications/notifier';
@@ -67,6 +68,7 @@ describe('TemplateEditorPage', () => {
         ),
         provideTaskFlowHttp(),
         provideHttpClientTesting(),
+        provideWorkerLimitsStub(),
         provideIcons(),
         {
           provide: APP_CONFIG,
