@@ -36,13 +36,17 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
 
     await bus.Publish(new WorkerHeartbeat(workerId, "node-a", before), Ct);
     var first = await WaitForRowAsync(workerId, w => true);
-    await bus.Publish(new WorkerHeartbeat(workerId, "node-b", before, 4, [jobId]), Ct);
+    await bus.Publish(new WorkerHeartbeat(workerId, "node-b", before, 4, [jobId], new WorkerLimits(1024, 8192, 1000, 4000)), Ct);
     var second = await WaitForRowAsync(workerId, w => w.RunningJobIds.Contains(jobId));
 
     Assert.Equal(("node-a", 1), (first.Host, first.Slots));
     Assert.Empty(first.RunningJobIds);
     Assert.True(first.LastSeenAt >= before);
     Assert.Equal(("node-b", 4), (second.Host, second.Slots));
+    Assert.Equal((null, null), (first.DefaultMemoryMiB, first.MaxCpuMillis));
+    Assert.Equal(
+      (1024, 8192, 1000, 4000),
+      (second.DefaultMemoryMiB, second.MaxMemoryMiB, second.DefaultCpuMillis, second.MaxCpuMillis));
     Assert.True(second.LastSeenAt >= first.LastSeenAt);
     await using var scope = Factory.Services.CreateAsyncScope();
     Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Workers.CountAsync(w => w.Id == workerId, Ct));
@@ -105,7 +109,7 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
     var prefix = NewWorkerId();
     var jobId = Guid.CreateVersion7();
     await UpsertAsync(new WorkerHeartbeat($"{prefix}-b", "node-2", now), now.AddSeconds(-1));
-    await UpsertAsync(new WorkerHeartbeat($"{prefix}-a", "node-1", now, 4, [jobId]), now.AddSeconds(-2));
+    await UpsertAsync(new WorkerHeartbeat($"{prefix}-a", "node-1", now, 4, [jobId], new WorkerLimits(512, 4096, 500, 2000)), now.AddSeconds(-2));
     await UpsertAsync(new WorkerHeartbeat($"{prefix}-c", "node-3", now), now.AddSeconds(-16));
 
     var workers = await coordinator.Client.GetFromJsonAsync<List<WorkerHttpResponse>>("/api/workers", Ct);
@@ -116,6 +120,8 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
     Assert.Equal(("node-1", 4, now.AddSeconds(-2)), (mine[0].Host, mine[0].Slots, mine[0].LastSeenAt));
     Assert.Equal([jobId], mine[0].RunningJobIds);
     Assert.Empty(mine[1].RunningJobIds);
+    Assert.Equal(new WorkerLimitsHttpResponse(512, 4096, 500, 2000), mine[0].Limits);
+    Assert.Null(mine[1].Limits);
     Assert.Equal(workers.Select(w => w.Id).Order(StringComparer.Ordinal), workers.Select(w => w.Id));
   }
 
@@ -161,7 +167,7 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
     Assert.Equal("array", schema.GetProperty("type").GetString());
     Assert.Equal("#/components/schemas/WorkerHttpResponse", schema.GetProperty("items").GetProperty("$ref").GetString());
     var properties = root.GetProperty("components").GetProperty("schemas").GetProperty("WorkerHttpResponse").GetProperty("properties");
-    Assert.Equal(["id", "host", "slots", "runningJobIds", "lastSeenAt"], properties.EnumerateObject().Select(p => p.Name));
+    Assert.Equal(["id", "host", "slots", "runningJobIds", "limits", "lastSeenAt"], properties.EnumerateObject().Select(p => p.Name));
   }
 
   private static DateTimeOffset Now()

@@ -102,7 +102,9 @@ internal sealed partial class RunJobConsumer(
     var inputs = decision?.Inputs ?? [];
     async Task StartedAsync()
     {
-      await ctx.Publish(new JobStarted(job.JobId, job.Attempt, worker.Id, timeProvider.GetUtcNow()), ct);
+      await ctx.Publish(
+        new JobStarted(job.JobId, job.Attempt, worker.Id, timeProvider.GetUtcNow(), limits.MemoryMiB, limits.CpuMillis),
+        ct);
       LogJobStarted();
     }
     if (inputs.Count == 0)

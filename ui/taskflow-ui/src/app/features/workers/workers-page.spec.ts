@@ -45,6 +45,12 @@ describe('WorkersPage', () => {
         host: 'w1',
         slots: 4,
         runningJobIds: ['job-1', 'job-2'],
+        limits: {
+          defaultMemoryMiB: 512,
+          maxMemoryMiB: 800,
+          defaultCpuMillis: 1000,
+          maxCpuMillis: 4000,
+        },
         lastSeenAt: new Date().toISOString(),
       },
       {
@@ -52,6 +58,7 @@ describe('WorkersPage', () => {
         host: 'w2',
         slots: 4,
         runningJobIds: [],
+        limits: null,
         lastSeenAt: new Date().toISOString(),
       },
     ]);
@@ -61,11 +68,17 @@ describe('WorkersPage', () => {
     const headers = Array.from(element.querySelectorAll('th'), (th) =>
       [...th.classList].find((name) => name.startsWith('mat-column-')),
     );
-    expect(headers).toEqual(['mat-column-id', 'mat-column-job', 'mat-column-lastSeenAt']);
+    expect(headers).toEqual([
+      'mat-column-id',
+      'mat-column-job',
+      'mat-column-limits',
+      'mat-column-lastSeenAt',
+    ]);
     expect(element.querySelectorAll('tr[mat-row]')).toHaveLength(2);
     expect(element.querySelector('a[href="/jobs/job-1"]')).not.toBeNull();
     expect(element.querySelector('a[href="/jobs/job-2"]')).not.toBeNull();
     expect(element.querySelectorAll('.tf-workers__idle')).toHaveLength(1);
+    expect(element.querySelectorAll('.tf-workers__limits')).toHaveLength(1);
   });
 
   it('says there are no workers, and shows a retry when the coordinator is unreachable', async () => {

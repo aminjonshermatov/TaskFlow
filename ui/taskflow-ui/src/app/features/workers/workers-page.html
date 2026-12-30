@@ -45,6 +45,28 @@
       </td>
     </ng-container>
 
+    <ng-container matColumnDef="limits">
+      <th mat-header-cell *matHeaderCellDef i18n="@@workers.column.limits">
+        Лимиты: по умолчанию / максимум
+      </th>
+      <td mat-cell *matCellDef="let worker">
+        @if (worker.limits; as limits) {
+          <div class="tf-workers__limits">
+            <span i18n="@@workers.limits.memory"
+              >{{ limits.defaultMemoryMiB | tfNumber }} /
+              {{ limits.maxMemoryMiB | tfNumber }} MiB</span
+            >
+            <span i18n="@@workers.limits.cpu"
+              >{{ coresOf(limits.defaultCpuMillis) | tfNumber }} /
+              {{ coresOf(limits.maxCpuMillis) | tfNumber }} CPU</span
+            >
+          </div>
+        } @else {
+          —
+        }
+      </td>
+    </ng-container>
+
     <ng-container matColumnDef="lastSeenAt">
       <th mat-header-cell *matHeaderCellDef i18n="@@workers.column.lastSeen">На связи</th>
       <td mat-cell *matCellDef="let worker" [attr.title]="worker.lastSeenAt | timeTitle">

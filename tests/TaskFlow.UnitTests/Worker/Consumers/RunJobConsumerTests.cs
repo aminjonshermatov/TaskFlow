@@ -54,7 +54,7 @@ public sealed class RunJobConsumerTests
     var started = Assert.Single(Published<JobStarted>(harness));
     var finished = Assert.Single(Published<JobFinished>(harness));
 
-    Assert.Equal(new JobStarted(jobId, Attempt, WorkerId, startedAt), started);
+    Assert.Equal(new JobStarted(jobId, Attempt, WorkerId, startedAt, MemoryMiB: 1024, CpuMillis: 1000), started);
     Assert.Equal(
       new JobFinished(jobId, Attempt, WorkerId, JobResult.Succeeded, ExitCode: 0, Error: null, startedAt + RunDuration),
       finished);
@@ -89,6 +89,8 @@ public sealed class RunJobConsumerTests
     await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds, MemoryMiB: 8192, CpuMillis: 250));
 
     Assert.Equal(new AttemptLimits(8192, 250), Assert.Single(runner.Requests).Limits);
+    var started = Assert.Single(Published<JobStarted>(harness));
+    Assert.Equal((8192, 250), (started.MemoryMiB, started.CpuMillis));
   }
 
   [Theory]

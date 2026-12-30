@@ -12,7 +12,9 @@ function sameAttempt(a: JobAttempt, b: JobAttempt): boolean {
     a.exitCode === b.exitCode &&
     a.error === b.error &&
     a.startedAt === b.startedAt &&
-    a.finishedAt === b.finishedAt
+    a.finishedAt === b.finishedAt &&
+    a.memoryMiB === b.memoryMiB &&
+    a.cpuMillis === b.cpuMillis
   );
 }
 
@@ -31,6 +33,13 @@ export function mergeAttempts(
     merged.length === current.length &&
     merged.every((attempt, index) => attempt === current[index]);
   return unchanged ? current : merged;
+}
+
+export function appliedLimits(
+  attempts: readonly JobAttempt[],
+): Pick<JobAttempt, 'memoryMiB' | 'cpuMillis'> {
+  const last = attempts.filter((attempt) => attempt.memoryMiB !== null).at(-1);
+  return { memoryMiB: last?.memoryMiB ?? null, cpuMillis: last?.cpuMillis ?? null };
 }
 
 export function mismatchedAttempt(

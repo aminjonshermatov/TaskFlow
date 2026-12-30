@@ -1,4 +1,4 @@
-import { ApplicationRef, Component } from '@angular/core';
+import { ApplicationRef, Component, type WritableSignal, signal } from '@angular/core';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { DeferBlockBehavior, TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
@@ -10,7 +10,7 @@ import { provideIcons } from '@core/icons/icons';
 import { Notifier } from '@core/notifications/notifier';
 import { Clock } from '@core/time/clock';
 import { JobsStore } from '@entities/job/data/jobs.store';
-import { serverFieldMessage } from '@entities/job/model/job-spec';
+import { LIMIT_DEFAULT_TEXT, serverFieldMessage } from '@entities/job/model/job-spec';
 import { FORMAT_NUMBER } from '@shared/format/number';
 import {
   DEFAULT_COMMAND_TEMPLATE,
@@ -19,6 +19,8 @@ import {
   EDITOR_SETTINGS_STORAGE,
   EditorSettings,
 } from '@shared/ui/code-editor/editor-settings';
+import { provideWorkerLimitsStub } from '@entities/job/testing/worker-limits-stub';
+import type { WorkerLimits } from '@entities/job/model/worker-limits';
 import { jobFixture } from '@entities/job/testing/job-fixtures';
 import type NewJobPage from './new-job-page';
 import {
@@ -43,6 +45,7 @@ const JOB_ID = '0194f3a2-0000-7000-8000-0000000000aa';
 
 describe('NewJobPage', () => {
   let backend: HttpTestingController;
+  let limits: WritableSignal<WorkerLimits | null>;
   let confirm: ReturnType<typeof vi.fn<(message: string) => boolean>>;
   let notifier: { error: ReturnType<typeof vi.fn> };
   let settingsStorage: Map<string, string>;
@@ -54,6 +57,7 @@ describe('NewJobPage', () => {
     notifier = { error: vi.fn() };
     settingsStorage = new Map([[EDITOR_SETTINGS_KEY, '{"template":""}']]);
     uploading = new Subject();
+    limits = signal(null);
     upload = vi.fn(() => uploading);
     TestBed.configureTestingModule({
       deferBlockBehavior: DeferBlockBehavior.Manual,
@@ -68,6 +72,7 @@ describe('NewJobPage', () => {
         ),
         provideTaskFlowHttp(),
         provideHttpClientTesting(),
+        provideWorkerLimitsStub(limits),
         provideIcons(),
         {
           provide: APP_CONFIG,
@@ -462,6 +467,39 @@ describe('NewJobPage', () => {
     expect(submitRequest().request.body).toMatchObject({
       retry: { maxAttempts: 5, retryOn: ['lost'], backoffSeconds: 10 },
     });
+  });
+
+  it('shows the limits of the workers and warns above their ceiling without blocking', async () => {
+    const { setNumber, settle, typeCommand, clickCreate } = await open();
+    const placeholders = (): (string | undefined)[] =>
+      Array.from(
+        pageElement().querySelectorAll<HTMLInputElement>('input[type="number"]'),
+        (input) => input.placeholder,
+      ).slice(1, 3);
+    const notes = (): number => pageElement().querySelectorAll('tf-job-limit-note').length;
+    const warning = (kind: string): Element | null =>
+      pageElement().querySelector(`.tf-job-limit-note__warning--${kind}`);
+    expect(placeholders()).toEqual([LIMIT_DEFAULT_TEXT, LIMIT_DEFAULT_TEXT]);
+    expect(notes()).toBe(0);
+
+    limits.set({
+      memoryMiB: { byDefault: { min: 512, max: 512 }, ceiling: { min: 600, max: 800 } },
+      cpuCores: { byDefault: { min: 1, max: 2 }, ceiling: { min: 4, max: 4 } },
+    });
+    await settle();
+    expect(placeholders()).toEqual(['512', '1–2']);
+    expect(notes()).toBe(2);
+    expect(warning('some') ?? warning('all')).toBeNull();
+
+    await typeCommand('make');
+    await setNumber(1, '700');
+    expect(warning('some')).not.toBeNull();
+    await setNumber(1, '900');
+    expect(warning('some')).toBeNull();
+    expect(warning('all')).not.toBeNull();
+
+    clickCreate();
+    expect(submitRequest().request.body).toMatchObject({ memoryMiB: 900 });
   });
 
   it('sends the limits typed in the form and leaves out a cleared one', async () => {

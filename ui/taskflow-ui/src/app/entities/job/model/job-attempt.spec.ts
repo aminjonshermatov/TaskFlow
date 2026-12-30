@@ -1,5 +1,5 @@
 import { jobFixture } from '../testing/job-fixtures';
-import { type JobAttempt, mergeAttempts, mismatchedAttempt } from './job-attempt';
+import { type JobAttempt, appliedLimits, mergeAttempts, mismatchedAttempt } from './job-attempt';
 
 function attempt(overrides: Partial<JobAttempt> = {}): JobAttempt {
   return {
@@ -10,11 +10,22 @@ function attempt(overrides: Partial<JobAttempt> = {}): JobAttempt {
     error: null,
     startedAt: null,
     finishedAt: null,
+    memoryMiB: null,
+    cpuMillis: null,
     ...overrides,
   };
 }
 
 describe('job attempts', () => {
+  it('takes the applied limits from the last attempt that started', () => {
+    const started = attempt({ memoryMiB: 1024, cpuMillis: 1000 });
+    const waiting = attempt({ attempt: 2 });
+
+    expect(appliedLimits([started, waiting])).toEqual({ memoryMiB: 1024, cpuMillis: 1000 });
+    expect(appliedLimits([waiting])).toEqual({ memoryMiB: null, cpuMillis: null });
+    expect(mergeAttempts([waiting], [{ ...waiting, memoryMiB: 512 }])[0]?.memoryMiB).toBe(512);
+  });
+
   it('keeps the same array when nothing changed', () => {
     const current = [attempt(), attempt({ attempt: 2 })];
 

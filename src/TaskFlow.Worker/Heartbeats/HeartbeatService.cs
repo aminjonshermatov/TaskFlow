@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 
 using TaskFlow.Contracts.Workers;
 using TaskFlow.Worker.Cancellation;
+using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Hosting;
 using TaskFlow.Worker.Protocol;
 
@@ -15,6 +16,7 @@ internal sealed partial class HeartbeatService(
   JobCancellationRegistry jobs,
   IOptions<HeartbeatOptions> options,
   IOptions<WorkerSlotsOptions> slots,
+  IOptions<AttemptLimitsOptions> limits,
   TimeProvider timeProvider,
   ILogger<HeartbeatService> logger) : BackgroundService
 {
@@ -41,7 +43,7 @@ internal sealed partial class HeartbeatService(
   {
     using var timeout = new CancellationTokenSource(_interval, timeProvider);
     using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
-    var heartbeat = new WorkerHeartbeat(worker.Id, _host, timeProvider.GetUtcNow(), slots.Value.Slots, jobs.RunningJobIds);
+    var heartbeat = new WorkerHeartbeat(worker.Id, _host, timeProvider.GetUtcNow(), slots.Value.Slots, jobs.RunningJobIds, limits.Value.ToWorkerLimits());
     try
     {
       await bus.Publish(heartbeat, context => context.TimeToLive = _interval, linked.Token);

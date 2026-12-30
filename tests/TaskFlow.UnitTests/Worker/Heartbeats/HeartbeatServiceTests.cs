@@ -10,6 +10,7 @@ using Microsoft.Extensions.Time.Testing;
 
 using TaskFlow.Contracts.Workers;
 using TaskFlow.Worker.Cancellation;
+using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Heartbeats;
 using TaskFlow.Worker.Hosting;
 using TaskFlow.Worker.Protocol;
@@ -48,7 +49,7 @@ public sealed class HeartbeatServiceTests
   }
 
   [Fact]
-  public async Task Reports_the_slots_and_the_jobs_running_on_the_worker()
+  public async Task Reports_the_slots_the_limits_and_the_jobs_running_on_the_worker()
   {
     await using var provider = BuildProvider(out var time);
     var harness = await StartHarnessAsync(provider);
@@ -69,6 +70,7 @@ public sealed class HeartbeatServiceTests
 
     var heartbeats = Heartbeats(harness);
     Assert.All(heartbeats, h => Assert.Equal(3, h.Slots));
+    Assert.All(heartbeats, h => Assert.Equal(new WorkerLimits(700, 8192, 1000, 4000), h.Limits));
     Assert.Equal([[], [jobId, neighbourId], [neighbourId]], heartbeats.Select(h => h.RunningJobIds ?? []));
   }
 
@@ -159,6 +161,7 @@ public sealed class HeartbeatServiceTests
       .AddSingleton<TimeProvider>(time)
       .AddJobCancellation()
       .AddWorkerSlots()
+      .Configure<AttemptLimitsOptions>(limits => limits.DefaultMemoryMiB = 700)
       .AddWorkerHeartbeat()
       .BuildServiceProvider(validateScopes: true);
   }

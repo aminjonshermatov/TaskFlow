@@ -361,6 +361,8 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   {
     var attempt = CurrentAttempt(job);
     attempt.WorkerId ??= started.WorkerId;
+    attempt.MemoryMiB ??= started.MemoryMiB;
+    attempt.CpuMillis ??= started.CpuMillis;
     if (attempt.StartedAt is null)
     {
       attempt.StartedAt = started.StartedAt;

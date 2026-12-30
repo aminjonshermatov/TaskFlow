@@ -25,6 +25,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.tf-workers__limits {
+  display: flex;
+  flex-direction: column;
+  padding-block: 0.5rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .tf-workers__table {
-  max-width: 64rem;
+  max-width: 76rem;
 }

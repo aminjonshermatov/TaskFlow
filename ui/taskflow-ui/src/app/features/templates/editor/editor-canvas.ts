@@ -12,6 +12,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { isCtrlShortcut } from '@shared/keyboard/shortcut';
 import { NODE_HEIGHT, NODE_WIDTH, edgePath } from '@entities/run/model/run-layout';
 import type { NodePosition } from '@entities/template/model/template';
 import { nodeLabel, wheelFactor, zoomAround } from '@entities/run/ui/run-graph';
@@ -494,7 +495,7 @@ export class EditorCanvas {
   }
 
   protected keyOnCanvas(event: KeyboardEvent): void {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    if (isCtrlShortcut(event, 'a')) {
       event.preventDefault();
       this.choose.emit(selectionOf(this.tasks().map((task) => task.id)));
       return;

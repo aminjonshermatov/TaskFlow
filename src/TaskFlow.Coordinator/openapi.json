@@ -2550,7 +2550,9 @@
           "exitCode",
           "error",
           "startedAt",
-          "finishedAt"
+          "finishedAt",
+          "memoryMiB",
+          "cpuMillis"
         ],
         "type": "object",
         "properties": {
@@ -2605,6 +2607,20 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "memoryMiB": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "cpuMillis": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -4592,6 +4608,7 @@
           "host",
           "slots",
           "runningJobIds",
+          "limits",
           "lastSeenAt"
         ],
         "type": "object",
@@ -4613,9 +4630,46 @@
               "format": "uuid"
             }
           },
+          "limits": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WorkerLimitsHttpResponse"
+              }
+            ]
+          },
           "lastSeenAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "WorkerLimitsHttpResponse": {
+        "required": [
+          "defaultMemoryMiB",
+          "maxMemoryMiB",
+          "defaultCpuMillis",
+          "maxCpuMillis"
+        ],
+        "type": "object",
+        "properties": {
+          "defaultMemoryMiB": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxMemoryMiB": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "defaultCpuMillis": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxCpuMillis": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       }

@@ -17,6 +17,7 @@ function worker(id: string, overrides: Partial<JobWorker> = {}): JobWorker {
     host: id,
     slots: 4,
     runningJobIds: [],
+    limits: null,
     lastSeenAt: '2026-12-22T10:00:00Z',
     ...overrides,
   };

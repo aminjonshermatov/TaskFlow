@@ -81,6 +81,7 @@ public sealed class JobStateMachineTests
     var attempt = Assert.Single(job.Attempts);
     Assert.Equal(WorkerId, attempt.WorkerId);
     Assert.Equal(startedAt, attempt.StartedAt);
+    Assert.Equal((1024, 1500), (attempt.MemoryMiB, attempt.CpuMillis));
     Assert.Null(attempt.Result);
   }
 
@@ -1118,7 +1119,7 @@ public sealed class JobStateMachineTests
     [.. harness.Harness.Published.Select<CancelJob>(x => x.Context.Message.JobId == jobId, Ct).Select(x => x.Context.Message)];
 
   private static JobStarted Started(Guid jobId, int attempt, DateTimeOffset? startedAt = null) =>
-    new(jobId, attempt, WorkerId, startedAt ?? DateTimeOffset.UnixEpoch);
+    new(jobId, attempt, WorkerId, startedAt ?? DateTimeOffset.UnixEpoch, MemoryMiB: 1024, CpuMillis: 1500);
 
   private static JobFinished Finished(JobStateMachineHarness harness, Guid jobId, int attempt, JobResult result) =>
     new(jobId, attempt, WorkerId, result, ExitCode: 0, Error: null, FinishedAt: harness.Time.GetUtcNow());
