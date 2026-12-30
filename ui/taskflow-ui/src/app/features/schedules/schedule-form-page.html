@@ -146,16 +146,18 @@
           />
           <span i18n="@@scheduleForm.kind.job">job</span>
         </label>
-        <label>
-          <input
-            type="radio"
-            name="kind"
-            value="run"
-            [checked]="kind() === 'run'"
-            (change)="kind.set('run')"
-          />
-          <span i18n="@@scheduleForm.kind.run">run</span>
-        </label>
+        @if (storedRun()) {
+          <label>
+            <input
+              type="radio"
+              name="kind"
+              value="run"
+              [checked]="kind() === 'run'"
+              (change)="kind.set('run')"
+            />
+            <span i18n="@@scheduleForm.kind.run">run</span>
+          </label>
+        }
         <label>
           <input
             type="radio"

@@ -501,6 +501,11 @@ export class EditorCanvas {
     }
     if (event.key === 'Escape' && this.selection() !== null) {
       this.choose.emit(null);
+      return;
+    }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && this.selection() !== null) {
+      event.preventDefault();
+      this.remove.emit();
     }
   }
 

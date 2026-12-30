@@ -146,6 +146,7 @@ export default class ScheduleFormPage {
     }
     return this.trigger() === null && (this.template() ?? '') !== '' ? 'template' : 'job';
   });
+  protected readonly storedRun = computed(() => this.trigger()?.kind === 'run');
   protected readonly templateChoice = linkedSignal<TemplateChoice>(() => {
     const stored = this.trigger()?.template;
     return stored == null
