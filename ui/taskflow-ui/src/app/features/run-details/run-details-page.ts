@@ -3,7 +3,7 @@ import { Component, DestroyRef, computed, effect, inject, input, signal } from '
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { titleFromPage } from '@core/routing/app-title-strategy';
 import { shortJobId } from '@entities/job/model/job';
 import { JobCard } from '@entities/job/ui/job-card/job-card';
@@ -27,6 +27,7 @@ const EXPANDED_CLASS = 'tf-run-expanded';
     MatButton,
     MatIcon,
     MatIconButton,
+    RouterLink,
     RunGraph,
     RunTaskDeps,
   ],
@@ -51,6 +52,14 @@ const EXPANDED_CLASS = 'tf-run-expanded';
           {{ run.name ?? shortId(run.id) }}
         </h1>
         <tf-job-status-chip [status]="run.status" />
+        @if (run.triggerId; as triggerId) {
+          <a
+            class="tf-run-details__trigger"
+            [routerLink]="['/schedules', triggerId]"
+            i18n="@@runDetails.openTrigger"
+            >Расписание</a
+          >
+        }
       } @else {
         <h1 class="tf-page-title" i18n="@@runDetails.title">Run</h1>
       }
@@ -132,6 +141,11 @@ const EXPANDED_CLASS = 'tf-run-expanded';
       align-items: center;
       gap: 0.5rem;
       margin-bottom: 1rem;
+    }
+
+    .tf-run-details__trigger {
+      color: var(--mat-sys-tertiary);
+      font: var(--mat-sys-label-large);
     }
 
     .tf-run-details__header .tf-page-title {

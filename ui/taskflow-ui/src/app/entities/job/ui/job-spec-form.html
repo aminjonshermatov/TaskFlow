@@ -71,37 +71,39 @@
     <section class="tf-spec__card" [attr.aria-labelledby]="id + '-start'">
       <h2 class="tf-spec__title" [id]="id + '-start'" i18n="@@jobSpec.start">Запуск</h2>
 
-      <div
-        class="tf-spec__choice"
-        role="radiogroup"
-        i18n-aria-label="@@jobSpec.startMode"
-        aria-label="Когда запустить"
-      >
-        <label>
-          <input type="radio" value="now" [formField]="spec().startMode" />
-          <span i18n="@@jobSpec.startMode.now">Сразу</span>
-        </label>
-        <label>
-          <input type="radio" value="at" [formField]="spec().startMode" />
-          <span i18n="@@jobSpec.startMode.at">В заданное время</span>
-        </label>
-      </div>
+      @if (withStartTime()) {
+        <div
+          class="tf-spec__choice"
+          role="radiogroup"
+          i18n-aria-label="@@jobSpec.startMode"
+          aria-label="Когда запустить"
+        >
+          <label>
+            <input type="radio" value="now" [formField]="spec().startMode" />
+            <span i18n="@@jobSpec.startMode.now">Сразу</span>
+          </label>
+          <label>
+            <input type="radio" value="at" [formField]="spec().startMode" />
+            <span i18n="@@jobSpec.startMode.at">В заданное время</span>
+          </label>
+        </div>
 
-      @if (startsAt()) {
-        <label class="tf-spec__field">
-          <span i18n="@@jobSpec.startAt">Дата и время (местное)</span>
-          <input
-            type="datetime-local"
-            step="1"
-            [formField]="spec().startAt"
-            [attr.aria-describedby]="id + '-startAt-errors'"
-          />
-        </label>
-        <tf-field-errors [field]="spec().startAt" [id]="id + '-startAt-errors'" />
-        @if (startAtInPast()) {
-          <p class="tf-spec__hint" i18n="@@jobSpec.startAt.past">
-            Это время уже прошло — job запустится сразу.
-          </p>
+        @if (startsAt()) {
+          <label class="tf-spec__field">
+            <span i18n="@@jobSpec.startAt">Дата и время (местное)</span>
+            <input
+              type="datetime-local"
+              step="1"
+              [formField]="spec().startAt"
+              [attr.aria-describedby]="id + '-startAt-errors'"
+            />
+          </label>
+          <tf-field-errors [field]="spec().startAt" [id]="id + '-startAt-errors'" />
+          @if (startAtInPast()) {
+            <p class="tf-spec__hint" i18n="@@jobSpec.startAt.past">
+              Это время уже прошло — job запустится сразу.
+            </p>
+          }
         }
       }
 

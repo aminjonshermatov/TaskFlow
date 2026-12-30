@@ -18,6 +18,28 @@ public sealed record TriggerHttpRequest(
   SubmitJobHttpRequest? Job = null,
   SubmitRunHttpRequest? Run = null)
 {
+  public static bool TryParseSchedule(
+    string? cron,
+    string? timeZone,
+    Dictionary<string, string[]> errors,
+    [NotNullWhen(true)] out TriggerSchedule? schedule)
+  {
+    ArgumentNullException.ThrowIfNull(errors);
+    if (TriggerSchedule.TryParse(cron, timeZone, out schedule, out var cronError, out var zoneError))
+    {
+      return true;
+    }
+    if (cronError is not null)
+    {
+      errors["Cron"] = [cronError];
+    }
+    if (zoneError is not null)
+    {
+      errors["TimeZone"] = [zoneError];
+    }
+    return false;
+  }
+
   public static bool TryValidate(
     TriggerHttpRequest request,
     [NotNullWhen(true)] out TriggerSchedule? schedule,
@@ -29,17 +51,7 @@ public sealed record TriggerHttpRequest(
       errors["Name"] = [nameError];
     }
 
-    if (!TriggerSchedule.TryParse(request.Cron, request.TimeZone, out schedule, out var cronError, out var zoneError))
-    {
-      if (cronError is not null)
-      {
-        errors["Cron"] = [cronError];
-      }
-      if (zoneError is not null)
-      {
-        errors["TimeZone"] = [zoneError];
-      }
-    }
+    TryParseSchedule(request.Cron, request.TimeZone, errors, out schedule);
 
     if (request.Overlap is { } overlap && !TriggerOverlap.All.Contains(overlap))
     {
@@ -147,5 +159,9 @@ public sealed record TriggerFireHttpResponse(
   internal static TriggerFireHttpResponse From(TriggerFire fire) =>
     new(fire.Id, fire.ScheduledAt, fire.FiredAt, fire.Outcome, fire.JobId, fire.RunId, fire.Missed, fire.Error);
 }
+
+public sealed record TriggerPreviewHttpRequest(string Cron, string? TimeZone = null);
+
+public sealed record TriggerPreviewHttpResponse(IReadOnlyList<DateTimeOffset> NextFires);
 
 public sealed record TriggerFirePageHttpResponse(IReadOnlyList<TriggerFireHttpResponse> Items, Guid? NextAfter);

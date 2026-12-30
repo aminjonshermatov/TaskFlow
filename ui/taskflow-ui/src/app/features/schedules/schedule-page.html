@@ -1,0 +1,165 @@
+@if (store.notFound()) {
+  <p class="tf-schedule__message" role="status" i18n="@@schedule.notFound">
+    Расписание не найдено.
+  </p>
+} @else if (store.error(); as error) {
+  <tf-error-text [error]="error" />
+} @else if (store.trigger(); as trigger) {
+  <header class="tf-schedule__header">
+    <h1 class="tf-page-title">{{ trigger.name ?? trigger.cron }}</h1>
+    @if (trigger.paused) {
+      <span class="tf-schedule__state tf-schedule__state--paused" i18n="@@schedule.paused"
+        >на паузе</span
+      >
+    }
+    <span class="tf-schedule__spacer"></span>
+    <button
+      matButton="outlined"
+      type="button"
+      class="tf-schedule__toggle"
+      [disabled]="store.busy()"
+      (click)="store.setPaused(!trigger.paused)"
+    >
+      @if (trigger.paused) {
+        <ng-container i18n="@@schedule.resume">Возобновить</ng-container>
+      } @else {
+        <ng-container i18n="@@schedule.pause">Пауза</ng-container>
+      }
+    </button>
+    <a matButton="outlined" [routerLink]="['/schedules', trigger.id, 'edit']" i18n="@@schedule.edit"
+      >Изменить</a
+    >
+    <button
+      matButton
+      type="button"
+      class="tf-schedule__delete"
+      [disabled]="store.busy()"
+      (click)="remove()"
+      i18n="@@schedule.delete"
+    >
+      Удалить
+    </button>
+  </header>
+
+  @if (store.actionError(); as error) {
+    <p class="tf-schedule__problem" role="alert"><tf-error-text [error]="error" /></p>
+  }
+
+  <dl class="tf-schedule__fields">
+    <dt i18n="@@schedule.cron">Cron</dt>
+    <dd>
+      <code class="tf-mono">{{ trigger.cron }}</code> · {{ trigger.timeZone }}
+    </dd>
+    <dt i18n="@@schedule.overlap">Если прошлый запуск идёт</dt>
+    <dd>
+      @if (trigger.overlap === 'allow') {
+        <ng-container i18n="@@schedule.overlap.allow">запустить ещё один</ng-container>
+      } @else {
+        <ng-container i18n="@@schedule.overlap.skip">пропустить</ng-container>
+      }
+    </dd>
+    @if (launches(); as launch) {
+      <dt i18n="@@schedule.launches">Запускает</dt>
+      <dd>
+        @if (launch.kind === 'run') {
+          <span i18n="@@schedule.launchesRun"
+            >run {{ launch.name ?? '' }} · задач: {{ launch.tasks | tfNumber }}</span
+          >
+        } @else {
+          <code class="tf-mono tf-schedule__command">{{ launch.command }}</code>
+        }
+      </dd>
+    }
+    <dt i18n="@@schedule.next">Ближайшие запуски</dt>
+    <dd>
+      @if (trigger.nextFires.length === 0) {
+        <span class="tf-schedule__muted" i18n="@@schedule.none">нет — расписание на паузе</span>
+      } @else {
+        <ol class="tf-schedule__next">
+          @for (fire of trigger.nextFires; track fire) {
+            <li [title]="fire | timeTitle">{{ fire | dateTime }}</li>
+          }
+        </ol>
+      }
+    </dd>
+  </dl>
+
+  <section class="tf-schedule__history" [attr.aria-labelledby]="ids.history">
+    <h2 [id]="ids.history" class="tf-schedule__title" i18n="@@schedule.history">
+      История срабатываний
+    </h2>
+    @if (fires().length === 0) {
+      <p class="tf-schedule__muted" i18n="@@schedule.noFires">Срабатываний ещё не было.</p>
+    } @else {
+      <div
+        class="tf-schedule__table"
+        role="table"
+        i18n-aria-label="@@schedule.historyTable"
+        aria-label="История срабатываний"
+      >
+        <div class="tf-schedule__row tf-schedule__row--head" role="row">
+          <span role="columnheader" i18n="@@schedule.column.scheduled">По расписанию</span>
+          <span role="columnheader" i18n="@@schedule.column.fired">Сработал</span>
+          <span role="columnheader" i18n="@@schedule.column.outcome">Исход</span>
+          <span role="columnheader" i18n="@@schedule.column.launch">Запуск</span>
+        </div>
+        @for (fire of fires(); track fire.id) {
+          <div class="tf-schedule__row" role="row">
+            <span role="cell" [title]="fire.scheduledAt | timeTitle">{{
+              fire.scheduledAt | dateTime
+            }}</span>
+            <span role="cell" [title]="fire.firedAt | timeTitle">{{
+              fire.firedAt | dateTime
+            }}</span>
+            <span role="cell">
+              <span class="tf-schedule__outcome" [class]="'tf-schedule__outcome--' + fire.outcome">
+                @switch (fire.outcome) {
+                  @case ('created') {
+                    <ng-container i18n="@@schedule.outcome.created">запущен</ng-container>
+                  }
+                  @case ('skipped_overlap') {
+                    <ng-container i18n="@@schedule.outcome.skipped"
+                      >пропущен: прошлый ещё идёт</ng-container
+                    >
+                  }
+                  @default {
+                    <ng-container i18n="@@schedule.outcome.failed">ошибка</ng-container>
+                  }
+                }
+              </span>
+              @if (fire.missed > 0) {
+                <span class="tf-schedule__missed" i18n="@@schedule.missed">{fire.missed, plural,
+                  one {и ещё {{ fire.missed | tfNumber }} пропущенный}
+                  other {и ещё {{ fire.missed | tfNumber }} пропущенных}
+                }</span>
+              }
+            </span>
+            <span role="cell" class="tf-schedule__launch">
+              @if (fire.jobId; as jobId) {
+                <a class="tf-mono" [routerLink]="['/jobs', jobId]">{{ shortId(jobId) }}</a>
+              } @else if (fire.runId; as runId) {
+                <a class="tf-mono" [routerLink]="['/runs', runId]">{{ shortId(runId) }}</a>
+              } @else if (fire.error; as error) {
+                <span class="tf-schedule__error" lang="en">{{ error }}</span>
+              }
+            </span>
+          </div>
+        }
+      </div>
+      @if (store.nextAfter()) {
+        <button
+          matButton
+          type="button"
+          class="tf-schedule__more"
+          [disabled]="store.loadingMore()"
+          (click)="store.loadMore()"
+          i18n="@@schedule.more"
+        >
+          Показать ещё
+        </button>
+      }
+    }
+  </section>
+} @else {
+  <p class="tf-schedule__muted" role="status" i18n="@@schedule.loading">Загружаем расписание…</p>
+}

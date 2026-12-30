@@ -1,0 +1,217 @@
+@let state = loaded();
+<h1 class="tf-page-title">
+  @if (id()) {
+    <ng-container i18n="@@scheduleForm.editTitle">Изменить расписание</ng-container>
+  } @else {
+    <ng-container i18n="@@scheduleForm.newTitle">Новое расписание</ng-container>
+  }
+</h1>
+
+@if (state.kind === 'loading') {
+  <p class="tf-schedule-form__hint" role="status" i18n="@@scheduleForm.loading">
+    Загружаем расписание…
+  </p>
+} @else if (state.kind === 'failed') {
+  <div class="tf-schedule-form__problem" role="alert">
+    <tf-error-text [error]="state.error" />
+    <a matButton routerLink="/schedules" i18n="@@scheduleForm.backToList">К списку</a>
+  </div>
+} @else {
+  <form class="tf-schedule-form" novalidate (submit)="$event.preventDefault(); save()">
+    <section class="tf-schedule-form__schedule" [attr.aria-labelledby]="ids.when">
+      <h2 [id]="ids.when" class="tf-schedule-form__title" i18n="@@scheduleForm.when">Когда</h2>
+      <label class="tf-schedule-form__field">
+        <span i18n="@@scheduleForm.name">Имя (необязательно)</span>
+        <input type="text" maxlength="200" [value]="name()" (input)="onText($event, 'name')" />
+      </label>
+      @for (message of messages().name; track $index) {
+        <p class="tf-schedule-form__error" role="alert">{{ message }}</p>
+      }
+
+      <div class="tf-schedule-form__pair">
+        <label class="tf-schedule-form__field tf-schedule-form__field--cron">
+          <span i18n="@@scheduleForm.cron">Cron: минута час день месяц день недели</span>
+          <input
+            type="text"
+            class="tf-mono"
+            spellcheck="false"
+            [attr.aria-describedby]="ids.cron_errors"
+            [class.tf-schedule-form__input--invalid]="
+              cronError() !== null || messages().cron.length > 0
+            "
+            [attr.aria-invalid]="cronError() !== null"
+            [value]="cron()"
+            (input)="onText($event, 'cron')"
+          />
+        </label>
+        <label class="tf-schedule-form__field">
+          <span i18n="@@scheduleForm.timeZone">Часовой пояс (IANA)</span>
+          <input
+            type="text"
+            [attr.list]="ids.zones"
+            spellcheck="false"
+            [class.tf-schedule-form__input--invalid]="
+              timeZoneError() !== null || messages().timeZone.length > 0
+            "
+            [attr.aria-invalid]="timeZoneError() !== null"
+            [value]="timeZone()"
+            (input)="onText($event, 'timeZone')"
+          />
+          <datalist [id]="ids.zones">
+            @for (zone of zones; track zone) {
+              <option [value]="zone"></option>
+            }
+          </datalist>
+        </label>
+      </div>
+      <div [id]="ids.cron_errors">
+        @if (cronError(); as error) {
+          <p class="tf-schedule-form__error tf-schedule-form__error--cron" role="alert">
+            {{ error }}
+          </p>
+        }
+        @if (timeZoneError(); as error) {
+          <p class="tf-schedule-form__error tf-schedule-form__error--zone" role="alert">
+            {{ error }}
+          </p>
+        }
+        @for (message of scheduleMessages(); track $index) {
+          <p class="tf-schedule-form__error" role="alert">{{ message }}</p>
+        }
+      </div>
+
+      @if (preview(); as current) {
+        @if (current.kind === 'ready') {
+          <div class="tf-schedule-form__preview">
+            <span class="tf-schedule-form__hint" i18n="@@scheduleForm.next"
+              >Ближайшие запуски (ваше время):</span
+            >
+            <ol class="tf-schedule-form__fires">
+              @for (fire of current.fires; track fire) {
+                <li [title]="fire | timeTitle">{{ fire | dateTime }}</li>
+              }
+            </ol>
+          </div>
+        }
+      }
+
+      <div
+        class="tf-schedule-form__choice"
+        role="radiogroup"
+        i18n-aria-label="@@scheduleForm.overlap"
+        aria-label="Если прошлый запуск ещё идёт"
+      >
+        <span class="tf-schedule-form__hint" i18n="@@scheduleForm.overlapLabel"
+          >Если прошлый запуск ещё идёт:</span
+        >
+        <label>
+          <input
+            type="radio"
+            name="overlap"
+            value="skip"
+            [checked]="overlap() === 'skip'"
+            (change)="setOverlap('skip')"
+          />
+          <span i18n="@@scheduleForm.overlap.skip">пропустить</span>
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="overlap"
+            value="allow"
+            [checked]="overlap() === 'allow'"
+            (change)="setOverlap('allow')"
+          />
+          <span i18n="@@scheduleForm.overlap.allow">запустить ещё один</span>
+        </label>
+      </div>
+      @for (message of messages().overlap; track $index) {
+        <p class="tf-schedule-form__error" role="alert">{{ message }}</p>
+      }
+
+      <div
+        class="tf-schedule-form__choice"
+        role="radiogroup"
+        i18n-aria-label="@@scheduleForm.kind"
+        aria-label="Что запускать"
+      >
+        <span class="tf-schedule-form__hint" i18n="@@scheduleForm.kindLabel">Запускает:</span>
+        <label>
+          <input
+            type="radio"
+            name="kind"
+            value="job"
+            [checked]="kind() === 'job'"
+            (change)="kind.set('job')"
+          />
+          <span i18n="@@scheduleForm.kind.job">job</span>
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="kind"
+            value="run"
+            [checked]="kind() === 'run'"
+            (change)="kind.set('run')"
+          />
+          <span i18n="@@scheduleForm.kind.run">run</span>
+        </label>
+      </div>
+    </section>
+
+    @if (kind() === 'job') {
+      <tf-job-spec-form [spec]="spec" [withStartTime]="false" (submitShortcut)="save()">
+        <div class="tf-schedule-form__footer">
+          @if (failure(); as error) {
+            <p class="tf-schedule-form__failure" role="alert"><tf-error-text [error]="error" /></p>
+          }
+          @for (message of messages().other; track $index) {
+            <p class="tf-schedule-form__error">{{ message }}</p>
+          }
+          <button
+            matButton="filled"
+            type="submit"
+            class="tf-schedule-form__save"
+            [disabled]="saving()"
+            i18n="@@scheduleForm.save"
+          >
+            Сохранить
+          </button>
+        </div>
+      </tf-job-spec-form>
+    } @else {
+      <section class="tf-schedule-form__run" [attr.aria-labelledby]="ids.run">
+        <h2 [id]="ids.run" class="tf-schedule-form__title" i18n="@@scheduleForm.runTitle">
+          Run (JSON, как в POST /api/runs)
+        </h2>
+        <textarea
+          class="tf-schedule-form__json tf-mono"
+          rows="14"
+          spellcheck="false"
+          [value]="runJson()"
+          (input)="onText($event, 'runJson')"
+        ></textarea>
+        @for (message of messages().run; track $index) {
+          <p class="tf-schedule-form__error tf-schedule-form__error--run" role="alert">
+            {{ message }}
+          </p>
+        }
+        @if (failure(); as error) {
+          <p class="tf-schedule-form__failure" role="alert"><tf-error-text [error]="error" /></p>
+        }
+        @for (message of messages().other; track $index) {
+          <p class="tf-schedule-form__error">{{ message }}</p>
+        }
+        <button
+          matButton="filled"
+          type="submit"
+          class="tf-schedule-form__save"
+          [disabled]="saving()"
+          i18n="@@scheduleForm.saveRun"
+        >
+          Сохранить
+        </button>
+      </section>
+    }
+  </form>
+}

@@ -91,6 +91,20 @@ public sealed class TriggerTests(CoordinatorFixture coordinator) : IClassFixture
   }
 
   [Fact]
+  public async Task Preview_lists_the_next_fires_or_explains_the_bad_field()
+  {
+    using var good = await Client.PostAsJsonAsync("/api/triggers/preview", new { cron = "0 9 * * 1-5", timeZone = "Europe/Moscow" }, Ct);
+    using var bad = await Client.PostAsJsonAsync("/api/triggers/preview", new { cron = "0 9 * *", timeZone = "Nowhere/City" }, Ct);
+
+    var fires = (await good.Content.ReadFromJsonAsync<TriggerPreviewHttpResponse>(Ct))!.NextFires;
+    Assert.Equal(5, fires.Count);
+    Assert.All(fires, fire => Assert.Equal((6, 0), (fire.UtcDateTime.Hour, fire.Minute)));
+    Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    var problem = await bad.Content.ReadFromJsonAsync<ValidationProblemDetails>(Ct);
+    Assert.Equal(["Cron", "TimeZone"], problem!.Errors.Keys.Order(StringComparer.Ordinal));
+  }
+
+  [Fact]
   public async Task Invalid_triggers_report_every_field()
   {
     using var response = await Client.PostAsJsonAsync("/api/triggers", new

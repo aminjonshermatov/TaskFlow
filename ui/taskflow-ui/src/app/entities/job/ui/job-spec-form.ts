@@ -20,6 +20,7 @@ let nextId = 0;
 })
 export class JobSpecForm {
   readonly spec = input.required<FieldTree<JobSpecDraft>>();
+  readonly withStartTime = input(true);
   readonly submitShortcut = output();
 
   protected readonly id = `tf-job-spec-${String(nextId++)}`;

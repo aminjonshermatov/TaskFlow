@@ -20,6 +20,7 @@ public static class TriggerEndpointRouteBuilderExtensions
       .WithName("CreateTrigger")
       .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     group.MapGet("", ListAsync).WithName("ListTriggers");
+    group.MapPost("/preview", Preview).WithName("PreviewTrigger");
     group.MapGet("/{triggerId:guid}", GetAsync).WithName(GetTriggerRouteName);
     group.MapPut("/{triggerId:guid}", ReplaceAsync).WithName("ReplaceTrigger");
     group.MapDelete("/{triggerId:guid}", DeleteAsync).WithName("DeleteTrigger");
@@ -56,6 +57,18 @@ public static class TriggerEndpointRouteBuilderExtensions
     dbContext.Triggers.Add(trigger);
     await dbContext.SaveChangesAsync(ct);
     return TypedResults.CreatedAtRoute(TriggerHttpResponse.From(trigger, now), GetTriggerRouteName, new { triggerId = trigger.Id });
+  }
+
+  private static Results<Ok<TriggerPreviewHttpResponse>, ValidationProblem> Preview(
+    TriggerPreviewHttpRequest request,
+    TimeProvider timeProvider)
+  {
+    var errors = new Dictionary<string, string[]>();
+    if (!TriggerHttpRequest.TryParseSchedule(request.Cron, request.TimeZone, errors, out var schedule))
+    {
+      return TypedResults.ValidationProblem(errors);
+    }
+    return TypedResults.Ok(new TriggerPreviewHttpResponse(schedule.Upcoming(timeProvider.GetUtcNow(), TriggerLimits.UpcomingFires)));
   }
 
   private static async Task<Ok<TriggerHttpResponse[]>> ListAsync(
