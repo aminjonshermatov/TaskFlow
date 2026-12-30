@@ -50,9 +50,10 @@ COPY --from=python-packages /usr/local/ /usr/local/
 
 RUN test -x /bin/bash && test -x /bin/sh && command -v bwrap ps curl
 
-RUN mkdir -p /var/lib/taskflow/jobs \
-    && chown "$APP_UID:$APP_UID" /var/lib/taskflow/jobs
+RUN mkdir -p /var/lib/taskflow/jobs /var/lib/taskflow/cache \
+    && chown "$APP_UID:$APP_UID" /var/lib/taskflow/jobs /var/lib/taskflow/cache
 ENV ProcessRunner__WorkRoot=/var/lib/taskflow/jobs
+ENV Resources__CacheRoot=/var/lib/taskflow/cache
 
 WORKDIR /app
 COPY --from=build /app/publish .

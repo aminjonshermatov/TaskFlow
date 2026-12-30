@@ -21,6 +21,12 @@ internal sealed class WorkerMetrics
   public const string TransferOk = "ok";
   public const string TransferFailed = "failed";
 
+  public const string CacheLookupsName = "taskflow.resources.cache.lookups";
+  public const string CacheSizeName = "taskflow.resources.cache.size";
+  public const string CacheHit = "hit";
+  public const string CacheMiss = "miss";
+  public const string CacheBypass = "bypass";
+
   public const string ResultTag = "result";
   public const string ReasonTag = "reason";
   public const string VerdictTag = "verdict";
@@ -36,6 +42,8 @@ internal sealed class WorkerMetrics
   private readonly Counter<long> _startChecks;
   private readonly Counter<long> _transfers;
   private readonly Counter<long> _transferBytes;
+  private readonly Counter<long> _cacheLookups;
+  private readonly UpDownCounter<long> _cacheSize;
 
   public WorkerMetrics(IMeterFactory meterFactory)
   {
@@ -69,6 +77,14 @@ internal sealed class WorkerMetrics
       TransferBytesName,
       unit: "By",
       description: "Bytes of resources transferred by attempts.");
+    _cacheLookups = meter.CreateCounter<long>(
+      CacheLookupsName,
+      unit: "{lookup}",
+      description: "Inputs looked up in the worker's resource cache: hit, miss (downloaded and stored) or bypass (downloaded, no room to store).");
+    _cacheSize = meter.CreateUpDownCounter<long>(
+      CacheSizeName,
+      unit: "By",
+      description: "Bytes of the worker's resource cache, downloads in progress included.");
   }
 
   public void AttemptLost() => _attemptsLost.Add(1);
@@ -84,6 +100,11 @@ internal sealed class WorkerMetrics
 
   public void TransferBytes(string direction, long bytes) =>
     _transferBytes.Add(bytes, new KeyValuePair<string, object?>(DirectionTag, direction));
+
+  public void CacheLookup(string outcome) =>
+    _cacheLookups.Add(1, new KeyValuePair<string, object?>(OutcomeTag, outcome));
+
+  public void CacheResized(long bytes) => _cacheSize.Add(bytes);
 
   public void StartCheck(AttemptStartVerdict verdict) => StartCheck(VerdictName(verdict));
 
