@@ -242,25 +242,7 @@ describe('ScheduleFormPage', () => {
     const { debounce, previewRequest, query, settle, root } = await open(
       '/schedules/new?template=tpl-1',
     );
-    backend
-      .expectOne((request) => request.url === '/api/templates')
-      .flush({
-        items: [
-          {
-            id: 'tpl-1',
-            name: 'deploy',
-            description: null,
-            latestVersion: 2,
-            taskCount: 2,
-            updatedAt: '2026-12-30T10:00:00Z',
-          },
-        ],
-        nextAfter: null,
-      });
-    backend
-      .expectOne('/api/templates/tpl-1/versions')
-      .flush([{ version: 2, createdAt: '2026-12-30T10:00:00Z', note: null, taskCount: 2 }]);
-    backend.expectOne('/api/templates/tpl-1').flush({
+    const template = {
       id: 'tpl-1',
       name: 'deploy',
       description: null,
@@ -275,7 +257,23 @@ describe('ScheduleFormPage', () => {
         layout: {},
         definition: { tasks: [{ key: 'a', command: 'true', timeoutSeconds: 10 }] },
       },
-    });
+    };
+    backend
+      .expectOne('/api/templates/tpl-1/versions')
+      .flush([{ version: 2, createdAt: '2026-12-30T10:00:00Z', note: null, taskCount: 2 }]);
+    for (const request of backend.match('/api/templates/tpl-1')) {
+      request.flush(template);
+    }
+    await debounce();
+    const search = backend.expectOne((request) => request.url === '/api/templates');
+    expect(search.request.params.get('q')).toBeNull();
+    search.flush({ items: [], nextAfter: null });
+    await settle();
+    expect(
+      [...root().querySelectorAll<HTMLOptionElement>('.tf-schedule-template__template option')].map(
+        (option) => option.value,
+      ),
+    ).toEqual(['', 'tpl-1']);
     await debounce();
     previewRequest().flush({ nextFires: [] });
     expect((query('input[name="kind"][value="template"]') as HTMLInputElement).checked).toBe(true);

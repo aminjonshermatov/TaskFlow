@@ -46,7 +46,8 @@ public sealed record TemplateSummaryHttpResponse(
   string? Description,
   int LatestVersion,
   int TaskCount,
-  DateTimeOffset UpdatedAt);
+  DateTimeOffset UpdatedAt,
+  DateTimeOffset? ArchivedAt = null);
 
 public sealed record TemplatePageHttpResponse(IReadOnlyList<TemplateSummaryHttpResponse> Items, Guid? NextAfter);
 
@@ -77,7 +78,8 @@ public sealed record TemplateHttpResponse(
   int LatestVersion,
   DateTimeOffset CreatedAt,
   DateTimeOffset UpdatedAt,
-  TemplateVersionHttpResponse Version)
+  TemplateVersionHttpResponse Version,
+  DateTimeOffset? ArchivedAt = null)
 {
   internal static TemplateHttpResponse From(Template template, TemplateVersion version) =>
     new(
@@ -87,5 +89,6 @@ public sealed record TemplateHttpResponse(
       template.LatestVersion,
       template.CreatedAt,
       template.UpdatedAt,
-      TemplateVersionHttpResponse.From(version));
+      TemplateVersionHttpResponse.From(version),
+      template.ArchivedAt);
 }

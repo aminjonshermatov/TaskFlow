@@ -106,6 +106,26 @@ describe('templates pages', () => {
     expect(root.querySelector('.tf-templates__empty')).not.toBeNull();
   });
 
+  it('switches the list to archived templates', async () => {
+    const harness = await RouterTestingHarness.create('/templates');
+    await new Promise((resolve) => setTimeout(resolve));
+    backend
+      .expectOne((request) => request.url === '/api/templates')
+      .flush({ items: [], nextAfter: null });
+    await settle(harness);
+    const root = harness.routeNativeElement ?? document.body;
+
+    root.querySelector<HTMLButtonElement>('.tf-templates__chip--archived')?.click();
+    await new Promise((resolve) => setTimeout(resolve));
+    const archived = backend.expectOne((request) => request.url === '/api/templates');
+    expect(archived.request.params.get('archived')).toBe('true');
+    archived.flush({ items: [], nextAfter: null });
+    await settle(harness);
+    expect(root.querySelector('.tf-templates__chip--archived')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  });
+
   it('draws the graph by the stored positions without automatic layout', async () => {
     const { root } = await openTemplate();
 
@@ -167,6 +187,64 @@ describe('templates pages', () => {
     root.querySelector<HTMLButtonElement>('.tf-template__run')?.click();
     await settle(harness);
     expect(document.querySelectorAll('.tf-run-template__overridden')).toHaveLength(1);
+  });
+
+  it('archives a template, keeps it readable and restores it', async () => {
+    const { harness, root } = await openTemplate();
+
+    root().querySelector<HTMLButtonElement>('.tf-template__archive')?.click();
+    await settle(harness);
+    [...document.querySelectorAll<HTMLButtonElement>('mat-dialog-actions button')].at(-1)?.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await settle(harness);
+    backend
+      .expectOne({ method: 'DELETE', url: `/api/templates/${TEMPLATE_ID}` })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settle(harness);
+    backend
+      .expectOne({ method: 'GET', url: `/api/templates/${TEMPLATE_ID}` })
+      .flush(templateFixture({ archivedAt: '2026-12-30T12:00:00Z' }));
+    await settle(harness);
+
+    expect(TestBed.inject(Router).url).toBe(`/templates/${TEMPLATE_ID}`);
+    expect(root().querySelector('.tf-template__archived')).not.toBeNull();
+    expect(root().querySelector('.tf-template__run')).toBeNull();
+    expect(root().querySelector('.tf-template__edit')).toBeNull();
+    expect(root().querySelector('.tf-template__schedule')).toBeNull();
+    expect(root().querySelector('.tf-template__copy')).not.toBeNull();
+
+    root().querySelector<HTMLButtonElement>('.tf-template__restore')?.click();
+    backend
+      .expectOne({ method: 'POST', url: `/api/templates/${TEMPLATE_ID}/restore` })
+      .flush(templateFixture());
+    await settle(harness);
+    expect(root().querySelector('.tf-template__archived')).toBeNull();
+    expect(root().querySelector('.tf-template__run')).not.toBeNull();
+  });
+
+  it('shows why a restore failed without the snack bar', async () => {
+    const harness = await RouterTestingHarness.create(`/templates/${TEMPLATE_ID}`);
+    backend
+      .expectOne(`/api/templates/${TEMPLATE_ID}`)
+      .flush(templateFixture({ archivedAt: '2026-12-30T12:00:00Z' }));
+    backend.expectOne(`/api/templates/${TEMPLATE_ID}/versions`).flush([]);
+    backend
+      .expectOne((request) => request.url === '/api/runs')
+      .flush({ items: [], nextAfter: null });
+    await settle(harness);
+    const root = harness.routeNativeElement ?? document.body;
+
+    root.querySelector<HTMLButtonElement>('.tf-template__restore')?.click();
+    backend
+      .expectOne({ method: 'POST', url: `/api/templates/${TEMPLATE_ID}/restore` })
+      .flush(
+        { title: 'A template with this name exists.', status: 409 },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await settle(harness);
+
+    expect(root.querySelector('.tf-template__problem')).not.toBeNull();
+    expect(notifier.error).not.toHaveBeenCalled();
   });
 
   it('runs a template with parameters after checking the required ones', async () => {

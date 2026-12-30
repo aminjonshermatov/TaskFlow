@@ -10,7 +10,7 @@ internal sealed class TemplateConfiguration : IEntityTypeConfiguration<Template>
     builder.ToTable("templates");
 
     builder.HasKey(template => template.Id);
-    builder.HasIndex(template => template.NormalizedName).IsUnique();
+    builder.HasIndex(template => template.NormalizedName).IsUnique().HasFilter("archived_at is null");
 
     builder.Property(template => template.Name).HasMaxLength(TemplateColumns.NameMaxLength);
     builder.Property(template => template.NormalizedName).HasMaxLength(TemplateColumns.NameMaxLength);
@@ -48,6 +48,7 @@ public sealed class Template
   public string NormalizedName { get; set; } = null!;
   public string? Description { get; set; }
   public int LatestVersion { get; set; }
+  public DateTimeOffset? ArchivedAt { get; set; }
   public DateTimeOffset CreatedAt { get; set; }
   public DateTimeOffset UpdatedAt { get; set; }
 }

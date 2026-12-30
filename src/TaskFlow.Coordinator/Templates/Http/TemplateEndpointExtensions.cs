@@ -37,9 +37,13 @@ public static class TemplateEndpointRouteBuilderExtensions
     group.MapPatch("/{templateId:guid}", PatchAsync)
       .WithName("PatchTemplate")
       .ProducesProblem(StatusCodes.Status409Conflict);
-    group.MapDelete("/{templateId:guid}", DeleteAsync)
-      .WithName("DeleteTemplate")
+    group.MapDelete("/{templateId:guid}", ArchiveAsync)
+      .WithName("ArchiveTemplate")
       .ProducesProblem(StatusCodes.Status409Conflict);
+    group.MapPost("/{templateId:guid}/restore", RestoreAsync)
+      .WithName("RestoreTemplate")
+      .ProducesProblem(StatusCodes.Status409Conflict)
+      .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     group.MapGet("/{templateId:guid}/versions", ListVersionsAsync).WithName("ListTemplateVersions");
     group.MapGet("/{templateId:guid}/versions/{version:int}", GetVersionAsync).WithName(GetTemplateVersionRouteName);
     group.MapPost("/{templateId:guid}/versions", CreateVersionAsync)
@@ -56,6 +60,7 @@ public static class TemplateEndpointRouteBuilderExtensions
 
   private static async Task<Results<Ok<TemplatePageHttpResponse>, ValidationProblem>> ListAsync(
     string? q,
+    bool? archived,
     int? limit,
     Guid? after,
     TaskFlowDbContext dbContext,
@@ -67,7 +72,9 @@ public static class TemplateEndpointRouteBuilderExtensions
       return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["limit"] = [$"Limit must be between 1 and {MaxPageSize}."] });
     }
 
-    var query = dbContext.Templates.AsNoTracking();
+    var query = archived == true
+      ? dbContext.Templates.AsNoTracking().Where(template => template.ArchivedAt != null)
+      : dbContext.Templates.AsNoTracking().Where(template => template.ArchivedAt == null);
     if (!string.IsNullOrWhiteSpace(q))
     {
       var needle = $"%{EscapeLike(q.Trim().ToLowerInvariant())}%";
@@ -95,7 +102,8 @@ public static class TemplateEndpointRouteBuilderExtensions
     var items = rows
       .Take(pageSize)
       .Select(row => new TemplateSummaryHttpResponse(
-        row.Template.Id, row.Template.Name, row.Template.Description, row.Template.LatestVersion, row.TaskCount, row.Template.UpdatedAt))
+        row.Template.Id, row.Template.Name, row.Template.Description, row.Template.LatestVersion, row.TaskCount, row.Template.UpdatedAt,
+        row.Template.ArchivedAt))
       .ToList();
     return TypedResults.Ok(new TemplatePageHttpResponse(items, nextAfter));
   }
@@ -116,13 +124,6 @@ public static class TemplateEndpointRouteBuilderExtensions
     if (await RunService.CheckInputsAsync(dbContext, validated.Command, ct) is { } inputsProblem)
     {
       return InputsProblem(inputsProblem);
-    }
-    if (await dbContext.Templates.CountAsync(ct) >= TemplateLimits.MaxTemplates)
-    {
-      return TypedResults.Problem(
-        statusCode: StatusCodes.Status422UnprocessableEntity,
-        title: "Too many templates.",
-        detail: $"At most {TemplateLimits.MaxTemplates} templates are allowed; delete one first.");
     }
 
     var now = timeProvider.GetUtcNow();
@@ -214,27 +215,75 @@ public static class TemplateEndpointRouteBuilderExtensions
     return TypedResults.Ok(TemplateHttpResponse.From(template, version));
   }
 
-  private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> DeleteAsync(
+  private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> ArchiveAsync(
     Guid templateId,
     TaskFlowDbContext dbContext,
+    TimeProvider timeProvider,
     CancellationToken ct)
   {
-    try
+    var strategy = dbContext.Database.CreateExecutionStrategy();
+    return await strategy.ExecuteAsync<Results<NoContent, NotFound, ProblemHttpResult>>(
+      async token =>
+      {
+        dbContext.ChangeTracker.Clear();
+        await using var tx = await dbContext.Database.BeginTransactionAsync(token);
+        var template = await TemplateLocks.LockAsync(dbContext, templateId, token);
+        if (template is null)
+        {
+          return TypedResults.NotFound();
+        }
+        if (template.ArchivedAt is not null)
+        {
+          return TypedResults.NoContent();
+        }
+        var triggers = await dbContext.Triggers.AsNoTracking()
+          .Where(trigger => trigger.TemplateId == templateId)
+          .Select(trigger => trigger.Name ?? trigger.Id.ToString())
+          .ToListAsync(token);
+        if (triggers.Count > 0)
+        {
+          return TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "The template is used by triggers.",
+            detail: $"Delete or change these triggers first: {string.Join(", ", triggers)}.");
+        }
+        var now = timeProvider.GetUtcNow();
+        template.ArchivedAt = now;
+        template.UpdatedAt = now;
+        await dbContext.SaveChangesAsync(token);
+        await tx.CommitAsync(token);
+        return TypedResults.NoContent();
+      },
+      ct);
+  }
+
+  private static async Task<Results<Ok<TemplateHttpResponse>, NotFound, ProblemHttpResult>> RestoreAsync(
+    Guid templateId,
+    TaskFlowDbContext dbContext,
+    TimeProvider timeProvider,
+    CancellationToken ct)
+  {
+    var template = await dbContext.Templates.SingleOrDefaultAsync(t => t.Id == templateId, ct);
+    if (template is null)
     {
-      var deleted = await dbContext.Templates.Where(t => t.Id == templateId).ExecuteDeleteAsync(ct);
-      return deleted == 0 ? TypedResults.NotFound() : TypedResults.NoContent();
+      return TypedResults.NotFound();
     }
-    catch (Exception exception) when (IsForeignKeyViolation(exception))
+    if (template.ArchivedAt is not null)
     {
-      var triggers = await dbContext.Triggers.AsNoTracking()
-        .Where(trigger => trigger.TemplateId == templateId)
-        .Select(trigger => trigger.Name ?? trigger.Id.ToString())
-        .ToListAsync(ct);
-      return TypedResults.Problem(
-        statusCode: StatusCodes.Status409Conflict,
-        title: "The template is used by triggers.",
-        detail: $"Delete or change these triggers first: {string.Join(", ", triggers)}.");
+      template.ArchivedAt = null;
+      template.UpdatedAt = timeProvider.GetUtcNow();
+      try
+      {
+        await dbContext.SaveChangesAsync(ct);
+      }
+      catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+      {
+        return NameTaken(template.Name);
+      }
     }
+    var version = await dbContext.TemplateVersions.AsNoTracking()
+      .SingleAsync(v => v.TemplateId == templateId && v.Version == template.LatestVersion, ct);
+    return TypedResults.Ok(TemplateHttpResponse.From(template, version));
   }
 
   private static async Task<Results<Ok<TemplateVersionSummaryHttpResponse[]>, NotFound>> ListVersionsAsync(
@@ -295,6 +344,10 @@ public static class TemplateEndpointRouteBuilderExtensions
         {
           return TypedResults.NotFound();
         }
+        if (template.ArchivedAt is not null)
+        {
+          return ArchivedProblem($"Template '{template.Name}' is archived; restore it to save a new version.");
+        }
         if (request.BaseVersion != template.LatestVersion)
         {
           return TypedResults.Problem(
@@ -302,13 +355,6 @@ public static class TemplateEndpointRouteBuilderExtensions
             title: "The template has a newer version.",
             detail: $"Version {template.LatestVersion} was saved after version {request.BaseVersion}; open it and apply the changes again.",
             extensions: new Dictionary<string, object?> { ["latestVersion"] = template.LatestVersion });
-        }
-        if (template.LatestVersion >= TemplateLimits.MaxVersions)
-        {
-          return TypedResults.Problem(
-            statusCode: StatusCodes.Status422UnprocessableEntity,
-            title: "Too many versions.",
-            detail: $"A template keeps at most {TemplateLimits.MaxVersions} versions; create a new template.");
         }
 
         var now = timeProvider.GetUtcNow();
@@ -353,6 +399,8 @@ public static class TemplateEndpointRouteBuilderExtensions
         });
       case TemplateRunPlan.Invalid invalid:
         return TypedResults.ValidationProblem(invalid.Errors);
+      case TemplateRunPlan.Archived archived:
+        return ArchivedProblem(archived.Reason);
     }
 
     var ready = (TemplateRunPlan.Ready)plan;
@@ -404,6 +452,12 @@ public static class TemplateEndpointRouteBuilderExtensions
       title: "An input resource cannot be used.",
       detail: reason);
 
+  private static ProblemHttpResult ArchivedProblem(string reason) =>
+    TypedResults.Problem(
+      statusCode: StatusCodes.Status409Conflict,
+      title: "The template is archived.",
+      detail: reason);
+
   private static ProblemHttpResult NameTaken(string name) =>
     TypedResults.Problem(
       statusCode: StatusCodes.Status409Conflict,
@@ -413,9 +467,6 @@ public static class TemplateEndpointRouteBuilderExtensions
   private static bool IsUniqueViolation(DbUpdateException exception) =>
     exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
-  private static bool IsForeignKeyViolation(Exception exception) =>
-    exception is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation }
-      || exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
 
   private static string Normalize(string name) => name.Trim().ToLowerInvariant();
 

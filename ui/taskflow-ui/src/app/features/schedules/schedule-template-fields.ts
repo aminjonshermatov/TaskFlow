@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, model } from '@angular/core';
+import { Component, computed, inject, input, model, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Api } from '@core/api/generated/api';
 import { getTemplateVersion } from '@core/api/generated/fn/templates/get-template-version';
@@ -6,7 +6,7 @@ import { listTemplateVersions } from '@core/api/generated/fn/templates/list-temp
 import { listTemplates } from '@core/api/generated/fn/templates/list-templates';
 import { getTemplate } from '@core/api/generated/fn/templates/get-template';
 import { PARAM_ENV_PREFIX, PARAM_VALUE_MAX } from '@entities/template/model/template';
-import { map, of, switchMap } from 'rxjs';
+import { debounceTime, distinctUntilChanged, map, of, switchMap } from 'rxjs';
 
 export interface TemplateChoice {
   readonly templateId: string;
@@ -14,18 +14,27 @@ export interface TemplateChoice {
   readonly params: Readonly<Record<string, string>>;
 }
 
-export const TEMPLATE_LIST_LIMIT = 200;
+export const TEMPLATE_SEARCH_LIMIT = 50;
+export const SEARCH_DEBOUNCE_MS = 250;
 
 @Component({
   selector: 'tf-schedule-template-fields',
   template: `
     <label class="tf-schedule-template__field">
       <span i18n="@@scheduleTemplate.template">Шаблон</span>
+      <input
+        type="search"
+        class="tf-schedule-template__search"
+        i18n-placeholder="@@scheduleTemplate.searchPlaceholder"
+        placeholder="Поиск по имени"
+        [value]="query()"
+        (input)="query.set(text($event))"
+      />
       <select class="tf-schedule-template__template" (change)="setTemplate(text($event))">
         <option value="" [selected]="value().templateId === ''" i18n="@@scheduleTemplate.choose">
           — выберите —
         </option>
-        @for (template of templates(); track template.id) {
+        @for (template of options(); track template.id) {
           <option [value]="template.id" [selected]="template.id === value().templateId">
             {{ template.name }}
           </option>
@@ -122,10 +131,40 @@ export class ScheduleTemplateFields {
   protected readonly envPrefix = PARAM_ENV_PREFIX;
   protected readonly valueMax = PARAM_VALUE_MAX;
 
-  protected readonly templates = toSignal(
-    this.api.invoke(listTemplates, { limit: TEMPLATE_LIST_LIMIT }).pipe(map((page) => page.items)),
+  protected readonly query = signal('');
+  private readonly found = toSignal(
+    toObservable(this.query).pipe(
+      debounceTime(SEARCH_DEBOUNCE_MS),
+      map((q) => q.trim()),
+      distinctUntilChanged(),
+      switchMap((q) =>
+        this.api
+          .invoke(listTemplates, { q: q === '' ? undefined : q, limit: TEMPLATE_SEARCH_LIMIT })
+          .pipe(map((page) => page.items)),
+      ),
+    ),
     { initialValue: [] },
   );
+  private readonly chosen = toSignal(
+    toObservable(computed(() => this.value().templateId)).pipe(
+      distinctUntilChanged(),
+      switchMap((templateId) =>
+        templateId === ''
+          ? of(null)
+          : this.api
+              .invoke(getTemplate, { templateId })
+              .pipe(map((template) => ({ id: template.id, name: template.name }))),
+      ),
+    ),
+    { initialValue: null },
+  );
+  protected readonly options = computed(() => {
+    const found = this.found();
+    const chosen = this.chosen();
+    return chosen === null || found.some((template) => template.id === chosen.id)
+      ? found
+      : [chosen, ...found];
+  });
   protected readonly versions = toSignal(
     toObservable(computed(() => this.value().templateId)).pipe(
       switchMap((templateId) =>

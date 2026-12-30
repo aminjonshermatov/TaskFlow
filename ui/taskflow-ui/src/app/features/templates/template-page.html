@@ -19,25 +19,7 @@
       </select>
     </label>
     <span class="tf-template__spacer"></span>
-    <button
-      matButton="filled"
-      type="button"
-      class="tf-template__run"
-      [disabled]="store.version() === null"
-      (click)="launch()"
-      i18n="@@template.run"
-    >
-      Запустить
-    </button>
-    @if (isLatest()) {
-      <a
-        matButton="outlined"
-        class="tf-template__edit"
-        [routerLink]="['/templates', template.id, 'edit']"
-        i18n="@@template.edit"
-        >Изменить</a
-      >
-    }
+
     <a
       matButton="outlined"
       class="tf-template__copy"
@@ -46,25 +28,69 @@
       i18n="@@template.copy"
       >Копировать</a
     >
-    <a
-      matButton="outlined"
-      class="tf-template__schedule"
-      routerLink="/schedules/new"
-      [queryParams]="{ template: template.id }"
-      i18n="@@template.schedule"
-      >Расписание</a
-    >
-    <button
-      matButton
-      type="button"
-      class="tf-template__delete"
-      [disabled]="store.deleting()"
-      (click)="remove()"
-      i18n="@@template.delete"
-    >
-      Удалить
-    </button>
+    @if (archived()) {
+      <span class="tf-template__archived-chip" i18n="@@template.archivedChip">в архиве</span>
+      <button
+        matButton="filled"
+        type="button"
+        class="tf-template__restore"
+        [disabled]="store.busy()"
+        (click)="store.restore()"
+        i18n="@@template.restore"
+      >
+        Восстановить
+      </button>
+    } @else {
+      <button
+        matButton="filled"
+        type="button"
+        class="tf-template__run"
+        [disabled]="store.version() === null"
+        (click)="launch()"
+        i18n="@@template.run"
+      >
+        Запустить
+      </button>
+      @if (isLatest()) {
+        <a
+          matButton="outlined"
+          class="tf-template__edit"
+          [routerLink]="['/templates', template.id, 'edit']"
+          i18n="@@template.edit"
+          >Изменить</a
+        >
+      }
+      <a
+        matButton="outlined"
+        class="tf-template__schedule"
+        routerLink="/schedules/new"
+        [queryParams]="{ template: template.id }"
+        i18n="@@template.schedule"
+        >Расписание</a
+      >
+      <button
+        matButton
+        type="button"
+        class="tf-template__archive"
+        [disabled]="store.busy()"
+        (click)="archive()"
+        i18n="@@template.archive"
+      >
+        В архив
+      </button>
+    }
   </header>
+  @if (template.archivedAt; as archivedAt) {
+    <p class="tf-template__archived" role="status">
+      <span i18n="@@template.archivedSince"
+        >Шаблон в архиве с
+        <span [title]="archivedAt | timeTitle">{{ archivedAt | dateTime }}</span>.</span
+      >&ngsp;
+      <span i18n="@@template.archivedHint"
+        >Запуск, правка и расписания недоступны; можно скопировать или восстановить.</span
+      >
+    </p>
+  }
   @if (template.description; as description) {
     <p class="tf-template__description">{{ description }}</p>
   }
@@ -78,16 +104,29 @@
         Это не последняя версия: её можно запустить, но изменить можно только последнюю.
       </p>
     }
-    <div class="tf-template__graph-box" [class.tf-template__graph-box--expanded]="expanded()">
+    <div
+      class="tf-template__graph-box"
+      [class.tf-template__graph-box--expanded]="expanded()"
+      [class.tf-template__graph-box--with-task]="selectedTask() !== null"
+    >
       <tf-run-graph
         class="tf-template__graph"
         [layout]="store.layout()"
         [names]="store.names()"
         [rules]="store.rules()"
         [statusByJob]="noStatuses"
+        [selectedJobId]="selectedKey()"
         [fullscreen]="expanded()"
+        (selectJob)="selectKey($event)"
         (toggleFullscreen)="toggleFullscreen()"
       />
+      @if (selectedTask(); as task) {
+        <tf-template-task-details
+          class="tf-template__task"
+          [task]="task"
+          (closed)="selectedKey.set(null)"
+        />
+      }
     </div>
 
     <section class="tf-template__section" [attr.aria-labelledby]="ids.params">

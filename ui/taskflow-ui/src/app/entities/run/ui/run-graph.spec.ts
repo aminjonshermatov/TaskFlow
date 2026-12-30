@@ -12,6 +12,7 @@ import {
   blendBoxes,
   easeOut,
   initialView,
+  MAX_FIT_PIXELS_PER_UNIT,
   nodeLabel,
   pixelsPerUnit,
   wheelFactor,
@@ -257,8 +258,14 @@ describe('RunGraph', () => {
 
   it('opens a graph that fits readably as a whole and a huge one at a readable scale by its first node', () => {
     const viewport = { width: 1_000, height: 600 };
-    const small = { x: 0, y: 0, width: 800, height: 400 };
-    expect(initialView(small, viewport, LAYOUT)).toBe(small);
+    const fits = { x: 0, y: 0, width: 1_500, height: 700 };
+    expect(initialView(fits, viewport, LAYOUT)).toBe(fits);
+
+    const tiny = { x: 0, y: 0, width: 208, height: 76 };
+    const centered = initialView(tiny, viewport, LAYOUT);
+    expect(pixelsPerUnit(centered, viewport)).toBe(MAX_FIT_PIXELS_PER_UNIT);
+    expect(centered.x + centered.width / 2).toBe(104);
+    expect(centered.y + centered.height / 2).toBe(38);
 
     const huge = { x: 0, y: 0, width: 2_000, height: 40_000 };
     const layout: RunLayout = {

@@ -16,6 +16,7 @@ public abstract record TemplateRunPlan
 {
   public sealed record Ready(SubmitRunCommand Command, RunOrigin Origin, byte[] Fingerprint) : TemplateRunPlan;
   public sealed record NotFound(string Reason) : TemplateRunPlan;
+  public sealed record Archived(string Reason) : TemplateRunPlan;
   public sealed record Invalid(Dictionary<string, string[]> Errors) : TemplateRunPlan;
 }
 
@@ -36,6 +37,11 @@ public static class TemplateRuns
     if (template is null)
     {
       return new TemplateRunPlan.NotFound($"Template {templateId} does not exist.");
+    }
+
+    if (template.ArchivedAt is not null)
+    {
+      return new TemplateRunPlan.Archived($"Template '{template.Name}' is archived; restore it to run it.");
     }
 
     var number = version ?? template.LatestVersion;
