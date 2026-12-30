@@ -43,7 +43,7 @@
 - Migrations are new and append-only; the model snapshot matches the model (`dotnet ef migrations has-pending-model-changes`).
 
 ## MassTransit / RabbitMQ (spec §4, §6.2, ADR-10)
-- `run-job` endpoint: no `UseMessageRetry`, no `UseDelayedRedelivery`; `PrefetchCount = 1`, `ConcurrentMessageLimit = 1`.
+- `run-job` endpoint: no `UseMessageRetry`, no `UseDelayedRedelivery`; `PrefetchCount` = `ConcurrentMessageLimit` = `Worker:Slots` (ADR-53).
 - A `RunJob` with `ReceiveContext.Redelivered == true` is never executed — only `AttemptLost` is published.
 - Events carry `attempt`; the saga ignores events whose attempt differs from `CurrentAttempt` (fencing).
 - State changes and outgoing messages go through the EF Core outbox in one transaction; inbox is enabled on saga/consumer endpoints.

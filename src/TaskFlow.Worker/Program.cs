@@ -17,6 +17,7 @@ builder.Services.AddUntracedPublish<WorkerHeartbeat>();
 builder.AddMessaging(c => c.AddWorkerConsumers());
 
 builder.Services.AddProcessExecution();
+builder.Services.AddWorkerSlots();
 builder.Services.AddWorkerShutdown();
 builder.Services.AddJobCancellation();
 builder.Services.AddJobLogs();

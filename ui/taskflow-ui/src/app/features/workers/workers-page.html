@@ -32,11 +32,16 @@
     <ng-container matColumnDef="job">
       <th mat-header-cell *matHeaderCellDef i18n="@@workers.column.job">Выполняет</th>
       <td mat-cell *matCellDef="let worker">
-        @if (worker.runningJobId; as jobId) {
-          <a class="tf-mono" [routerLink]="['/jobs', jobId]">{{ jobId }}</a>
-        } @else {
-          <span class="tf-workers__idle" i18n="@@workers.idle">свободен</span>
-        }
+        <div class="tf-workers__jobs">
+          <span class="tf-workers__slots"
+            >{{ worker.runningJobIds.length | tfNumber }} / {{ worker.slots | tfNumber }}</span
+          >
+          @for (jobId of worker.runningJobIds; track jobId) {
+            <a class="tf-mono" [routerLink]="['/jobs', jobId]">{{ jobId }}</a>
+          } @empty {
+            <span class="tf-workers__idle" i18n="@@workers.idle">свободен</span>
+          }
+        </div>
       </td>
     </ng-container>
 

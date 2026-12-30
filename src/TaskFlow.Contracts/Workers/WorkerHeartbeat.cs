@@ -3,5 +3,6 @@ namespace TaskFlow.Contracts.Workers;
 public sealed record WorkerHeartbeat(
   string WorkerId,
   string Host,
-  Guid? RunningJobId,
-  DateTimeOffset At);
+  DateTimeOffset At,
+  int Slots = 1,
+  IReadOnlyList<Guid>? RunningJobIds = null);

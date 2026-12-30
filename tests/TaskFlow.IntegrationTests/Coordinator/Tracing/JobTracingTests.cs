@@ -148,7 +148,7 @@ public sealed class JobTracingTests(InfraFixture infra)
     using var host = await StartHostAsync(spans, services => services.AddUntracedPublish<WorkerHeartbeat>());
     var bus = host.Services.GetRequiredService<IBus>();
 
-    await bus.Publish(new WorkerHeartbeat($"tracing-test-{Guid.CreateVersion7()}", "host", null, DateTimeOffset.UnixEpoch), Ct);
+    await bus.Publish(new WorkerHeartbeat($"tracing-test-{Guid.CreateVersion7()}", "host", DateTimeOffset.UnixEpoch), Ct);
     await bus.Publish(new TracingProbe(Guid.CreateVersion7()), Ct);
 
     await spans.WaitForAsync(

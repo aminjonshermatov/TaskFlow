@@ -267,7 +267,7 @@ public sealed class RunJobConsumerTests
     var finished = Assert.Single(Published<JobFinished>(harness));
     Assert.Equal(JobResult.Canceled, finished.Result);
     Assert.Equal(jobId, finished.JobId);
-    Assert.Null(provider.GetRequiredService<JobCancellationRegistry>().RunningJobId);
+    Assert.Empty(provider.GetRequiredService<JobCancellationRegistry>().RunningJobIds);
   }
 
   [Fact]
@@ -296,7 +296,72 @@ public sealed class RunJobConsumerTests
     Assert.Equal([(jobId, Attempt)], provider.GetRequiredService<FakeAttemptKiller>().Killed);
     Assert.Single(Published<JobStarted>(harness));
     Assert.Empty(Published<JobFinished>(harness));
-    Assert.Null(provider.GetRequiredService<JobCancellationRegistry>().RunningJobId);
+    Assert.Empty(provider.GetRequiredService<JobCancellationRegistry>().RunningJobIds);
+  }
+
+  [Fact]
+  public async Task Attempts_fill_the_slots_and_the_next_one_waits()
+  {
+    var slots = new WorkerSlotsOptions().Slots;
+    using var entered = new SemaphoreSlim(0);
+    using var release = new SemaphoreSlim(0);
+    var runner = new ScriptedProcessRunner(async (_, _, _) =>
+    {
+      entered.Release();
+      await release.WaitAsync(Ct);
+      return new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null);
+    });
+    await using var provider = BuildProvider(runner, out _);
+    var harness = await provider.StartTestHarness();
+    var jobIds = Enumerable.Range(0, slots + 1).Select(_ => Guid.CreateVersion7()).ToList();
+
+    foreach (var jobId in jobIds)
+    {
+      await harness.Bus.Publish(new RunJob(jobId, Attempt, Command, TimeoutSeconds), Ct);
+    }
+    for (var i = 0; i < slots; i++)
+    {
+      Assert.True(await entered.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+    }
+
+    Assert.False(await entered.WaitAsync(TimeSpan.FromMilliseconds(300), Ct));
+    Assert.Equal(slots, provider.GetRequiredService<JobCancellationRegistry>().RunningJobIds.Count);
+    release.Release();
+    Assert.True(await entered.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+    release.Release(slots);
+    foreach (var jobId in jobIds)
+    {
+      Assert.True(await harness.Published.Any<JobFinished>(x => x.Context.Message.JobId == jobId, Ct));
+    }
+  }
+
+  [Fact]
+  public async Task Duplicate_RunJob_of_a_running_attempt_executes_and_publishes_nothing()
+  {
+    var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var runner = new ScriptedProcessRunner(async (_, _, _) =>
+    {
+      started.TrySetResult();
+      await release.Task;
+      return new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null);
+    });
+    var answers = new StartAnswers();
+    await using var provider = BuildProvider(runner, out _, answers: answers);
+    var harness = await provider.StartTestHarness();
+    var message = new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds);
+
+    await harness.Bus.Publish(message, Ct);
+    await started.Task.WaitAsync(Ct);
+    Assert.Null(await ConsumeWithResultAsync(harness, message));
+
+    Assert.Single(runner.Tokens);
+    Assert.Single(answers.Requests);
+    Assert.Empty(Published<JobFinished>(harness));
+    release.SetResult();
+    Assert.True(await harness.Published.Any<JobFinished>(Ct));
+    Assert.Single(Published<JobStarted>(harness));
+    Assert.Empty(Published<AttemptLost>(harness));
   }
 
   [Fact]
@@ -383,7 +448,7 @@ public sealed class RunJobConsumerTests
     Assert.Empty(Published<JobFinished>(harness));
     Assert.Empty(provider.GetRequiredService<RecordingLogBatchPublisher>().Batches);
     Assert.Empty(busy.GetMeasurementSnapshot());
-    Assert.Null(provider.GetRequiredService<JobCancellationRegistry>().RunningJobId);
+    Assert.Empty(provider.GetRequiredService<JobCancellationRegistry>().RunningJobIds);
   }
 
   [Fact]

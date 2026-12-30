@@ -11,6 +11,7 @@ using Microsoft.Extensions.Time.Testing;
 using TaskFlow.Contracts.Workers;
 using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Heartbeats;
+using TaskFlow.Worker.Hosting;
 using TaskFlow.Worker.Protocol;
 
 namespace TaskFlow.UnitTests.Worker.Heartbeats;
@@ -47,16 +48,18 @@ public sealed class HeartbeatServiceTests
   }
 
   [Fact]
-  public async Task RunningJobId_follows_the_job_running_on_the_worker()
+  public async Task Reports_the_slots_and_the_jobs_running_on_the_worker()
   {
     await using var provider = BuildProvider(out var time);
     var harness = await StartHarnessAsync(provider);
     var jobs = provider.GetRequiredService<JobCancellationRegistry>();
     var service = Service(provider);
-    var jobId = Guid.CreateVersion7();
+    var (jobId, neighbourId) = (Guid.CreateVersion7(), Guid.CreateVersion7());
 
     await WaitForPublishedAsync(harness, 1);
-    var running = jobs.Start(jobId, 1);
+    var running = jobs.TryStart(jobId, 1);
+    using var neighbour = jobs.TryStart(neighbourId, 1);
+    Assert.NotNull(running);
     time.Advance(Interval);
     await WaitForPublishedAsync(harness, 2);
     running.Dispose();
@@ -64,7 +67,9 @@ public sealed class HeartbeatServiceTests
     await WaitForPublishedAsync(harness, 3);
     await service.StopAsync(Ct);
 
-    Assert.Equal([null, jobId, null], Heartbeats(harness).Select(h => h.RunningJobId));
+    var heartbeats = Heartbeats(harness);
+    Assert.All(heartbeats, h => Assert.Equal(3, h.Slots));
+    Assert.Equal([[], [jobId, neighbourId], [neighbourId]], heartbeats.Select(h => h.RunningJobIds ?? []));
   }
 
   [Fact]
@@ -132,7 +137,7 @@ public sealed class HeartbeatServiceTests
   {
     time = new FakeTimeProvider();
     var configuration = new ConfigurationBuilder()
-      .AddInMemoryCollection(new Dictionary<string, string?> { ["Heartbeat:Host"] = Host })
+      .AddInMemoryCollection(new Dictionary<string, string?> { ["Heartbeat:Host"] = Host, ["Worker:Slots"] = "3" })
       .Build();
     return new ServiceCollection()
       .AddSingleton<IConfiguration>(configuration)
@@ -153,6 +158,7 @@ public sealed class HeartbeatServiceTests
       .AddSingleton(new WorkerIdentity(WorkerId))
       .AddSingleton<TimeProvider>(time)
       .AddJobCancellation()
+      .AddWorkerSlots()
       .AddWorkerHeartbeat()
       .BuildServiceProvider(validateScopes: true);
   }

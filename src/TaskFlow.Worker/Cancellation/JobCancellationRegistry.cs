@@ -3,50 +3,44 @@ namespace TaskFlow.Worker.Cancellation;
 internal sealed class JobCancellationRegistry
 {
   private readonly Lock _lock = new();
-  private ActiveJob? _active;
+  private readonly OrderedDictionary<(Guid JobId, int Attempt), RunningJob> _running = [];
 
-  public Guid? RunningJobId
+  public IReadOnlyList<Guid> RunningJobIds
   {
     get
     {
       lock (_lock)
       {
-        return _active?.JobId;
+        return [.. _running.Keys.Select(key => key.JobId).Distinct()];
       }
     }
   }
 
-  public RunningJob Start(Guid jobId, int attempt)
+  public RunningJob? TryStart(Guid jobId, int attempt)
   {
     lock (_lock)
     {
-      if (_active is not null)
+      if (_running.ContainsKey((jobId, attempt)))
       {
-        throw new InvalidOperationException(
-          $"Job {jobId} cannot start while job {_active.JobId} is still running on this worker.");
+        return null;
       }
 
       var running = new RunningJob(this, jobId, attempt);
-      _active = new ActiveJob(jobId, running);
+      _running.Add((jobId, attempt), running);
       return running;
     }
   }
 
   public async Task<bool> CancelAsync(Guid jobId)
   {
-    RunningJob? running;
+    List<RunningJob> attempts;
     lock (_lock)
     {
-      running = _active?.JobId == jobId ? _active.Job : null;
+      attempts = [.. _running.Values.Where(running => running.JobId == jobId)];
     }
 
-    if (running is null)
-    {
-      return false;
-    }
-
-    await running.CancelAsync();
-    return true;
+    await Task.WhenAll(attempts.Select(running => running.CancelAsync()));
+    return attempts.Count > 0;
   }
 
   public async Task<bool> StopAsync(Guid jobId, int attempt)
@@ -54,7 +48,7 @@ internal sealed class JobCancellationRegistry
     RunningJob? running;
     lock (_lock)
     {
-      running = _active?.JobId == jobId && _active.Job.Attempt == attempt ? _active.Job : null;
+      running = _running.GetValueOrDefault((jobId, attempt));
     }
 
     if (running is null)
@@ -70,14 +64,13 @@ internal sealed class JobCancellationRegistry
   {
     lock (_lock)
     {
-      if (ReferenceEquals(_active?.Job, running))
+      var key = (running.JobId, running.Attempt);
+      if (ReferenceEquals(_running.GetValueOrDefault(key), running))
       {
-        _active = null;
+        _running.Remove(key);
       }
     }
   }
-
-  private sealed record ActiveJob(Guid JobId, RunningJob Job);
 
   internal sealed class RunningJob : IDisposable
   {

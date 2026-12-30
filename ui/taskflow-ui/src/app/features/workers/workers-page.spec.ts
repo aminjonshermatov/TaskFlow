@@ -36,12 +36,24 @@ describe('WorkersPage', () => {
     return fixture;
   }
 
-  it('lists workers, links the running job and hides the host column in compose', async () => {
+  it('lists workers, links every running job and hides the host column in compose', async () => {
     const fixture = await render();
 
     backend.expectOne('/api/workers').flush([
-      { id: 'w1', host: 'w1', runningJobId: 'job-1', lastSeenAt: new Date().toISOString() },
-      { id: 'w2', host: 'w2', runningJobId: null, lastSeenAt: new Date().toISOString() },
+      {
+        id: 'w1',
+        host: 'w1',
+        slots: 4,
+        runningJobIds: ['job-1', 'job-2'],
+        lastSeenAt: new Date().toISOString(),
+      },
+      {
+        id: 'w2',
+        host: 'w2',
+        slots: 4,
+        runningJobIds: [],
+        lastSeenAt: new Date().toISOString(),
+      },
     ]);
     await fixture.whenStable();
 
@@ -52,6 +64,7 @@ describe('WorkersPage', () => {
     expect(headers).toEqual(['mat-column-id', 'mat-column-job', 'mat-column-lastSeenAt']);
     expect(element.querySelectorAll('tr[mat-row]')).toHaveLength(2);
     expect(element.querySelector('a[href="/jobs/job-1"]')).not.toBeNull();
+    expect(element.querySelector('a[href="/jobs/job-2"]')).not.toBeNull();
     expect(element.querySelectorAll('.tf-workers__idle')).toHaveLength(1);
   });
 

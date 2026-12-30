@@ -4531,7 +4531,8 @@
         "required": [
           "id",
           "host",
-          "runningJobId",
+          "slots",
+          "runningJobIds",
           "lastSeenAt"
         ],
         "type": "object",
@@ -4542,12 +4543,16 @@
           "host": {
             "type": "string"
           },
-          "runningJobId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
+          "slots": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "runningJobIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
           "lastSeenAt": {
             "type": "string",

@@ -34,14 +34,15 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
     var jobId = Guid.CreateVersion7();
     var before = TimeProvider.System.GetUtcNow();
 
-    await bus.Publish(new WorkerHeartbeat(workerId, "node-a", null, before), Ct);
+    await bus.Publish(new WorkerHeartbeat(workerId, "node-a", before), Ct);
     var first = await WaitForRowAsync(workerId, w => true);
-    await bus.Publish(new WorkerHeartbeat(workerId, "node-b", jobId, before), Ct);
-    var second = await WaitForRowAsync(workerId, w => w.RunningJobId == jobId);
+    await bus.Publish(new WorkerHeartbeat(workerId, "node-b", before, 4, [jobId]), Ct);
+    var second = await WaitForRowAsync(workerId, w => w.RunningJobIds.Contains(jobId));
 
-    Assert.Equal(("node-a", (Guid?)null), (first.Host, first.RunningJobId));
+    Assert.Equal(("node-a", 1), (first.Host, first.Slots));
+    Assert.Empty(first.RunningJobIds);
     Assert.True(first.LastSeenAt >= before);
-    Assert.Equal("node-b", second.Host);
+    Assert.Equal(("node-b", 4), (second.Host, second.Slots));
     Assert.True(second.LastSeenAt >= first.LastSeenAt);
     await using var scope = Factory.Services.CreateAsyncScope();
     Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Workers.CountAsync(w => w.Id == workerId, Ct));
@@ -54,11 +55,13 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
     var now = Now();
     var jobId = Guid.CreateVersion7();
 
-    await UpsertAsync(new WorkerHeartbeat(workerId, "node", null, now), now);
-    await UpsertAsync(new WorkerHeartbeat(workerId, "node", jobId, now), now.AddSeconds(-3));
+    await UpsertAsync(new WorkerHeartbeat(workerId, "node", now), now);
+    await UpsertAsync(new WorkerHeartbeat(workerId, "node", now, 4, [jobId]), now.AddSeconds(-3));
 
     var row = await ReadAsync(workerId);
-    Assert.Equal((now.AddSeconds(-3), (Guid?)jobId), (row?.LastSeenAt, row?.RunningJobId));
+    Assert.Equal(now.AddSeconds(-3), row?.LastSeenAt);
+    Assert.NotNull(row);
+    Assert.Equal([jobId], row.RunningJobIds);
   }
 
   [Fact]
@@ -69,7 +72,7 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
     string[] ids = [$"{prefix}-b", $"{prefix}a", $"{prefix}-A", $"{prefix}_a"];
     foreach (var id in ids)
     {
-      await UpsertAsync(new WorkerHeartbeat(id, "node", null, now), now);
+      await UpsertAsync(new WorkerHeartbeat(id, "node", now), now);
     }
 
     var workers = await coordinator.Client.GetFromJsonAsync<List<WorkerHttpResponse>>("/api/workers", Ct);
@@ -88,7 +91,7 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
     {
       await using var scope = Factory.Services.CreateAsyncScope();
       await scope.ServiceProvider.GetRequiredService<WorkerStore>()
-        .UpsertAsync(new WorkerHeartbeat(workerId, "node", null, now), now.AddMilliseconds(i), ct);
+        .UpsertAsync(new WorkerHeartbeat(workerId, "node", now), now.AddMilliseconds(i), ct);
     });
 
     await using var scope = Factory.Services.CreateAsyncScope();
@@ -101,16 +104,18 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
     var now = Now();
     var prefix = NewWorkerId();
     var jobId = Guid.CreateVersion7();
-    await UpsertAsync(new WorkerHeartbeat($"{prefix}-b", "node-2", null, now), now.AddSeconds(-1));
-    await UpsertAsync(new WorkerHeartbeat($"{prefix}-a", "node-1", jobId, now), now.AddSeconds(-2));
-    await UpsertAsync(new WorkerHeartbeat($"{prefix}-c", "node-3", null, now), now.AddSeconds(-16));
+    await UpsertAsync(new WorkerHeartbeat($"{prefix}-b", "node-2", now), now.AddSeconds(-1));
+    await UpsertAsync(new WorkerHeartbeat($"{prefix}-a", "node-1", now, 4, [jobId]), now.AddSeconds(-2));
+    await UpsertAsync(new WorkerHeartbeat($"{prefix}-c", "node-3", now), now.AddSeconds(-16));
 
     var workers = await coordinator.Client.GetFromJsonAsync<List<WorkerHttpResponse>>("/api/workers", Ct);
 
     Assert.NotNull(workers);
     var mine = workers.Where(w => w.Id.StartsWith(prefix, StringComparison.Ordinal)).ToList();
     Assert.Equal([$"{prefix}-a", $"{prefix}-b"], mine.Select(w => w.Id));
-    Assert.Equal(new WorkerHttpResponse($"{prefix}-a", "node-1", jobId, now.AddSeconds(-2)), mine[0]);
+    Assert.Equal(("node-1", 4, now.AddSeconds(-2)), (mine[0].Host, mine[0].Slots, mine[0].LastSeenAt));
+    Assert.Equal([jobId], mine[0].RunningJobIds);
+    Assert.Empty(mine[1].RunningJobIds);
     Assert.Equal(workers.Select(w => w.Id).Order(StringComparer.Ordinal), workers.Select(w => w.Id));
   }
 
@@ -120,8 +125,8 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
     var now = Now();
     var old = NewWorkerId();
     var recent = NewWorkerId();
-    await UpsertAsync(new WorkerHeartbeat(old, "node", null, now), now.AddHours(-2));
-    await UpsertAsync(new WorkerHeartbeat(recent, "node", null, now), now.AddMinutes(-10));
+    await UpsertAsync(new WorkerHeartbeat(old, "node", now), now.AddHours(-2));
+    await UpsertAsync(new WorkerHeartbeat(recent, "node", now), now.AddMinutes(-10));
 
     await using var factory = Factory.WithWebHostBuilder(b => b.UseSetting("Workers:CleanupInterval", "00:00:01"));
     _ = factory.Services;
@@ -156,7 +161,7 @@ public sealed class WorkerRegistryTests(CoordinatorFixture coordinator, InfraFix
     Assert.Equal("array", schema.GetProperty("type").GetString());
     Assert.Equal("#/components/schemas/WorkerHttpResponse", schema.GetProperty("items").GetProperty("$ref").GetString());
     var properties = root.GetProperty("components").GetProperty("schemas").GetProperty("WorkerHttpResponse").GetProperty("properties");
-    Assert.Equal(["id", "host", "runningJobId", "lastSeenAt"], properties.EnumerateObject().Select(p => p.Name));
+    Assert.Equal(["id", "host", "slots", "runningJobIds", "lastSeenAt"], properties.EnumerateObject().Select(p => p.Name));
   }
 
   private static DateTimeOffset Now()

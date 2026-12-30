@@ -1063,9 +1063,18 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_seen_at");
 
-                    b.Property<Guid?>("RunningJobId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("running_job_id");
+                    b.PrimitiveCollection<Guid[]>("RunningJobIds")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("running_job_ids")
+                        .HasDefaultValueSql("'{}'");
+
+                    b.Property<int>("Slots")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("slots");
 
                     b.HasKey("Id")
                         .HasName("pk_workers");

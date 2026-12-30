@@ -183,7 +183,8 @@ def check_cancel_without_workers(ctx: Context) -> str:
 
 
 def check_cancel_forgotten_by_workers(ctx: Context) -> str:
-    blockers = [submit(ctx, f"echo blocker {i}; sleep 300", timeout_seconds=600) for i in range(WORKERS)]
+    slots = sum(worker["slots"] for worker in ctx.api.workers())
+    blockers = [submit(ctx, f"echo blocker {i}; sleep 300", timeout_seconds=600) for i in range(slots)]
     job_id = ""
     try:
         for blocker in blockers:
@@ -201,7 +202,7 @@ def check_cancel_forgotten_by_workers(ctx: Context) -> str:
         for blocker in blockers:
             cancel_quietly(ctx, blocker)
     attempt = expect_canceled_before_start(ctx, job_id)
-    return (f"RunJob waited behind {WORKERS} busy workers, cancel sent, workers restarted (no memory of the cancel, "
+    return (f"RunJob waited behind {slots} busy slots, cancel sent, workers restarted (no memory of the cancel, "
             f"as after the old TTL); {attempt['workerId']} did not run it")
 
 
