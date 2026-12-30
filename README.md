@@ -149,6 +149,7 @@ npm run e2e
 
 ```bash
 docker compose exec -T worker bash -s < tests/e2e/sandbox_smoke.sh
+docker compose exec -T worker bash -s < tests/e2e/job_tools_smoke.sh
 ```
 
 **Воркер на хосте** (из IDE или терминала): установить `bubblewrap` и разрешить ему user namespaces.

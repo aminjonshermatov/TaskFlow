@@ -1,0 +1,13 @@
+beautifulsoup4
+duckdb
+duckdb-cli
+httpx
+lxml
+matplotlib
+numpy
+pandas
+polars
+pyarrow
+requests
+scikit-learn
+scrapy

@@ -233,14 +233,33 @@ jobs:
             echo "S3_SECRET_KEY=ci-storage-secret"
           } > .env
 
-      - name: Build images
-        run: docker compose --profile full build
+      - name: Setup Docker Buildx
+        id: buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          use: false
+
+      - name: Build worker image
+        uses: docker/build-push-action@v7
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          file: src/TaskFlow.Worker/Dockerfile
+          load: true
+          tags: taskflow-worker:latest
+          cache-from: type=gha,scope=Worker
+
+      - name: Build other images
+        run: docker compose --profile full build coordinator gateway migrator
 
       - name: Start stack
-        run: docker compose --profile full up -d --scale worker=3 coordinator worker
+        run: docker compose --profile full up -d --no-build --scale worker=3 coordinator worker
 
       - name: Sandbox smoke (worker container)
         run: docker compose --profile full exec -T worker bash -s < tests/e2e/sandbox_smoke.sh
+
+      - name: Job tools smoke (worker container)
+        run: docker compose --profile full exec -T worker bash -s < tests/e2e/job_tools_smoke.sh
 
       - name: Run M1 acceptance scenario
         run: python3 tests/e2e/m1_acceptance.py
