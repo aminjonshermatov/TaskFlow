@@ -309,6 +309,31 @@ describe('TemplateEditorPage', () => {
     expect(nodes(root())[1]?.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('selects all and deletes without the focus on the canvas, but not from a field', async () => {
+    const { root, settle, click } = await open('/templates/new');
+    await settle();
+    await click('.tf-editor__add');
+    const press = async (target: Element | null, init: KeyboardEventInit): Promise<void> => {
+      target?.dispatchEvent(
+        new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }),
+      );
+      await settle();
+    };
+    const selected = (): number =>
+      root().querySelectorAll('.tf-editor-canvas__node--selected').length;
+    const field = root().querySelector('.tf-editor__key');
+
+    await press(field, { key: 'a', ctrlKey: true });
+    await press(field, { key: 'Delete' });
+    expect(selected()).toBe(1);
+    expect(nodes(root())).toHaveLength(2);
+
+    await press(root().querySelector('.tf-editor__add'), { key: 'a', ctrlKey: true });
+    expect(selected()).toBe(2);
+    await press(document.body, { key: 'Delete' });
+    expect(nodes(root())).toHaveLength(0);
+  });
+
   it('deletes several selected tasks from the panel', async () => {
     const { root, settle, canvas, click } = await open('/templates/new');
     await settle();

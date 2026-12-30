@@ -388,6 +388,16 @@ export default class TemplateEditorPage {
     }
     if (isCtrlShortcut(event, 'v')) {
       this.pasteTasks(event);
+      return;
+    }
+    if (isCtrlShortcut(event, 'a') && this.tasks().length > 0) {
+      event.preventDefault();
+      this.selection.set(selectionOf(this.tasks().map((task) => task.id)));
+      return;
+    }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && this.selection() !== null) {
+      event.preventDefault();
+      this.removeSelected();
     }
   }
 
