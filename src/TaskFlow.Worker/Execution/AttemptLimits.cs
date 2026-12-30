@@ -13,10 +13,10 @@ internal sealed class AttemptLimitsOptions
   public const string SectionName = "Limits";
 
   [Range(JobLimits.MemoryMiBMin, JobLimits.MemoryMiBMax)]
-  public int DefaultMemoryMiB { get; set; } = 512;
+  public int DefaultMemoryMiB { get; set; } = 1024;
 
   [Range(JobLimits.MemoryMiBMin, JobLimits.MemoryMiBMax)]
-  public int MaxMemoryMiB { get; set; } = 4096;
+  public int MaxMemoryMiB { get; set; } = 8192;
 
   [Range(JobLimits.CpuMillisMin, JobLimits.CpuMillisMax)]
   public int DefaultCpuMillis { get; set; } = 1000;

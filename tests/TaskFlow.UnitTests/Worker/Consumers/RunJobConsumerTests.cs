@@ -75,7 +75,7 @@ public sealed class RunJobConsumerTests
     await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
 
     var request = Assert.Single(runner.Requests);
-    Assert.Equal(new ProcessRunRequest(jobId, Attempt, Command, TimeSpan.FromSeconds(TimeoutSeconds), new AttemptLimits(512, 1000)), request);
+    Assert.Equal(new ProcessRunRequest(jobId, Attempt, Command, TimeSpan.FromSeconds(TimeoutSeconds), new AttemptLimits(1024, 1000)), request);
   }
 
   [Fact]
@@ -86,13 +86,13 @@ public sealed class RunJobConsumerTests
     var harness = await provider.StartTestHarness();
     runner.Harness = harness;
 
-    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds, MemoryMiB: 4096, CpuMillis: 250));
+    await ConsumeAsync(harness, new RunJob(Guid.CreateVersion7(), Attempt, Command, TimeoutSeconds, MemoryMiB: 8192, CpuMillis: 250));
 
-    Assert.Equal(new AttemptLimits(4096, 250), Assert.Single(runner.Requests).Limits);
+    Assert.Equal(new AttemptLimits(8192, 250), Assert.Single(runner.Requests).Limits);
   }
 
   [Theory]
-  [InlineData(4097, null, "4097 MiB")]
+  [InlineData(8193, null, "8193 MiB")]
   [InlineData(null, 4001, "4001 CPU")]
   public async Task Job_that_asks_for_more_than_the_worker_allows_fails_without_running(int? memoryMiB, int? cpuMillis, string expected)
   {
