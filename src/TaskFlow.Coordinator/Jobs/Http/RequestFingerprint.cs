@@ -13,8 +13,9 @@ public static class RequestFingerprint
     var hasMetadata = request.Name is not null || request.Description is not null || request.Tags is not null;
     var hasResources = request.Inputs is not null || request.Outputs is not null;
     var hasParams = request.Params is not null;
+    var hasLimits = request.MemoryMiB is not null || request.CpuMillis is not null;
     var canonical = new Fingerprint(
-        Version: hasParams ? 4 : hasResources ? 3 : hasMetadata ? 2 : 1,
+        Version: hasLimits ? 5 : hasParams ? 4 : hasResources ? 3 : hasMetadata ? 2 : 1,
         Command: request.Command,
         StartAt: request.StartAt?.ToUniversalTime(),
         TimeoutSeconds: request.TimeoutSeconds,
@@ -31,7 +32,9 @@ public static class RequestFingerprint
         Tags: request.Tags is null ? null : [.. request.Tags.Order(StringComparer.Ordinal)],
         Inputs: request.Inputs is null ? null : [.. request.Inputs.Select(input => new InputV3(input.ResourceId, input.Path))],
         Outputs: request.Outputs is null ? null : [.. request.Outputs.Select(output => new OutputV3(output.Name, output.Path))],
-        Params: request.Params is null ? null : ParamsV4(request.Params));
+        Params: request.Params is null ? null : ParamsV4(request.Params),
+        MemoryMiB: request.MemoryMiB,
+        CpuMillis: request.CpuMillis);
 
     var json = JsonSerializer.SerializeToUtf8Bytes(canonical, FingerprintJsonContext.Default.Fingerprint);
     return SHA256.HashData(json);
@@ -58,7 +61,11 @@ internal sealed record Fingerprint(
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
   OutputV3[]? Outputs = null,
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-  string[][]? Params = null);
+  string[][]? Params = null,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  int? MemoryMiB = null,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  int? CpuMillis = null);
 
 internal sealed record InputV3(Guid ResourceId, string? Path);
 

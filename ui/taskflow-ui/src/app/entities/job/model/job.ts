@@ -20,6 +20,7 @@ const STATUS_RANK = {
   succeeded: 5,
   failed: 5,
   timed_out: 5,
+  out_of_memory: 5,
   lost: 5,
   canceled: 5,
   upstream_failed: 5,
@@ -35,7 +36,12 @@ export function isTerminal(status: JobStatus): boolean {
   return STATUS_RANK[status] === TERMINAL_RANK;
 }
 
-const RETRYABLE_STATUSES = ['failed', 'timed_out', 'lost'] as const satisfies readonly JobStatus[];
+const RETRYABLE_STATUSES = [
+  'failed',
+  'timed_out',
+  'out_of_memory',
+  'lost',
+] as const satisfies readonly JobStatus[];
 
 export function isRetryable(status: JobStatus): boolean {
   return (RETRYABLE_STATUSES as readonly JobStatus[]).includes(status);

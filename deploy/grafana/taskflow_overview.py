@@ -93,9 +93,9 @@ panel("stat", "Oldest queued job", 3, 4, [t(f"max(taskflow_jobs_oldest_queued_ag
       field=thresholds(("green", None), ("orange", 60), ("red", 120)))
 panel("stat", "Stuck running", 3, 4, [t(f"max(taskflow_jobs_stuck_running{{{ENV}}})")], options=STAT, field=thresholds(("green", None), ("red", 1)))
 panel("stat", "Job failure ratio", 3, 4,
-      [t(f'sum(rate(taskflow_jobs_finished_total{{{ENV}, result=~"failed|timed_out|lost"}}[$__range])) / sum(rate(taskflow_jobs_finished_total{{{ENV}}}[$__range]))')],
+      [t(f'sum(rate(taskflow_jobs_finished_total{{{ENV}, result=~"failed|timed_out|out_of_memory|lost"}}[$__range])) / sum(rate(taskflow_jobs_finished_total{{{ENV}}}[$__range]))')],
       unit="percentunit", options=STAT, field=thresholds(("green", None), ("orange", 0.1), ("red", 0.25)),
-      desc="failed + timed_out + lost among finished jobs over the selected range.")
+      desc="failed + timed_out + out_of_memory + lost among finished jobs over the selected range.")
 panel("stat", "API 5xx ratio", 3, 4,
       [t(f'(sum(rate(http_server_request_duration_seconds_count{{{ENV}, http_response_status_code=~"5.."}}[$__range])) or vector(0)) / sum(rate(http_server_request_duration_seconds_count{{{ENV}}}[$__range]))')],
       unit="percentunit", options=STAT, field=thresholds(("green", None), ("orange", 0.01), ("red", 0.05)))

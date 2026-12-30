@@ -246,13 +246,14 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
   }
 
   private static ProcessRunRequest NewRequest(string command) =>
-    new(Guid.CreateVersion7(), Attempt: 1, command, TimeSpan.FromMinutes(1));
+    new(Guid.CreateVersion7(), Attempt: 1, command, TimeSpan.FromMinutes(1), new AttemptLimits(MemoryMiB: 512, CpuMillis: 4000));
 
   private ProcessRunner CreateRunner(Action<string>? beforeCleanup = null)
   {
     var options = MsOptions.Create(new ProcessRunnerOptions { WorkRoot = _workRoot, CgroupRoot = _cgroupRoot!.Path });
     var cgroups = new CgroupSubtree(options, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
+    cgroups.EnableControllers();
     var transfers = _services!.GetRequiredService<IResourceTransfers>();
     return new ProcessRunner(options, cgroups, beforeCleanup is null ? transfers : new Peek(transfers, beforeCleanup), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }

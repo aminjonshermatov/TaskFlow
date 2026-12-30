@@ -300,7 +300,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(taskflow_jobs_finished_total{deployment_environment_name=~\"$env\", result=~\"failed|timed_out|lost\"}[$__range])) / sum(rate(taskflow_jobs_finished_total{deployment_environment_name=~\"$env\"}[$__range]))",
+          "expr": "sum(rate(taskflow_jobs_finished_total{deployment_environment_name=~\"$env\", result=~\"failed|timed_out|out_of_memory|lost\"}[$__range])) / sum(rate(taskflow_jobs_finished_total{deployment_environment_name=~\"$env\"}[$__range]))",
           "legendFormat": "__auto",
           "range": true,
           "instant": false,
@@ -345,7 +345,7 @@
         "graphMode": "area",
         "textMode": "value"
       },
-      "description": "failed + timed_out + lost among finished jobs over the selected range."
+      "description": "failed + timed_out + out_of_memory + lost among finished jobs over the selected range."
     },
     {
       "id": 6,

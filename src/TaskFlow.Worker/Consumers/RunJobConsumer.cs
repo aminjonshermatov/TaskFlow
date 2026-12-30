@@ -26,6 +26,7 @@ internal sealed partial class RunJobConsumer(
   JobCancellationRegistry cancellations,
   IAttemptStartCheck startCheck,
   IOptions<JobCancellationOptions> cancellationOptions,
+  IOptions<AttemptLimitsOptions> limitsOptions,
   ILogger<RunJobConsumer> logger) : IConsumer<RunJob>
 {
   public const string WorkerShutdownError = "worker_shutdown";
@@ -87,6 +88,14 @@ internal sealed partial class RunJobConsumer(
       return;
     }
 
+    var limits = limitsOptions.Value.For(job);
+    if (limitsOptions.Value.ProblemOf(limits) is { } limitsProblem)
+    {
+      LogLimitsTooHigh(limitsProblem);
+      await FinishWithoutRunAsync(ctx, JobResult.Failed, limitsProblem);
+      return;
+    }
+
     using var busy = metrics.Busy();
     using var fence = connectionWatcher.Watch(ctx.ReceiveContext);
 
@@ -105,7 +114,8 @@ internal sealed partial class RunJobConsumer(
       job.JobId,
       job.Attempt,
       job.Command,
-      TimeSpan.FromSeconds(job.TimeoutSeconds))
+      TimeSpan.FromSeconds(job.TimeoutSeconds),
+      limits)
     {
       Inputs = inputs,
       Outputs = decision?.Outputs ?? [],
@@ -272,6 +282,9 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(13, LogLevel.Warning, "The inputs of the attempt were not downloaded ({Reason}); the attempt is reported as lost and the command was not run.")]
   private partial void LogInputsNotDownloaded(string reason);
+
+  [LoggerMessage(16, LogLevel.Warning, "The attempt is reported as failed and the command was not run: {Problem}")]
+  private partial void LogLimitsTooHigh(string problem);
 
   [LoggerMessage(15, LogLevel.Warning, "RunJob is a duplicate: this attempt is already on this worker; nothing is executed or published.")]
   private partial void LogDuplicateAttempt();

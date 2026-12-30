@@ -34,10 +34,14 @@ public sealed record SubmitRunTaskHttpRequest(
   [property: MaxLength(ResourceLimits.MaxOutputsPerJob)]
   JobOutputHttpRequest[]? Outputs = null,
   JsonElement? ParentOutputs = null,
-  Dictionary<string, string>? Params = null)
+  Dictionary<string, string>? Params = null,
+  [property: Range(JobLimits.MemoryMiBMin, JobLimits.MemoryMiBMax)]
+  int? MemoryMiB = null,
+  [property: Range(JobLimits.CpuMillisMin, JobLimits.CpuMillisMax)]
+  int? CpuMillis = null)
 {
   public SubmitJobHttpRequest ToJobRequest() =>
-    new(Command, TimeoutSeconds, StartAt, Retry, Name ?? Key, Description, Tags, Inputs, Outputs, Params);
+    new(Command, TimeoutSeconds, StartAt, Retry, Name ?? Key, Description, Tags, Inputs, Outputs, Params, MemoryMiB, CpuMillis);
 }
 
 public sealed partial record SubmitRunHttpRequest(

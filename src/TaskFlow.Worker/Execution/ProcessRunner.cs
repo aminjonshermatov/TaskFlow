@@ -78,10 +78,11 @@ internal sealed partial class ProcessRunner(
       try
       {
         cgroup = cgroups.CreateAttempt(request.JobId, request.Attempt);
+        await cgroup.ApplyAsync(request.Limits, CancellationToken.None);
       }
       catch (Exception e) when (e is IOException or UnauthorizedAccessException or CgroupUnavailableException)
       {
-        return Failed($"Cannot create the attempt cgroup: {e.Message}");
+        return Failed($"Cannot set up the attempt cgroup: {e.Message}");
       }
 
       if (request.BeforeStart is { } beforeStart)
@@ -164,6 +165,12 @@ internal sealed partial class ProcessRunner(
     if (exitCode is { } code)
     {
       LogExited(request.JobId, request.Attempt, code);
+      if (await cgroup.WasKilledByMemoryLimitAsync(CancellationToken.None))
+      {
+        LogOutOfMemory(request.JobId, request.Attempt, request.Limits.MemoryMiB);
+        return new ProcessRunResult(
+          JobResult.OutOfMemory, code, $"Out of memory: the kernel killed the attempt, its limit is {request.Limits.MemoryMiB} MiB.");
+      }
       return new ProcessRunResult(code == 0 ? JobResult.Succeeded : JobResult.Failed, code, Error: null);
     }
 
@@ -395,6 +402,9 @@ internal sealed partial class ProcessRunner(
 
   [LoggerMessage(10, LogLevel.Warning, "Job {JobId} attempt {Attempt}: parameter '{Name}' is not passed to the command, its name or value is not valid.")]
   private partial void LogParamDropped(Guid jobId, int attempt, string name);
+
+  [LoggerMessage(11, LogLevel.Warning, "Job {JobId} attempt {Attempt}: killed by the kernel, the memory limit is {MemoryMiB} MiB.")]
+  private partial void LogOutOfMemory(Guid jobId, int attempt, int memoryMiB);
 
   [LoggerMessage(9, LogLevel.Warning, "Job {JobId} attempt {Attempt}: killing immediately without SIGTERM or grace.")]
   private partial void LogKilling(Guid jobId, int attempt);

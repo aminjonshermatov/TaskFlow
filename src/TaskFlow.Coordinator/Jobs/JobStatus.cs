@@ -10,6 +10,7 @@ internal static class JobStatus
   public const string Succeeded = "succeeded";
   public const string Failed = "failed";
   public const string TimedOut = "timed_out";
+  public const string OutOfMemory = "out_of_memory";
   public const string Lost = "lost";
   public const string Retrying = "retrying";
   public const string Canceled = "canceled";
@@ -18,17 +19,17 @@ internal static class JobStatus
 
   public static readonly FrozenSet<string> All = FrozenSet.Create(
     StringComparer.Ordinal,
-    Blocked, Scheduled, Queued, Running, Succeeded, Failed, TimedOut, Lost, Retrying, Canceled, UpstreamFailed);
+    Blocked, Scheduled, Queued, Running, Succeeded, Failed, TimedOut, OutOfMemory, Lost, Retrying, Canceled, UpstreamFailed);
 
   public static readonly FrozenSet<string> Terminal = FrozenSet.Create(
     StringComparer.Ordinal,
-    Succeeded, Failed, TimedOut, Lost, Canceled, UpstreamFailed);
+    Succeeded, Failed, TimedOut, OutOfMemory, Lost, Canceled, UpstreamFailed);
 
   public static readonly FrozenSet<string> Retryable = FrozenSet.Create(
     StringComparer.Ordinal,
-    Failed, TimedOut, Lost);
+    Failed, TimedOut, OutOfMemory, Lost);
 
   public static readonly FrozenSet<string> AttemptResults = FrozenSet.Create(
     StringComparer.Ordinal,
-    Succeeded, Failed, TimedOut, Lost, Canceled);
+    Succeeded, Failed, TimedOut, OutOfMemory, Lost, Canceled);
 }

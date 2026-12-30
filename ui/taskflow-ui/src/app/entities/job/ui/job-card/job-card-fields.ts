@@ -5,6 +5,7 @@ import { MatIcon } from '@angular/material/icon';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
 import { Elapsed } from '@core/time/elapsed';
 import type { Job } from '../../model/job';
+import { LIMIT_DEFAULT_TEXT, coresOf } from '../../model/job-spec';
 import { JobRetryPolicy } from '../job-retry-policy';
 import { NumberPipe } from '@shared/format/number.pipe';
 import { TimeTitlePipe } from '@shared/format/time-title.pipe';
@@ -41,6 +42,8 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
     a.dueAt === b.dueAt &&
     a.finishedAt === b.finishedAt &&
     a.timeoutSeconds === b.timeoutSeconds &&
+    a.memoryMiB === b.memoryMiB &&
+    a.cpuMillis === b.cpuMillis &&
     a.firstStartedAt === b.firstStartedAt &&
     a.retry.maxAttempts === b.retry.maxAttempts &&
     a.retry.backoffSeconds === b.retry.backoffSeconds &&
@@ -104,6 +107,22 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
       <div>
         <dt i18n="@@jobCard.timeout">Таймаут</dt>
         <dd i18n="@@jobCard.timeoutValue">{{ fields().timeoutSeconds | tfNumber }} с</dd>
+      </div>
+      <div>
+        <dt i18n="@@limits.memory">Память</dt>
+        @if (fields().memoryMiB; as memoryMiB) {
+          <dd i18n="@@limits.memoryValue">{{ memoryMiB | tfNumber }} MiB</dd>
+        } @else {
+          <dd>{{ limitDefault }}</dd>
+        }
+      </div>
+      <div>
+        <dt i18n="@@limits.cpu">CPU, ядра</dt>
+        @if (fields().cpuMillis; as cpuMillis) {
+          <dd>{{ coresOf(cpuMillis) | tfNumber }}</dd>
+        } @else {
+          <dd>{{ limitDefault }}</dd>
+        }
       </div>
       <div class="tf-job-card-fields__wide">
         <dt i18n="@@jobCard.retries">Ретраи</dt>
@@ -169,6 +188,8 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
 export class JobCardFields {
   readonly fields = input.required<JobCardFieldsView>();
 
+  protected readonly coresOf = coresOf;
+  protected readonly limitDefault = LIMIT_DEFAULT_TEXT;
   protected readonly copied = signal(false);
   private timer: ReturnType<typeof setTimeout> | undefined;
 

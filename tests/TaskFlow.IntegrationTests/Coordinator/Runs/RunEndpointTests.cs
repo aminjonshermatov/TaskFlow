@@ -39,6 +39,26 @@ public sealed class RunEndpointTests(CoordinatorFixture coordinator) : IClassFix
     },
   };
 
+  [Fact]
+  public async Task Limits_of_a_task_are_stored_and_returned_with_its_job()
+  {
+    var run = await CreateAsync(new
+    {
+      tasks = new object[]
+      {
+        new { key = "heavy", command = "make", timeoutSeconds = 60, startAt = Later, memoryMiB = 2048, cpuMillis = 2500 },
+        new { key = "plain", command = "make", timeoutSeconds = 60, startAt = Later },
+      },
+    });
+
+    async Task<JobHttpResponse> JobOfAsync(string key) =>
+      (await Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{run.Tasks.Single(task => task.Key == key).JobId}", Ct))!;
+    var heavy = await JobOfAsync("heavy");
+    var plain = await JobOfAsync("plain");
+    Assert.Equal((2048, 2500), (heavy.MemoryMiB, heavy.CpuMillis));
+    Assert.Equal((null, null), (plain.MemoryMiB, plain.CpuMillis));
+  }
+
   private async Task<HttpResponseMessage> PostAsync(object body, string? idempotencyKey = null)
   {
     using var request = new HttpRequestMessage(HttpMethod.Post, "/api/runs") { Content = JsonContent.Create(body) };

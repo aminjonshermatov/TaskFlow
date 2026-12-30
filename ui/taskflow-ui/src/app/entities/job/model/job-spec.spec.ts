@@ -33,6 +33,8 @@ function errorKinds(value: JobSpecDraft): Record<string, string[]> {
       command: spec.command,
       startAt: spec.startAt,
       timeoutSeconds: spec.timeoutSeconds,
+      memoryMiB: spec.memoryMiB,
+      cpuCores: spec.cpuCores,
       maxAttempts: spec.maxAttempts,
       retryOn: spec.retryOn,
       backoffSeconds: spec.backoffSeconds,
@@ -186,6 +188,20 @@ describe('job spec', () => {
       expect(errorKinds(draft({ timeoutSeconds: 86_401 }))).toEqual({ timeoutSeconds: ['max'] });
     });
 
+    it('accepts empty limits and bounds the given ones', () => {
+      expect(errorKinds(draft({ memoryMiB: null, cpuCores: null }))).toEqual({});
+      expect(errorKinds(draft({ memoryMiB: 16, cpuCores: 0.1 }))).toEqual({});
+      expect(errorKinds(draft({ memoryMiB: 15, cpuCores: 0.05 }))).toEqual({
+        memoryMiB: ['min'],
+        cpuCores: ['min'],
+      });
+      expect(errorKinds(draft({ memoryMiB: 1_048_577, cpuCores: 257 }))).toEqual({
+        memoryMiB: ['max'],
+        cpuCores: ['max'],
+      });
+      expect(errorKinds(draft({ memoryMiB: 100.5 }))).toEqual({ memoryMiB: ['memoryWhole'] });
+    });
+
     it('checks retry fields only for at-least-once', () => {
       const broken = { maxAttempts: 1, backoffSeconds: 9_999 };
 
@@ -262,6 +278,29 @@ describe('job spec', () => {
     expect(serverFieldMessage('timeoutSeconds', format)).not.toContain('86400 ');
   });
 
+  it('sends limits only when set, with cores as whole millicores, and reads them back', () => {
+    const limited = draft({ memoryMiB: 512, cpuCores: 1.1 });
+    const request = toSubmitRequest(draftToSpec(limited));
+
+    expect(request).toMatchObject({ memoryMiB: 512, cpuMillis: 1100 });
+    expect(specToDraft(specFromRequest(request))).toMatchObject({ memoryMiB: 512, cpuCores: 1.1 });
+    const plain = toSubmitRequest(draftToSpec(draft()));
+    expect('memoryMiB' in plain || 'cpuMillis' in plain).toBe(false);
+  });
+
+  it('puts server errors of the limits on their fields', () => {
+    const spec = formOf(draft());
+
+    const { fieldErrors, otherDetails } = jobSpecServerErrors(
+      spec,
+      { MemoryMiB: ['too much'], CpuMillis: ['too little'] },
+      String,
+    );
+
+    expect(fieldErrors.map((error) => error.fieldTree)).toEqual([spec.memoryMiB, spec.cpuCores]);
+    expect(otherDetails).toEqual([]);
+  });
+
   it('clones a job: same terms and metadata, start time only while it is still ahead', () => {
     const job = {
       command: 'echo hi',
@@ -270,6 +309,8 @@ describe('job spec', () => {
       tags: ['backup'],
       startAt: '2027-01-15T10:00:00Z',
       timeoutSeconds: 90,
+      memoryMiB: 256,
+      cpuMillis: 1500,
       retry: { maxAttempts: 3, retryOn: ['lost' as const], backoffSeconds: 5 },
       params: { region: 'eu', env: 'prod' },
     };
@@ -301,6 +342,8 @@ describe('job spec', () => {
       tags: [],
       startAt: '2027-01-15T10:00:00Z',
       timeoutSeconds: 60,
+      memoryMiB: null,
+      cpuMillis: null,
       retry: { maxAttempts: 1, retryOn: [], backoffSeconds: 0 },
       inputs: [
         {

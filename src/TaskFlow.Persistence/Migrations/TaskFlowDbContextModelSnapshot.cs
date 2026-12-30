@@ -424,6 +424,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("command");
 
+                    b.Property<int?>("CpuMillis")
+                        .HasColumnType("integer")
+                        .HasColumnName("cpu_millis");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -457,6 +461,10 @@ namespace TaskFlow.Persistence.Migrations
                     b.Property<int>("MaxAttempts")
                         .HasColumnType("integer")
                         .HasColumnName("max_attempts");
+
+                    b.Property<int?>("MemoryMiB")
+                        .HasColumnType("integer")
+                        .HasColumnName("memory_mib");
 
                     b.Property<string>("Name")
                         .HasMaxLength(100)

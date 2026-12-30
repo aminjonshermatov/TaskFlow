@@ -28,6 +28,9 @@ const VERSION: TemplateVersion = {
         key: 'build',
         command: 'make',
         timeoutSeconds: 120,
+        memoryMiB: 2048,
+        cpuMillis: 2500,
+        params: { target: 'all' },
         outputs: [{ name: 'dist', path: 'dist' }],
         retry: { maxAttempts: 1, retryOn: [], backoffSeconds: 0 },
       },
@@ -64,7 +67,12 @@ describe('editor model', () => {
       parentOutputs: 'none',
       timeoutSeconds: 60,
     });
-    expect(definition.tasks[0]).toMatchObject({ outputs: [{ name: 'dist', path: 'dist' }] });
+    expect(definition.tasks[0]).toMatchObject({
+      outputs: [{ name: 'dist', path: 'dist' }],
+      memoryMiB: 2048,
+      cpuMillis: 2500,
+      params: { target: 'all' },
+    });
     expect(definition.tasks[0]).not.toHaveProperty('triggerRule');
     expect(definition.tasks[0]).not.toHaveProperty('dependsOn');
     expect(definition.tasks.every((task) => !Object.hasOwn(task, 'startAt'))).toBe(true);

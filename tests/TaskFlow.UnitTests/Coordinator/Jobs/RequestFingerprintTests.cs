@@ -42,6 +42,15 @@ public sealed class RequestFingerprintTests
   }
 
   [Fact]
+  public void LimitsAreAPartOfTheFingerprint()
+  {
+    AssertSame(Request() with { MemoryMiB = 512, CpuMillis = 1000 }, Request() with { MemoryMiB = 512, CpuMillis = 1000 });
+    AssertDifferent(Request() with { MemoryMiB = 512 }, Request());
+    AssertDifferent(Request() with { CpuMillis = 1000 }, Request());
+    AssertDifferent(Request() with { MemoryMiB = 1000 }, Request() with { CpuMillis = 1000 });
+  }
+
+  [Fact]
   public void RetryOnOrderDoesNotMatter()
   {
     AssertSame(Request(Retry("lost", "failed", "timed_out")), Request(Retry("timed_out", "lost", "failed")));

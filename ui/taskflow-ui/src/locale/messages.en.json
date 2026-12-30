@@ -612,6 +612,19 @@
     "templateTask.outputs": "Outputs",
     "templateTask.params": "Task parameters",
     "templates.archivedAt": "archived since {$START_TAG_SPAN}{$INTERPOLATION}{$CLOSE_TAG_SPAN}",
-    "editor.archived": "The template was archived — a new version cannot be saved. Restore it or save a copy."
+    "editor.archived": "The template was archived — a new version cannot be saved. Restore it or save a copy.",
+    "jobStatus.outOfMemory": "Out of memory",
+    "jobSpec.memory": "Memory, MiB",
+    "jobSpec.cpu": "CPU, cores",
+    "jobSpec.memory.whole": "Memory must be a whole number of MiB.",
+    "jobSpec.server.memory": "The server rejected the memory limit. Allowed: {$min} to {$max} MiB.",
+    "jobSpec.server.cpu": "The server rejected the CPU limit. Allowed: {$min} to {$max} cores.",
+    "limits.memory": "Memory",
+    "limits.memoryValue": "{$INTERPOLATION} MiB",
+    "limits.cpu": "CPU, cores",
+    "limits.default": "default",
+    "templateTask.memory": "Memory",
+    "templateTask.memoryValue": "{$INTERPOLATION} MiB",
+    "templateTask.cpu": "CPU, cores"
   }
 }
