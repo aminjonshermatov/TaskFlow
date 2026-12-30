@@ -21,6 +21,12 @@ internal sealed class ResourceTransferOptions
 
   [Range(1, ResourceLimits.MaxSizeBytes)]
   public long MaxSizeBytes { get; set; } = ResourceLimits.MaxSizeBytes;
+
+  [Required]
+  public string CacheRoot { get; set; } = Path.Combine(Path.GetTempPath(), "taskflow", "cache");
+
+  [Range(0, long.MaxValue)]
+  public long CacheMaxBytes { get; set; } = 5L << 30;
 }
 
 [OptionsValidator]

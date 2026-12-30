@@ -206,13 +206,15 @@ services:
       - seccomp=deploy/compose/seccomp/worker-bwrap.json
       - apparmor=unconfined
       - systempaths=unconfined
-    # Read-only rootfs (spec §6.3): writable are only /tmp and the job workdirs. The anonymous
-    # volume is per container (per replica) and inherits the image's ownership (the worker user).
+    # Read-only rootfs (spec §6.3): writable are only /tmp, the job workdirs and the resource
+    # cache. The anonymous volumes are per container (per replica) and inherit the image's ownership
+    # (the worker user); the cache survives a restart of the container, not its recreation.
     read_only: true
     tmpfs:
       - /tmp
     volumes:
       - /var/lib/taskflow/jobs
+      - /var/lib/taskflow/cache
     # Graceful shutdown (spec §6.2, §13): ShutdownJobWait 25s + kill grace 10s + cgroup drain 5s + reserve 5s
     # fit in the worker's HostShutdownTimeout (50s), which must stay below this. Docker's default is 10s.
     stop_grace_period: 60s

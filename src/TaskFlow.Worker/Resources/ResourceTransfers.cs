@@ -22,6 +22,7 @@ internal interface IResourceTransfers
 internal sealed partial class ResourceTransfers(
   IHttpClientFactory httpClients,
   IOptions<ResourceTransferOptions> options,
+  ResourceCache cache,
   WorkerMetrics metrics,
   ILogger<ResourceTransfers> logger) : IResourceTransfers
 {
@@ -43,22 +44,49 @@ internal sealed partial class ResourceTransfers(
     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
     timeout.CancelAfter(_options.DownloadTimeout);
     var scratch = ScratchOf(workdir);
+    var archives = new CachedResource?[inputs.Count];
+    try
+    {
+      return await DownloadAndUnpackAsync(inputs, missing, workdir, scratch, archives, timeout.Token, ct);
+    }
+    finally
+    {
+      foreach (var archive in archives)
+      {
+        archive?.Dispose();
+      }
+      DeleteScratch(scratch);
+    }
+  }
+
+  private async Task<InputsProblem?> DownloadAndUnpackAsync(
+    IReadOnlyList<InputDownload> inputs,
+    IReadOnlyList<MissingInput> missing,
+    string workdir,
+    string scratch,
+    CachedResource?[] archives,
+    CancellationToken timeout,
+    CancellationToken ct)
+  {
     try
     {
       Directory.CreateDirectory(scratch);
       await Parallel.ForAsync(
         0,
         inputs.Count,
-        new ParallelOptions { MaxDegreeOfParallelism = _options.TransferConcurrency, CancellationToken = timeout.Token },
+        new ParallelOptions { MaxDegreeOfParallelism = _options.TransferConcurrency, CancellationToken = timeout },
         async (index, token) =>
         {
-          await DownloadToAsync(inputs[index], ArchiveOf(scratch, index), token);
-          metrics.Transfer(WorkerMetrics.Download, WorkerMetrics.TransferOk);
+          var input = inputs[index];
+          archives[index] = await cache.GetAsync(
+            input.Sha256,
+            ArchiveOf(scratch, index),
+            (placeFor, downloadCt) => DownloadToAsync(input, placeFor, downloadCt),
+            token);
         });
     }
     catch (Exception exception) when (IsTransferError(exception) || (exception is OperationCanceledException && !ct.IsCancellationRequested))
     {
-      DeleteScratch(scratch);
       metrics.Transfer(WorkerMetrics.Download, WorkerMetrics.TransferFailed);
       LogDownloadFailed(exception);
       return new InputsProblem(
@@ -74,19 +102,15 @@ internal sealed partial class ResourceTransfers(
       {
         var target = Inside(workdir, inputs[index].Path);
         Directory.CreateDirectory(target);
-        await TarFile.ExtractToDirectoryAsync(ArchiveOf(scratch, index), target, overwriteFiles: false, timeout.Token);
+        await TarFile.ExtractToDirectoryAsync(archives[index]!.Path, target, overwriteFiles: false, timeout);
       }
-      await WriteManifestAsync(inputs, missing, workdir, timeout.Token);
+      await WriteManifestAsync(inputs, missing, workdir, timeout);
       return null;
     }
     catch (Exception exception) when (IsTransferError(exception))
     {
       LogInputsConflict(exception.Message);
       return new InputsProblem($"Inputs were not unpacked: {exception.Message}", Conflict: true);
-    }
-    finally
-    {
-      DeleteScratch(scratch);
     }
   }
 
@@ -196,7 +220,7 @@ internal sealed partial class ResourceTransfers(
     }
   }
 
-  private async Task DownloadToAsync(InputDownload input, string target, CancellationToken ct)
+  private async Task DownloadToAsync(InputDownload input, Func<long?, string> placeFor, CancellationToken ct)
   {
     using var response = await httpClients.CreateClient(HttpClientName)
       .GetAsync(input.Url, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -206,6 +230,7 @@ internal sealed partial class ResourceTransfers(
       throw new InvalidDataException($"Input {input.ResourceId} is larger than {_options.MaxSizeBytes} bytes.");
     }
 
+    var target = placeFor(response.Content.Headers.ContentLength);
     using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
     long size = 0;
     await using (var source = await response.Content.ReadAsStreamAsync(ct))
@@ -230,7 +255,7 @@ internal sealed partial class ResourceTransfers(
     {
       throw new InvalidDataException($"Input {input.ResourceId} has SHA-256 {actual}, expected {input.Sha256}.");
     }
-    metrics.TransferBytes(WorkerMetrics.Download, size);
+    metrics.Transfer(WorkerMetrics.Download, WorkerMetrics.TransferOk, size);
   }
 
   private static async Task WriteManifestAsync(
