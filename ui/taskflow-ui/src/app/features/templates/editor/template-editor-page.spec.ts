@@ -162,6 +162,19 @@ describe('TemplateEditorPage', () => {
     backend.match(() => true);
   });
 
+  it('fits the graph from an icon button that has a name', async () => {
+    const { root, settle, canvas, click } = await open('/templates/new');
+    await settle();
+    const fit = vi.spyOn(canvas(), 'fitToContent');
+
+    await click('.tf-editor__fit');
+
+    expect(fit).toHaveBeenCalledOnce();
+    const button = root().querySelector('.tf-editor__fit');
+    expect(button?.getAttribute('aria-label')).toBeTruthy();
+    expect(button?.querySelector('mat-icon svg')).not.toBeNull();
+  });
+
   it('adds and removes dependencies from the task panel without the mouse', async () => {
     const { root, settle, click } = await open('/templates/new');
     await settle();

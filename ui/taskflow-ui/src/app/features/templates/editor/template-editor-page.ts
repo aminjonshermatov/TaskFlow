@@ -9,13 +9,16 @@ import {
   viewChild,
 } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { MatButton } from '@angular/material/button';
+import { MatButton, MatIconButton } from '@angular/material/button';
+import { MatIcon } from '@angular/material/icon';
 import { Router, RouterLink } from '@angular/router';
+import fitScreen from '@material-symbols/svg-400/outlined/fit_screen.svg';
 import { Api } from '@core/api/generated/api';
 import { createTemplate } from '@core/api/generated/fn/templates/create-template';
 import { createTemplateVersion } from '@core/api/generated/fn/templates/create-template-version';
 import { getTemplate } from '@core/api/generated/fn/templates/get-template';
 import { getTemplateVersion } from '@core/api/generated/fn/templates/get-template-version';
+import { registerIcons } from '@core/icons/icons';
 import { CONFIRM } from '@core/browser/confirm';
 import { ApiError, toUserError } from '@core/http/api-error';
 import { SHOWS_OWN_ERRORS } from '@core/http/request-options';
@@ -90,7 +93,7 @@ interface EditorSource {
 
 @Component({
   selector: 'tf-template-editor-page',
-  imports: [EditorCanvas, ErrorText, JobSpecForm, MatButton, RouterLink],
+  imports: [EditorCanvas, ErrorText, JobSpecForm, MatButton, MatIcon, MatIconButton, RouterLink],
   templateUrl: './template-editor-page.html',
   styleUrl: './template-editor-page.scss',
   host: { '(window:beforeunload)': 'onBeforeUnload($event)' },
@@ -346,6 +349,12 @@ export default class TemplateEditorPage {
       this.failure.set({ message: EDITOR_MESSAGES.layoutFailed, detail: null });
     }
   }
+
+  constructor() {
+    registerIcons({ fit_screen: fitScreen });
+  }
+
+  protected readonly fitLabel = $localize`:@@editor.fit:Вписать в экран`;
 
   protected fit(): void {
     this.canvas()?.fitToContent();

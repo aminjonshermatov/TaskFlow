@@ -86,8 +86,15 @@
     >
       Разложить
     </button>
-    <button matButton type="button" class="tf-editor__fit" (click)="fit()" i18n="@@editor.fit">
-      Показать всё
+    <button
+      matIconButton
+      type="button"
+      class="tf-editor__fit"
+      [attr.aria-label]="fitLabel"
+      [title]="fitLabel"
+      (click)="fit()"
+    >
+      <mat-icon svgIcon="tf:fit_screen" />
     </button>
     <button
       matButton

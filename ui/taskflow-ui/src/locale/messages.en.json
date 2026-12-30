@@ -500,7 +500,7 @@
     "editor.toolbar": "Graph editor",
     "editor.addTask": " Add task ",
     "editor.arrange": " Arrange ",
-    "editor.fit": " Show all ",
+    "editor.fit": "Fit to view",
     "editor.remove": " Delete selected ",
     "editor.save": " Save ",
     "editor.taskTitle": "Task",
