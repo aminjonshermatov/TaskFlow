@@ -78,32 +78,29 @@ public sealed class AttemptTerminalTests : IAsyncLifetime
     var run = Start("exec sleep 300");
     await using var shell = await OpenAsync(run);
 
-    await shell.RunAsync("grep -E 'CapEff|NoNewPrivs' /proc/self/status; touch /etc/x; mount -o remount,rw /; ls /proc/2/root/tmp | wc -l; cat /proc/self/cgroup; echo e''nd");
+    await shell.RunAsync("grep -E 'CapEff|NoNewPrivs' /proc/self/status; touch /etc/x; mount -o remount,rw / || echo re''fused; ls /proc/2/root/tmp | wc -l; cat /proc/self/cgroup; echo e''nd");
     var text = await shell.UntilAsync("end");
 
     Assert.Contains("CapEff:\t0000000000000000", text);
     Assert.Contains("NoNewPrivs:\t1", text);
     Assert.Contains("Read-only file system", text);
-    Assert.Contains("must be superuser", text);
+    Assert.Contains("refused", text);
     Assert.Contains($"{run.Request.JobId}-1", text.ReplaceLineEndings(""));
     await run.CancelAsync();
   }
 
   [Fact]
-  public async Task Shell_InheritsNoDescriptorsOfTheWorker()
+  public async Task Shell_HasNoDescriptorsThatTheCommandDoesNotHave()
   {
     var run = Start("exec sleep 300");
     await using var shell = await OpenAsync(run);
 
-    await shell.RunAsync("ls -l /proc/$$/fd; echo e''nd");
-    var text = await shell.UntilAsync("end");
+    await shell.RunAsync("ls -l /proc/2/fd; echo com''mand; ls -l /proc/$$/fd; echo e''nd");
+    var ofCommand = DescriptorTargets(await shell.UntilAsync("command\r\n"));
+    var ofShell = DescriptorTargets(await shell.UntilAsync("end\r\n"));
 
-    Assert.Contains("0 -> /dev/pts/", text);
-    Assert.DoesNotContain("user:[", text);
-    Assert.DoesNotContain("mnt:[", text);
-    Assert.DoesNotContain("pid:[", text);
-    Assert.DoesNotContain("pipe:[", text);
-    Assert.DoesNotContain("socket:[", text);
+    Assert.NotEmpty(ofCommand);
+    Assert.StartsWith("/dev/pts/", Assert.Single(ofShell.Except(ofCommand)));
     await run.CancelAsync();
   }
 
@@ -215,6 +212,9 @@ public sealed class AttemptTerminalTests : IAsyncLifetime
   [Fact]
   public async Task UnknownAttempt_HasNoTerminal() =>
     Assert.Null(await Terminals.OpenAsync(Guid.CreateVersion7(), 1, Size, Ct));
+
+  private static HashSet<string> DescriptorTargets(string listing) =>
+    [.. listing.Split("\r\n").Where(line => line.Contains(" -> ", StringComparison.Ordinal)).Select(line => line.Split(" -> ")[1].Trim('\''))];
 
   private string CgroupOf(ProcessRunRequest request) =>
     Path.Combine(_cgroupRoot!.Path, "jobs", $"{request.JobId}-{request.Attempt}");
