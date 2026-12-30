@@ -6,5 +6,6 @@ public enum JobResult
   Failed = 2,
   TimedOut = 3,
   Canceled = 4,
-  Lost = 5
+  Lost = 5,
+  OutOfMemory = 6
 }

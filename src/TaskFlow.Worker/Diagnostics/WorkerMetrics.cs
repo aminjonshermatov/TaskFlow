@@ -116,6 +116,7 @@ internal sealed class WorkerMetrics
     JobResult.TimedOut => "timed_out",
     JobResult.Canceled => "canceled",
     JobResult.Lost => "lost",
+    JobResult.OutOfMemory => "out_of_memory",
     _ => throw new ArgumentOutOfRangeException(nameof(result), result, null),
   };
 

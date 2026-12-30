@@ -135,6 +135,7 @@
                   "canceled",
                   "failed",
                   "lost",
+                  "out_of_memory",
                   "queued",
                   "retrying",
                   "running",
@@ -1160,6 +1161,7 @@
                   "canceled",
                   "failed",
                   "lost",
+                  "out_of_memory",
                   "queued",
                   "retrying",
                   "running",
@@ -2567,6 +2569,7 @@
               "canceled",
               "failed",
               "lost",
+              "out_of_memory",
               "succeeded",
               "timed_out",
               null
@@ -2612,6 +2615,8 @@
           "name",
           "tags",
           "timeoutSeconds",
+          "memoryMiB",
+          "cpuMillis",
           "retry",
           "currentAttempt",
           "attemptLimit",
@@ -2656,6 +2661,20 @@
             "type": "integer",
             "format": "int32"
           },
+          "memoryMiB": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "cpuMillis": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
           "retry": {
             "$ref": "#/components/schemas/RetryHttpResponse"
           },
@@ -2677,6 +2696,7 @@
               "canceled",
               "failed",
               "lost",
+              "out_of_memory",
               "queued",
               "retrying",
               "running",
@@ -2864,6 +2884,7 @@
               "canceled",
               "failed",
               "lost",
+              "out_of_memory",
               "succeeded",
               "timed_out",
               "upstream_failed"
@@ -3082,6 +3103,7 @@
               "canceled",
               "failed",
               "lost",
+              "out_of_memory",
               "queued",
               "retrying",
               "running",
@@ -3633,6 +3655,7 @@
               "canceled",
               "failed",
               "lost",
+              "out_of_memory",
               "queued",
               "retrying",
               "running",
@@ -3824,6 +3847,24 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "memoryMiB": {
+            "maximum": 1048576,
+            "minimum": 16,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "cpuMillis": {
+            "maximum": 256000,
+            "minimum": 100,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -3979,6 +4020,24 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "memoryMiB": {
+            "maximum": 1048576,
+            "minimum": 16,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "cpuMillis": {
+            "maximum": 256000,
+            "minimum": 100,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },

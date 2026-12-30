@@ -160,9 +160,9 @@ public sealed class OpenApiEndpointTests(CoordinatorFixture coordinator) : IClas
     var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
     JsonElement Property(string schema, string property) => schemas.GetProperty(schema).GetProperty("properties").GetProperty(property);
 
-    Assert.Equal(["canceled", "failed", "lost", "succeeded", "timed_out", null], EnumValues(Property("JobAttemptHttpResponse", "result")));
+    Assert.Equal(["canceled", "failed", "lost", "out_of_memory", "succeeded", "timed_out", null], EnumValues(Property("JobAttemptHttpResponse", "result")));
     Assert.Contains("queued", EnumValues(Property("JobUpdatedHttpResponse", "status")));
-    Assert.Equal(["canceled", "failed", "lost", "succeeded", "timed_out", "upstream_failed"], EnumValues(Property("JobLogEndHttpResponse", "status")));
+    Assert.Equal(["canceled", "failed", "lost", "out_of_memory", "succeeded", "timed_out", "upstream_failed"], EnumValues(Property("JobLogEndHttpResponse", "status")));
     Assert.Equal(["blocked", "upstream_failed"], EnumValues(Property("JobHttpResponse", "status")).Where(s => s is "blocked" or "upstream_failed"));
     Assert.Equal(["completed", "timeout"], EnumValues(Property("JobLogEndHttpResponse", "reason")));
     Assert.Equal(["stderr", "stdout"], EnumValues(Property("JobLogLineHttpResponse", "stream")));

@@ -23,6 +23,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   private readonly State _succeeded; public State Succeeded => _succeeded;
   private readonly State _failed; public State Failed => _failed;
   private readonly State _timedOut; public State TimedOut => _timedOut;
+  private readonly State _outOfMemory; public State OutOfMemory => _outOfMemory;
   private readonly State _lost; public State Lost => _lost;
   private readonly State _canceled; public State Canceled => _canceled;
   private readonly State _blocked; public State Blocked => _blocked;
@@ -51,6 +52,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     _succeeded = State(JobStatus.Succeeded);
     _failed = State(JobStatus.Failed);
     _timedOut = State(JobStatus.TimedOut);
+    _outOfMemory = State(JobStatus.OutOfMemory);
     _lost = State(JobStatus.Lost);
     _canceled = State(JobStatus.Canceled);
     _blocked = State(JobStatus.Blocked);
@@ -191,7 +193,9 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
             ctx.Saga.Command,
             ctx.Saga.TimeoutSeconds,
             HasResources(ctx.Saga),
-            ctx.Saga.Params.Count == 0 ? null : ctx.Saga.Params))
+            ctx.Saga.Params.Count == 0 ? null : ctx.Saga.Params,
+            ctx.Saga.MemoryMiB,
+            ctx.Saga.CpuMillis))
         .TransitionTo(Queued)
     );
 
@@ -263,6 +267,11 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
         .TransitionTo(Succeeded),
       RetryOrComplete(FinishedWith(JobResult.Failed), RetryOn.Failed, Failed),
       RetryOrComplete(FinishedWith(JobResult.TimedOut), RetryOn.TimedOut, TimedOut),
+      FinishedWith(JobResult.OutOfMemory)
+        .Then(ctx => Complete(ctx.Saga, timeProvider.GetUtcNow()))
+        .IfElse(ctx => ctx.Saga.CancelRequestedAt is not null,
+          canceled => canceled.TransitionTo(Canceled),
+          notCanceled => notCanceled.TransitionTo(OutOfMemory)),
       RetryOrComplete(
         When(AttemptLost, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
           .Then(ctx => RecordLost(CurrentAttempt(ctx.Saga), ctx.Message)),

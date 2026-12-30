@@ -451,17 +451,31 @@ describe('NewJobPage', () => {
   it('shows retry settings only for at-least-once and sends them', async () => {
     const { typeCommand, query, settle, setNumber, clickCreate } = await open();
     await typeCommand('echo hi');
-    expect(numberInputs()).toBe(1);
+    expect(numberInputs()).toBe(3);
 
     query('input[value="at-least-once"]').click();
     await settle();
-    expect(numberInputs()).toBe(3);
-    await setNumber(1, '5');
+    expect(numberInputs()).toBe(5);
+    await setNumber(3, '5');
 
     clickCreate();
     expect(submitRequest().request.body).toMatchObject({
       retry: { maxAttempts: 5, retryOn: ['lost'], backoffSeconds: 10 },
     });
+  });
+
+  it('sends the limits typed in the form and leaves out a cleared one', async () => {
+    const { typeCommand, setNumber, clickCreate } = await open();
+    await typeCommand('make');
+    await setNumber(1, '2048');
+    await setNumber(1, '');
+    await setNumber(2, '1.5');
+
+    clickCreate();
+
+    const body = submitRequest().request.body as Record<string, unknown>;
+    expect(body['cpuMillis']).toBe(1500);
+    expect('memoryMiB' in body).toBe(false);
   });
 
   it('hides a stale failure as soon as the form changes', async () => {

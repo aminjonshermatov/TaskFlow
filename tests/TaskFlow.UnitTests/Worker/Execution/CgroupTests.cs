@@ -78,6 +78,47 @@ public sealed class CgroupTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task ProcessesOfTheRootMoveToTheWorkerLeafSoControllersCanBeEnabled()
+  {
+    var subtree = CreateSubtree(Root.Path);
+    subtree.EnsureLayout();
+    using var process = await CgroupTestRoot.StartInCgroupAsync(Path.Combine(Root.Path, "cgroup.procs"), "sleep 999", Ct);
+    Assert.Throws<CgroupUnavailableException>(subtree.EnableControllers);
+
+    await subtree.MoveRootProcessesToWorkerLeafAsync(Ct);
+    subtree.EnableControllers();
+
+    var moved = await File.ReadAllLinesAsync(Path.Combine(Root.Path, "worker", "cgroup.procs"), Ct);
+    Assert.Contains(process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), moved);
+    var enabled = await File.ReadAllTextAsync(Path.Combine(Root.Path, "jobs", "cgroup.subtree_control"), Ct);
+    Assert.Equal(["cpu", "memory"], enabled.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal));
+  }
+
+  [Fact]
+  public void CgroupWithoutControllersIsRejected()
+  {
+    var subtree = CreateSubtree(Directory.CreateDirectory(Path.Combine(Root.Path, "bare")).FullName);
+    subtree.EnsureLayout();
+
+    var e = Assert.Throws<CgroupUnavailableException>(subtree.EnableControllers);
+
+    Assert.Contains("memory and cpu", e.Message, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public async Task LimitsAreWrittenToTheAttemptCgroup()
+  {
+    var cgroup = CreateReadySubtree().CreateAttempt(Guid.CreateVersion7(), attempt: 1);
+
+    await cgroup.ApplyAsync(new AttemptLimits(MemoryMiB: 64, CpuMillis: 1500), Ct);
+
+    async Task<string> ReadAsync(string name) => (await File.ReadAllTextAsync(Path.Combine(cgroup.Path, name), Ct)).Trim();
+    Assert.Equal("67108864", await ReadAsync("memory.max"));
+    Assert.Equal("1", await ReadAsync("memory.oom.group"));
+    Assert.Equal("150000 100000", await ReadAsync("cpu.max"));
+  }
+
+  [Fact]
   public async Task ProcessInsideIsListed()
   {
     var cgroup = CreateReadySubtree().CreateAttempt(Guid.CreateVersion7(), attempt: 1);
@@ -154,6 +195,7 @@ public sealed class CgroupTests : IAsyncLifetime
   {
     var subtree = CreateSubtree(Root.Path);
     subtree.EnsureLayout();
+    subtree.EnableControllers();
     return subtree;
   }
 
@@ -185,7 +227,7 @@ public sealed class CgroupMoveSelfTests
   {
     CgroupEnvironment.SkipUnlessAvailable();
     var ct = TestContext.Current.CancellationToken;
-    string original = CgroupEnvironment.OwnCgroupPath;
+    string original = CgroupEnvironment.RunnerCgroupPath;
     await using var root = CgroupTestRoot.Create();
     var subtree = CgroupTests.CreateSubtree(root.Path);
     subtree.EnsureLayout();

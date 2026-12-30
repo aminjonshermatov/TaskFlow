@@ -19,6 +19,8 @@ namespace TaskFlow.UnitTests.Worker.Execution;
 public sealed class ProcessRunnerTests : IAsyncLifetime
 {
   private static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(1);
+  private static readonly AttemptLimits DefaultLimits = new(MemoryMiB: 512, CpuMillis: 4000);
+  private const string EatMemory = "x=$(head -c 200M /dev/zero | tr '\\0' x); echo SURVIVED";
 
   private readonly string _workRoot = Path.Combine(Path.GetTempPath(), $"taskflow-test-jobs-{Guid.CreateVersion7():N}");
   private CgroupTestRoot? _cgroupRoot;
@@ -128,6 +130,71 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task Attempt_over_its_memory_limit_is_out_of_memory_and_its_neighbour_succeeds()
+  {
+    var runner = CreateRunner();
+    var sink = new CollectingOutputSink();
+    var neighbour = runner.RunAsync(NewRequest("sleep 2; echo fine"), new CollectingOutputSink(), Ct);
+
+    var result = await runner.RunAsync(NewRequest(EatMemory) with { Limits = DefaultLimits with { MemoryMiB = 32 } }, sink, Ct);
+
+    Assert.Equal(JobResult.OutOfMemory, result.Result);
+    Assert.Contains("32 MiB", result.Error, StringComparison.Ordinal);
+    Assert.Empty(sink.Stdout);
+    Assert.Equal(JobResult.Succeeded, (await neighbour).Result);
+  }
+
+  [Fact]
+  public async Task Memory_limit_kills_the_whole_attempt_even_when_only_a_child_is_over_it()
+  {
+    var sink = new CollectingOutputSink();
+    var request = NewRequest($"bash -c '{EatMemory.Replace("'", "'\\''", StringComparison.Ordinal)}' || true; echo PARENT-SURVIVED") with
+    {
+      Limits = DefaultLimits with { MemoryMiB = 32 },
+    };
+
+    var result = await CreateRunner().RunAsync(request, sink, Ct);
+
+    Assert.Equal(JobResult.OutOfMemory, result.Result);
+    Assert.Empty(sink.Stdout);
+  }
+
+  [Fact]
+  public async Task Files_in_the_sandbox_tmp_count_as_memory()
+  {
+    var request = NewRequest("head -c 200M /dev/zero > /tmp/big") with { Limits = DefaultLimits with { MemoryMiB = 32 } };
+
+    var result = await CreateRunner().RunAsync(request, new CollectingOutputSink(), Ct);
+
+    Assert.Equal(JobResult.OutOfMemory, result.Result);
+  }
+
+  [Fact]
+  public async Task Kill_9_inside_the_job_is_a_failure_and_not_out_of_memory()
+  {
+    var result = await RunAsync("bash -c 'kill -9 $$'");
+
+    Assert.Equal((JobResult.Failed, (int?)137), (result.Result, result.ExitCode));
+  }
+
+  [Fact]
+  public async Task Cpu_limit_throttles_the_attempt()
+  {
+    var request = NewRequest("timeout 2 bash -c 'while :; do :; done'; cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/cpu.stat") with
+    {
+      Limits = DefaultLimits with { CpuMillis = 200 },
+    };
+    var sink = new CollectingOutputSink();
+
+    await CreateRunner().RunAsync(request, sink, Ct);
+
+    long Stat(string name) => long.Parse(
+      Assert.Single(sink.Stdout, line => line.StartsWith(name + " ", StringComparison.Ordinal))[(name.Length + 1)..], CultureInfo.InvariantCulture);
+    Assert.True(Stat("nr_throttled") > 0);
+    Assert.InRange(Stat("usage_usec"), 1, 1_000_000);
+  }
+
+  [Fact]
   public async Task EchoSucceeds()
   {
     var sink = new CollectingOutputSink();
@@ -234,6 +301,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     var options = MsOptions.Create(new ProcessRunnerOptions { WorkRoot = _workRoot, CgroupRoot = CgroupRoot.Path });
     var cgroups = new CgroupSubtree(options, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
+    cgroups.EnableControllers();
     var runner = new ProcessRunner(options, cgroups, Transfers, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
     var request = NewRequest("sleep 60");
     var attemptCgroup = Path.Combine(CgroupRoot.Path, "jobs", $"{request.JobId}-{request.Attempt}");
@@ -691,7 +759,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
 
   private static ProcessRunRequest NewRequest(string command, TimeSpan? timeout = null)
   {
-    return new ProcessRunRequest(Guid.CreateVersion7(), Attempt: 1, command, timeout ?? DefaultTimeout);
+    return new ProcessRunRequest(Guid.CreateVersion7(), Attempt: 1, command, timeout ?? DefaultTimeout, DefaultLimits);
   }
 
   private string WorkdirOf(ProcessRunRequest request)
@@ -707,6 +775,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
 
     var cgroups = new CgroupSubtree(wrapped, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
+    cgroups.EnableControllers();
 
     return new ProcessRunner(wrapped, cgroups, Transfers, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }

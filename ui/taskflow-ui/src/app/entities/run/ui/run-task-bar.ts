@@ -11,6 +11,7 @@ export const STATUS_ORDER: readonly JobStatus[] = [
   'blocked',
   'failed',
   'timed_out',
+  'out_of_memory',
   'lost',
   'upstream_failed',
   'canceled',
@@ -87,6 +88,9 @@ export function segmentsOf(counts: Readonly<Record<string, number>>): readonly S
     }
     .tf-run-task-bar__segment--timed_out {
       background: var(--tf-status-timed-out);
+    }
+    .tf-run-task-bar__segment--out_of_memory {
+      background: var(--tf-status-out-of-memory);
     }
     .tf-run-task-bar__segment--lost {
       background: var(--tf-status-lost);

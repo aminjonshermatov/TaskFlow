@@ -137,7 +137,8 @@ jobs:
           TASKFLOW_REQUIRE_SANDBOX: "1"
         shell: bash
         run: |
-          cg=/sys/fs/cgroup/taskflow-ci
+          cg=/sys/fs/cgroup/taskflow-ci-unit
+          echo "+memory +cpu" | sudo tee /sys/fs/cgroup/cgroup.subtree_control > /dev/null
           sudo mkdir -p "$cg"
           sudo chown -R "$(id -u):$(id -g)" "$cg"
           echo $$ | sudo tee "$cg/cgroup.procs" > /dev/null
@@ -162,7 +163,10 @@ jobs:
           TASKFLOW_REQUIRE_SANDBOX: "1"
         shell: bash
         run: |
-          echo $$ | sudo tee /sys/fs/cgroup/taskflow-ci/cgroup.procs > /dev/null
+          cg=/sys/fs/cgroup/taskflow-ci-integration
+          sudo mkdir -p "$cg"
+          sudo chown -R "$(id -u):$(id -g)" "$cg"
+          echo $$ | sudo tee "$cg/cgroup.procs" > /dev/null
           echo "Running in cgroup: $(cut -d: -f3 /proc/self/cgroup)"
 
           dotnet test --project tests/TaskFlow.IntegrationTests --no-build -c Release \

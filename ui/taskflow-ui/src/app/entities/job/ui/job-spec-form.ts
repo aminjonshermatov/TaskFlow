@@ -4,7 +4,7 @@ import { type FieldTree, FormField } from '@angular/forms/signals';
 import { Clock } from '@core/time/clock';
 import { FieldErrors } from '@shared/forms/field-errors';
 import { CodeEditor } from '@shared/ui/code-editor/code-editor';
-import { type JobSpecDraft, RETRY_REASONS } from '../model/job-spec';
+import { type JobSpecDraft, LIMIT_DEFAULT_TEXT, RETRY_REASONS } from '../model/job-spec';
 import { NumberPipe } from '@shared/format/number.pipe';
 import { JobResourcesFields } from './job-resources-fields';
 import { JobParamsFields } from './job-params-fields';
@@ -34,6 +34,7 @@ export class JobSpecForm {
 
   protected readonly id = `tf-job-spec-${String(nextId++)}`;
   protected readonly reasons = RETRY_REASONS;
+  protected readonly limitDefault = LIMIT_DEFAULT_TEXT;
 
   protected readonly errorCount = computed(() => {
     const state = this.spec()();

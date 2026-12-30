@@ -25,6 +25,7 @@ public sealed class JobStateMachineMetricsTests
   [InlineData(JobResult.Succeeded, JobStatus.Succeeded)]
   [InlineData(JobResult.Failed, JobStatus.Failed)]
   [InlineData(JobResult.TimedOut, JobStatus.TimedOut)]
+  [InlineData(JobResult.OutOfMemory, JobStatus.OutOfMemory)]
   [InlineData(JobResult.Canceled, JobStatus.Canceled)]
   public async Task Terminal_transition_counts_one_finished_job_by_status(JobResult result, string status)
   {

@@ -88,6 +88,7 @@ public sealed class JobStateMachineTests
   [InlineData(JobResult.Succeeded, 0, null, "succeeded")]
   [InlineData(JobResult.Failed, 2, "exit code 2", "failed")]
   [InlineData(JobResult.TimedOut, null, "timeout", "timed_out")]
+  [InlineData(JobResult.OutOfMemory, 137, "Out of memory", "out_of_memory")]
   public async Task JobFinished_in_running_moves_to_terminal_state_and_records_result(
     JobResult result, int? exitCode, string? error, string expectedState)
   {
@@ -233,6 +234,7 @@ public sealed class JobStateMachineTests
   [InlineData("succeeded")]
   [InlineData("failed")]
   [InlineData("timed_out")]
+  [InlineData("out_of_memory")]
   [InlineData("lost")]
   [InlineData("canceled")]
   public async Task JobDue_and_JobFinished_in_terminal_state_do_not_change_job(string state)
@@ -284,6 +286,41 @@ public sealed class JobStateMachineTests
 
     Assert.NotNull(consumed.Exception);
     Assert.Equal(harness.Machine.Running.Name, Instance(harness, jobId).CurrentState);
+  }
+
+  [Fact]
+  public async Task Out_of_memory_is_never_retried_automatically()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Running, attempt: 1, job =>
+    {
+      job.MaxAttempts = 5;
+      job.AttemptLimit = 5;
+      job.RetryOn = AllRetryReasons;
+    });
+
+    await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.OutOfMemory));
+
+    var job = Instance(harness, jobId);
+    Assert.Equal("out_of_memory", job.CurrentState);
+    Assert.Null(job.DueAt);
+    Assert.Equal(harness.Time.GetUtcNow(), job.FinishedAt);
+  }
+
+  [Fact]
+  public async Task RunJob_carries_the_limits_of_the_job()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Scheduled, attempt: 0, job =>
+    {
+      job.MemoryMiB = 256;
+      job.CpuMillis = 1500;
+    });
+
+    await PublishAndWaitAsync(harness, new JobDue(jobId));
+
+    var sent = Assert.Single(SentRunJobs(harness, jobId));
+    Assert.Equal((256, 1500), (sent.MemoryMiB, sent.CpuMillis));
   }
 
   public static TheoryData<string, RetryOn, bool, bool> RetryMatrix()
@@ -581,6 +618,7 @@ public sealed class JobStateMachineTests
   [InlineData("succeeded")]
   [InlineData("failed")]
   [InlineData("timed_out")]
+  [InlineData("out_of_memory")]
   [InlineData("lost")]
   [InlineData("canceled")]
   public async Task AttemptLost_outside_queued_and_running_is_ignored(string state)
@@ -864,6 +902,7 @@ public sealed class JobStateMachineTests
   [InlineData("succeeded")]
   [InlineData("failed")]
   [InlineData("timed_out")]
+  [InlineData("out_of_memory")]
   [InlineData("lost")]
   public async Task CancelJobRequested_in_terminal_state_is_ignored(string state)
   {
@@ -900,6 +939,11 @@ public sealed class JobStateMachineTests
       (id, h) => Finished(h, id, attempt: 1, JobResult.Failed)), "failed", 1),
     ["running -JobFinished-> timed_out"] = (new(m => m.Running, 1, null,
       (id, h) => Finished(h, id, attempt: 1, JobResult.TimedOut)), "timed_out", 1),
+    ["queued -JobFinished-> out_of_memory"] = (new(m => m.Queued, 1, null,
+      (id, h) => Finished(h, id, attempt: 1, JobResult.OutOfMemory)), "out_of_memory", 1),
+    ["running -JobFinished(out_of_memory) after cancel-> canceled"] = (new(m => m.Running, 1,
+      j => j.CancelRequestedAt = DateTimeOffset.UnixEpoch,
+      (id, h) => Finished(h, id, attempt: 1, JobResult.OutOfMemory)), "canceled", 1),
     ["running -AttemptLost-> lost"] = (new(m => m.Running, 1, null, (id, _) => new AttemptLost(id, 1, OtherWorkerId)), "lost", 1),
     ["running -JobFinished-> retrying"] = (new(m => m.Running, 1,
       j => { j.MaxAttempts = 2; j.AttemptLimit = 2; j.RetryOn = RetryOn.Failed; },

@@ -61,7 +61,9 @@ describe('job progress', () => {
   });
 
   it('retries only failed, timed out and lost jobs', () => {
-    const retryable = (['failed', 'timed_out', 'lost'] as const).every(isRetryable);
+    const retryable = (['failed', 'timed_out', 'out_of_memory', 'lost'] as const).every(
+      isRetryable,
+    );
     const others = (
       ['succeeded', 'canceled', 'upstream_failed', 'running', 'retrying', 'blocked'] as const
     ).some(isRetryable);
@@ -72,7 +74,15 @@ describe('job progress', () => {
 
   it('knows the terminal statuses', () => {
     const terminal = (
-      ['succeeded', 'failed', 'timed_out', 'lost', 'canceled', 'upstream_failed'] as const
+      [
+        'succeeded',
+        'failed',
+        'timed_out',
+        'out_of_memory',
+        'lost',
+        'canceled',
+        'upstream_failed',
+      ] as const
     ).every(isTerminal);
     const open = (['blocked', 'scheduled', 'queued', 'running', 'retrying'] as const).some(
       isTerminal,

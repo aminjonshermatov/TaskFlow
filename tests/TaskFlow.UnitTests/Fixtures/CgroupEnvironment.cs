@@ -3,6 +3,7 @@ namespace TaskFlow.UnitTests.Fixtures;
 internal static class CgroupEnvironment
 {
   private const string CgroupMount = "/sys/fs/cgroup";
+  private const string RunnerLeaf = "test-runner";
 
   private static readonly Lazy<string?> ProbeFailure = new(Probe);
 
@@ -33,6 +34,8 @@ internal static class CgroupEnvironment
 
   public static string OwnCgroupPath => IsAvailable ? OwnPath.Value! : throw new InvalidOperationException(SkipReason);
 
+  public static string RunnerCgroupPath => Path.Combine(OwnCgroupPath, RunnerLeaf);
+
   private static string? Probe()
   {
     if (!OperatingSystem.IsLinux())
@@ -56,7 +59,7 @@ internal static class CgroupEnvironment
     {
       Directory.CreateDirectory(probe);
       bool hasKill = File.Exists(Path.Combine(probe, "cgroup.kill"));
-      return hasKill ? null : "no cgroup.kill (kernel < 5.14)";
+      return hasKill ? EnableControllers(own) : "no cgroup.kill (kernel < 5.14)";
     }
     catch (Exception e) when (e is UnauthorizedAccessException or IOException)
     {
@@ -74,13 +77,46 @@ internal static class CgroupEnvironment
     }
   }
 
+  private static string? EnableControllers(string own)
+  {
+    string leafProcs = Path.Combine(Directory.CreateDirectory(Path.Combine(own, RunnerLeaf)).FullName, "cgroup.procs");
+    string error = "";
+    for (int pass = 0; pass < 20; pass++)
+    {
+      foreach (string pid in File.ReadAllLines(Path.Combine(own, "cgroup.procs")))
+      {
+        try
+        {
+          File.WriteAllText(leafProcs, pid);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+          error = e.Message;
+        }
+      }
+
+      try
+      {
+        File.WriteAllText(Path.Combine(own, "cgroup.subtree_control"), "+memory +cpu");
+        return null;
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+        error = e.Message;
+      }
+    }
+
+    return $"cannot enable the memory and cpu controllers in {own}: {error}";
+  }
+
   private static string? ReadOwnCgroupPath()
   {
     foreach (string line in File.ReadLines("/proc/self/cgroup"))
     {
       if (line.StartsWith("0::", StringComparison.Ordinal))
       {
-        return CgroupMount + line["0::".Length..];
+        string own = CgroupMount + line["0::".Length..];
+        return Path.GetFileName(own) == RunnerLeaf ? Path.GetDirectoryName(own) : own;
       }
     }
 

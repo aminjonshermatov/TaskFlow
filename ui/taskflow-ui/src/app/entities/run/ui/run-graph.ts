@@ -377,6 +377,9 @@ export function wheelFactor(event: Pick<WheelEvent, 'deltaY' | 'deltaMode'>): nu
     .tf-run-graph__node--timed_out {
       --tf-node-color: var(--tf-status-timed-out);
     }
+    .tf-run-graph__node--out_of_memory {
+      --tf-node-color: var(--tf-status-out-of-memory);
+    }
     .tf-run-graph__node--lost {
       --tf-node-color: var(--tf-status-lost);
     }

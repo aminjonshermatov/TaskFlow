@@ -1,13 +1,15 @@
 import { Component, computed, input, output } from '@angular/core';
 import { MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
+import { LIMIT_DEFAULT_TEXT, coresOf } from '@entities/job/model/job-spec';
 import { TRIGGER_RULE_TEXT } from '@entities/run/ui/run-task-deps';
 import type { TemplateTask } from '@entities/template/model/template';
+import { NumberPipe } from '@shared/format/number.pipe';
 import { PARAM_ENV_PREFIX } from '@shared/params/param-env';
 
 @Component({
   selector: 'tf-template-task-details',
-  imports: [MatIcon, MatIconButton],
+  imports: [MatIcon, MatIconButton, NumberPipe],
   host: { class: 'tf-template-task' },
   template: `
     @let item = task();
@@ -36,6 +38,18 @@ import { PARAM_ENV_PREFIX } from '@shared/params/param-env';
     <dl class="tf-template-task__fields">
       <dt i18n="@@templateTask.timeout">Таймаут</dt>
       <dd i18n="@@templateTask.timeoutValue">{{ item.timeoutSeconds }} с</dd>
+      <dt i18n="@@templateTask.memory">Память</dt>
+      @if (item.memoryMiB; as memoryMiB) {
+        <dd i18n="@@templateTask.memoryValue">{{ memoryMiB | tfNumber }} MiB</dd>
+      } @else {
+        <dd>{{ limitDefault }}</dd>
+      }
+      <dt i18n="@@templateTask.cpu">CPU, ядра</dt>
+      @if (item.cpuMillis; as cpuMillis) {
+        <dd>{{ coresOf(cpuMillis) | tfNumber }}</dd>
+      } @else {
+        <dd>{{ limitDefault }}</dd>
+      }
       <dt i18n="@@templateTask.retry">Попытки</dt>
       <dd>
         {{ retrySummary() }}
@@ -146,6 +160,8 @@ export class TemplateTaskDetails {
   readonly task = input.required<TemplateTask>();
   readonly closed = output();
 
+  protected readonly coresOf = coresOf;
+  protected readonly limitDefault = LIMIT_DEFAULT_TEXT;
   protected readonly envPrefix = PARAM_ENV_PREFIX;
   protected readonly parents = computed(() => this.task().dependsOn ?? []);
   protected readonly ruleText = computed(

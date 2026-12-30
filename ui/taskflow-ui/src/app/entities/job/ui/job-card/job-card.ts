@@ -70,6 +70,8 @@ export class JobCard {
         dueAt: job.dueAt,
         finishedAt: job.finishedAt,
         timeoutSeconds: job.timeoutSeconds,
+        memoryMiB: job.memoryMiB,
+        cpuMillis: job.cpuMillis,
         retry: job.retry,
         firstStartedAt: this.store.attempts()[0]?.startedAt ?? null,
       };

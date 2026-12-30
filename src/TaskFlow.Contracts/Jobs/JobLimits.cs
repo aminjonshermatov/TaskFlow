@@ -5,6 +5,12 @@ public static class JobLimits
   public const int TimeoutSecondsMin = 1;
   public const int TimeoutSecondsMax = 24 * 60 * 60;
 
+  public const int MemoryMiBMin = 16;
+  public const int MemoryMiBMax = 1024 * 1024;
+
+  public const int CpuMillisMin = 100;
+  public const int CpuMillisMax = 256_000;
+
   public const int MaxAttemptsMin = 1;
   public const int MaxAttemptsMax = 10;
 

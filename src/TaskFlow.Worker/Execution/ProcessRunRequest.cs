@@ -6,7 +6,8 @@ internal sealed record ProcessRunRequest(
   Guid JobId,
   int Attempt,
   string Command,
-  TimeSpan Timeout)
+  TimeSpan Timeout,
+  AttemptLimits Limits)
 {
   public IReadOnlyList<InputDownload> Inputs { get; init; } = [];
 
