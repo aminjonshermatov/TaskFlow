@@ -34,12 +34,16 @@ public interface IObjectStorage
 
   Task<Stream> OpenReadAsync(string key, CancellationToken ct);
 
+  Task<byte[]> ReadRangeAsync(string key, long offset, int length, CancellationToken ct);
+
   Task<ObjectInfo?> GetInfoAsync(string key, CancellationToken ct);
 
   Task DeleteAsync(string key, CancellationToken ct);
 
   Task<Uri> PresignAsync(string key, StorageAccess access, TimeSpan validFor, PresignOptions? options = null);
 }
+
+public sealed class StorageUnavailableException(string message, Exception inner) : Exception(message, inner);
 
 public sealed class ObjectNotFoundException(string key, Exception inner)
   : Exception($"Object '{key}' does not exist.", inner)

@@ -193,7 +193,7 @@ public sealed class LogArchiverTests(InfraFixture infra)
   }
 
   [Fact]
-  public async Task Cleanup_DeletesOnlyBatchesOlderThanTheRetention_InChunks()
+  public async Task Cleanup_DeletesOnlyBatchesOlderThanTheTotalRetention_InChunks()
   {
     var settings = await ArchiveSettingsAsync();
     settings["LogArchive:CleanupChunk"] = "100";
@@ -204,15 +204,15 @@ public sealed class LogArchiverTests(InfraFixture infra)
     await using (var scope = host.Services.CreateAsyncScope())
     {
       var db = scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>();
-      db.JobLogBatches.AddRange(Enumerable.Range(0, 250).Select(i => Row(oldJob, i, now.AddDays(-8))));
+      db.JobLogBatches.AddRange(Enumerable.Range(0, 250).Select(i => Row(oldJob, i, now.AddDays(-31))));
       db.JobLogBatches.Add(Row(freshJob, 0, now.AddDays(-6)));
       db.JobLogBatches.Add(Row(freshJob, 1, now));
       await db.SaveChangesAsync(Ct);
     }
 
-    var deleted = await host.Services.GetRequiredService<LogArchiveCleanup>().CleanupOnceAsync(Ct);
+    var result = await host.Services.GetRequiredService<LogArchiveCleanup>().CleanupOnceAsync(Ct);
 
-    Assert.Equal(250, deleted);
+    Assert.Equal(new LogCleanupResult(0, DeletedBatches: 250, 0), result);
     await using (var scope = host.Services.CreateAsyncScope())
     {
       var compression = await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Database

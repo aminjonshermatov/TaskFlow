@@ -292,8 +292,10 @@ public sealed class InfraFixture : IAsyncLifetime
       ["RabbitMq:StreamPort"] = rabbit.StreamPort.ToString(CultureInfo.InvariantCulture),
       ["RabbitMq:StreamAddressResolver"] = rabbit.StreamAddressResolver.ToString(),
     });
+    builder.Configuration.AddInMemoryCollection(StorageSettings());
     builder.Configuration.AddInMemoryCollection(settings);
 
+    builder.AddObjectStorage();
     builder.AddServiceDefaults();
     builder.AddPostgres();
     builder.AddMessaging(c => c.AddSagas());
