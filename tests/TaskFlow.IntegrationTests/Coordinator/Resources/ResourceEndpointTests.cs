@@ -77,6 +77,8 @@ public sealed class ResourceEndpointTests(CoordinatorFixture coordinator) : ICla
     using var noRedirect = Factory.CreateClient(new() { AllowAutoRedirect = false });
     using var download = await noRedirect.GetAsync($"/api/resources/{ready.Id}/content", Ct);
     Assert.Equal(HttpStatusCode.Redirect, download.StatusCode);
+    var location = Assert.Single(download.Headers.GetValues("Location"));
+    Assert.DoesNotContain(location, character => character is ' ' or '"');
     using var http = new HttpClient();
     using var stored = await http.GetAsync(download.Headers.Location, Ct);
     Assert.Equal(content, await stored.Content.ReadAsByteArrayAsync(Ct));

@@ -279,7 +279,7 @@ public static partial class ResourceEndpointRouteBuilderExtensions
       StorageAccess.Read,
       options.Value.DownloadUrlLifetime,
       new PresignOptions(StorageAudience.Public, DownloadName: name));
-    return TypedResults.Redirect(url.ToString());
+    return TypedResults.Redirect(url.AbsoluteUri);
   }
 
   private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> DeleteAsync(
