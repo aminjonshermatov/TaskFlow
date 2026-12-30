@@ -17,6 +17,8 @@ internal static class ExecutionServiceCollectionExtensions
       services
         .AddOptions<ProcessRunnerOptions>()
         .BindConfiguration(ProcessRunnerOptions.SectionName)
+        .PostConfigure<IOptions<ResourceTransferOptions>>((runner, transfers) =>
+          runner.SandboxHiddenPaths = [.. runner.SandboxHiddenPaths, Path.GetFullPath(transfers.Value.CacheRoot)])
         .ValidateOnStart();
       services.AddSingleton<IValidateOptions<ProcessRunnerOptions>, ValidateProcessRunnerOptions>();
 
@@ -30,6 +32,8 @@ internal static class ExecutionServiceCollectionExtensions
       services.AddSingleton<CgroupSubtree>();
       services.AddSingleton<IAttemptKiller, CgroupAttemptKiller>();
       services.AddHostedService<CgroupStartupCheck>();
+      services.AddSingleton<ResourceCache>();
+      services.AddHostedService(provider => provider.GetRequiredService<ResourceCache>());
       services.AddHostedService<SandboxStartupCheck>();
       services
         .AddOptions<ResourceTransferOptions>()

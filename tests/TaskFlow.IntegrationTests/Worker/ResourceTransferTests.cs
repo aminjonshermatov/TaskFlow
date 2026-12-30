@@ -28,6 +28,7 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
 
   private readonly Dictionary<Guid, string> _stored = [];
   private readonly string _workRoot = Path.Combine(Path.GetTempPath(), $"taskflow-resource-jobs-{Guid.CreateVersion7():N}");
+  private readonly string _cacheRoot = Path.Combine(Path.GetTempPath(), $"taskflow-resource-cache-{Guid.CreateVersion7():N}");
   private CgroupTestRoot? _cgroupRoot;
   private IHost? _storageHost;
   private ServiceProvider? _services;
@@ -36,7 +37,7 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
 
   private IObjectStorage Storage => _storageHost!.Services.GetRequiredService<IObjectStorage>();
 
-  public ValueTask InitializeAsync()
+  public async ValueTask InitializeAsync()
   {
     CgroupEnvironment.SkipUnlessAvailable();
     SandboxEnvironment.SkipUnlessAvailable();
@@ -46,11 +47,13 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
       .AddMetrics()
       .AddLogging()
       .AddSingleton<WorkerMetrics>()
-      .Configure<ResourceTransferOptions>(_ => { })
+      .AddSingleton(TimeProvider.System)
+      .Configure<ResourceTransferOptions>(options => options.CacheRoot = _cacheRoot)
+      .AddSingleton<ResourceCache>()
       .AddSingleton<IResourceTransfers, ResourceTransfers>()
       .AddHttpClient()
       .BuildServiceProvider();
-    return ValueTask.CompletedTask;
+    await _services.GetRequiredService<ResourceCache>().StartingAsync(Ct);
   }
 
   public async ValueTask DisposeAsync()
@@ -67,6 +70,10 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
     if (Directory.Exists(_workRoot))
     {
       Directory.Delete(_workRoot, recursive: true);
+    }
+    if (Directory.Exists(_cacheRoot))
+    {
+      Directory.Delete(_cacheRoot, recursive: true);
     }
   }
 
@@ -125,6 +132,23 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
   }
 
   [Fact]
+  public async Task Second_job_with_the_same_input_does_not_touch_the_storage_and_cannot_change_the_cache()
+  {
+    var input = await InputAsync(await StoreAsync(Tar(("data.txt", "original"))), "inputs", ["data.txt"]);
+    var spoil = NewRequest($"cat inputs/data.txt; echo; ls -A {_cacheRoot} 2>/dev/null | wc -l; chmod -R u+w inputs; echo bad > inputs/data.txt; true") with { Inputs = [input] };
+    var offline = NewRequest("cat inputs/data.txt") with { Inputs = [input with { Url = new Uri("http://127.0.0.1:9/never") }] };
+    var (first, second) = (new CollectingOutputSink(), new CollectingOutputSink());
+    var runner = CreateRunner();
+
+    await runner.RunAsync(spoil, first, Ct);
+    var result = await runner.RunAsync(offline, second, Ct);
+
+    Assert.Equal(["original", "0"], first.Stdout);
+    Assert.Equal(JobResult.Succeeded, result.Result);
+    Assert.Equal(["original"], second.Stdout);
+  }
+
+  [Fact]
   public async Task Inputs_whose_files_collide_fail_without_downloading()
   {
     var first = await StoreAsync(Tar(("config.yaml", "a")));
@@ -159,6 +183,7 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
     var result = await CreateRunner().RunAsync(request, sink, Ct);
 
     Assert.Contains("SHA-256", result.InputsError);
+    Assert.Equal([".lock"], Directory.GetFiles(_cacheRoot).Select(file => Path.GetFileName(file)));
     Assert.False(result.InputsConflict);
     Assert.Empty(sink.Stdout);
   }
@@ -250,7 +275,7 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
 
   private ProcessRunner CreateRunner(Action<string>? beforeCleanup = null)
   {
-    var options = MsOptions.Create(new ProcessRunnerOptions { WorkRoot = _workRoot, CgroupRoot = _cgroupRoot!.Path });
+    var options = MsOptions.Create(new ProcessRunnerOptions { WorkRoot = _workRoot, CgroupRoot = _cgroupRoot!.Path, SandboxHiddenPaths = [_cacheRoot] });
     var cgroups = new CgroupSubtree(options, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
