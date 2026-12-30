@@ -1,5 +1,6 @@
 import {
   Component,
+  DOCUMENT,
   Injector,
   computed,
   inject,
@@ -8,7 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
 import { Router, RouterLink } from '@angular/router';
@@ -18,6 +19,8 @@ import { createTemplate } from '@core/api/generated/fn/templates/create-template
 import { createTemplateVersion } from '@core/api/generated/fn/templates/create-template-version';
 import { getTemplate } from '@core/api/generated/fn/templates/get-template';
 import { getTemplateVersion } from '@core/api/generated/fn/templates/get-template-version';
+import { TaskClipboard } from './task-clipboard';
+import { isCtrlShortcut, isEditable } from '@shared/keyboard/shortcut';
 import { registerIcons } from '@core/icons/icons';
 import { CONFIRM } from '@core/browser/confirm';
 import { ApiError, toUserError } from '@core/http/api-error';
@@ -34,8 +37,17 @@ import {
   type Template,
 } from '@entities/template/model/template';
 import { ErrorText, type UserError } from '@shared/ui/error-text';
-import { type Observable, catchError, firstValueFrom, map, of, startWith, switchMap } from 'rxjs';
-import { EditorCanvas, type EditorSelection, selectedIds } from './editor-canvas';
+import {
+  type Observable,
+  catchError,
+  firstValueFrom,
+  fromEvent,
+  map,
+  of,
+  startWith,
+  switchMap,
+} from 'rxjs';
+import { EditorCanvas, type EditorSelection, selectedIds, selectionOf } from './editor-canvas';
 import {
   type EditorEdge,
   type EditorParam,
@@ -111,6 +123,7 @@ export default class TemplateEditorPage {
   private readonly injector = inject(Injector);
   private readonly confirm = inject(CONFIRM);
   private readonly layouts = inject(RunLayoutEngine);
+  private readonly clipboard = inject(TaskClipboard);
   private readonly canvas = viewChild(EditorCanvas);
 
   protected readonly envPrefix = PARAM_ENV_PREFIX;
@@ -352,6 +365,45 @@ export default class TemplateEditorPage {
 
   constructor() {
     registerIcons({ fit_screen: fitScreen });
+    fromEvent<KeyboardEvent>(inject(DOCUMENT), 'keydown')
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => {
+        this.onShortcut(event);
+      });
+  }
+
+  private onShortcut(event: KeyboardEvent): void {
+    if (event.defaultPrevented || isEditable(event.target)) {
+      return;
+    }
+    if (isCtrlShortcut(event, 'c')) {
+      const ids = selectedIds(this.selection());
+      const readsText =
+        !(event.target instanceof SVGElement) && document.getSelection()?.isCollapsed === false;
+      if (ids.length > 0 && !readsText) {
+        event.preventDefault();
+        this.clipboard.copy({ tasks: this.tasks(), edges: this.edges() }, ids);
+      }
+      return;
+    }
+    if (isCtrlShortcut(event, 'v')) {
+      this.pasteTasks(event);
+    }
+  }
+
+  private pasteTasks(event: KeyboardEvent): void {
+    const graph = { tasks: this.tasks(), edges: this.edges() };
+    const added =
+      this.loaded().kind === 'ready'
+        ? this.clipboard.paste(this.injector, graph, COPY_SUFFIX)
+        : null;
+    if (added === null) {
+      return;
+    }
+    event.preventDefault();
+    this.tasks.set([...graph.tasks, ...added.tasks]);
+    this.edges.set([...graph.edges, ...added.edges]);
+    this.selection.set(selectionOf(added.tasks.map((task) => task.id)));
   }
 
   protected readonly fitLabel = $localize`:@@editor.fit:Вписать в экран`;

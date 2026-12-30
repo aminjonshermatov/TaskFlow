@@ -275,6 +275,40 @@ describe('TemplateEditorPage', () => {
     expect(nodes(root())).toHaveLength(0);
   });
 
+  it('copies tasks with the keyboard, but leaves the shortcut to the fields', async () => {
+    const { root, settle, type } = await open('/templates/new');
+    await settle();
+    const press = async (target: Element | null, key: string): Promise<boolean> => {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      target?.dispatchEvent(event);
+      await settle();
+      return event.defaultPrevented;
+    };
+    const node = nodes(root())[0] ?? null;
+    expect(await press(node, 'v')).toBe(false);
+    node?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    await type('.tf-editor__key', 'build');
+
+    const field = root().querySelector('.tf-editor__key');
+    expect(await press(field, 'c')).toBe(false);
+    expect(await press(document.body, 'v')).toBe(false);
+
+    expect(await press(node, 'c')).toBe(true);
+    expect(await press(document.body, 'v')).toBe(true);
+    expect(await press(field, 'v')).toBe(false);
+    expect(nodes(root()).map((item) => item.getAttribute('aria-label'))).toEqual([
+      'build',
+      'build-copy',
+    ]);
+    expect(nodes(root())[1]?.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('deletes several selected tasks from the panel', async () => {
     const { root, settle, canvas, click } = await open('/templates/new');
     await settle();

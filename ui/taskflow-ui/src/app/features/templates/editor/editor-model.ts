@@ -20,6 +20,7 @@ import type {
 
 export const GRID = 8;
 export const TASK_KEY_PATTERN = /^[a-z0-9_-]{1,64}$/;
+export const TASK_KEY_MAX = 64;
 export const NEW_TASK_GAP = 48;
 
 export type ParentOutputs = 'all' | 'none' | readonly string[];
