@@ -19,6 +19,8 @@ internal sealed class RunStateConfiguration : IEntityTypeConfiguration<RunState>
 
     builder.Property(run => run.Name).HasMaxLength(JobLimits.NameMaxLength);
     builder.HasOne<Trigger>().WithMany().HasForeignKey(run => run.TriggerId).OnDelete(DeleteBehavior.SetNull);
+    builder.HasIndex(run => new { run.TemplateId, run.CorrelationId }).IsDescending(false, true).HasFilter("template_id is not null");
+    builder.Property(run => run.Params).AsParamValues();
   }
 }
 
@@ -33,6 +35,9 @@ public sealed class RunState : SagaStateMachineInstance
   public byte[]? RequestHash { get; set; }
   public string? TraceParent { get; set; }
   public Guid? TriggerId { get; set; }
+  public Guid? TemplateId { get; set; }
+  public int? TemplateVersion { get; set; }
+  public Dictionary<string, string> Params { get; set; } = [];
 
   public DateTimeOffset? CancelRequestedAt { get; set; }
   public DateTimeOffset CreatedAt { get; set; }

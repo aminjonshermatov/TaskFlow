@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 using MassTransit;
 
@@ -19,14 +20,15 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
     IdempotencyKey? idempotencyKey,
     byte[] requestHash,
     SubmitRunCommand command,
-    CancellationToken cancellationToken)
+    CancellationToken cancellationToken,
+    RunOrigin? origin = null)
   {
     ArgumentNullException.ThrowIfNull(requestHash);
     ArgumentOutOfRangeException.ThrowIfNotEqual(requestHash.Length, SHA256.HashSizeInBytes, nameof(requestHash));
     ArgumentNullException.ThrowIfNull(command);
     ArgumentOutOfRangeException.ThrowIfZero(command.Tasks.Count);
 
-    var (prepared, problem) = await PrepareAsync(dbContext, idempotencyKey, requestHash, command, triggerId: null, cancellationToken);
+    var (prepared, problem) = await PrepareAsync(dbContext, idempotencyKey, requestHash, command, origin ?? RunOrigin.Api, cancellationToken);
     if (problem is not null)
     {
       return problem;
@@ -58,10 +60,10 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
     IdempotencyKey idempotencyKey,
     byte[] requestHash,
     SubmitRunCommand command,
-    Guid triggerId,
+    RunOrigin origin,
     CancellationToken ct)
   {
-    var (prepared, problem) = await PrepareAsync(transaction, idempotencyKey, requestHash, command, triggerId, ct);
+    var (prepared, problem) = await PrepareAsync(transaction, idempotencyKey, requestHash, command, origin, ct);
     return problem ?? await InsertOrReplayAsync(transaction, publishEndpoint, prepared!.Run, command, prepared.Jobs, ct);
   }
 
@@ -72,26 +74,15 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
     IdempotencyKey? idempotencyKey,
     byte[] requestHash,
     SubmitRunCommand command,
-    Guid? triggerId,
+    RunOrigin origin,
     CancellationToken cancellationToken)
   {
-    var byKey = command.Tasks.ToDictionary(task => task.Key, StringComparer.Ordinal);
-    var inputs = new Dictionary<string, IReadOnlyList<(Guid ResourceId, string Path)>>(StringComparer.Ordinal);
-    foreach (var task in command.Tasks)
+    var (inputs, inputsProblem) = await ResolveInputsAsync(db, command, cancellationToken);
+    if (inputsProblem is not null)
     {
-      var (resolved, inputsProblem) = await JobInputResolver.ResolveAsync(
-        db,
-        task.Job.Inputs ?? [],
-        task.Job.Outputs ?? [],
-        ParentOutputSelection.ParentTargets(task, byKey),
-        ParentOutputSelection.ParentDirectories(task, byKey),
-        cancellationToken);
-      if (inputsProblem is not null)
-      {
-        return (null, new SubmitRunResult.InputsNotReady($"Task '{task.Key}': {inputsProblem}"));
-      }
-      inputs[task.Key] = resolved;
+      return (null, inputsProblem);
     }
+    var parameters = new Dictionary<string, string>(origin.Params ?? new Dictionary<string, string>(), StringComparer.Ordinal);
 
     var now = PostgresTime.TruncateToMicroseconds(timeProvider.GetUtcNow());
     var traceParent = W3CTraceParent.Format(Activity.Current);
@@ -105,10 +96,45 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       TraceParent = traceParent,
       CreatedAt = now,
       UpdatedAt = now,
-      TriggerId = triggerId,
+      TriggerId = origin.TriggerId,
+      TemplateId = origin.TemplateId,
+      TemplateVersion = origin.TemplateVersion,
+      Params = parameters,
     };
-    var jobs = command.Tasks.ToDictionary(task => task.Key, task => NewTask(run, task, inputs[task.Key], now), StringComparer.Ordinal);
+    var jobs = command.Tasks.ToDictionary(task => task.Key, task => NewTask(run, task, inputs![task.Key], now), StringComparer.Ordinal);
     return (new PreparedRun(run, jobs), null);
+  }
+
+  public static async Task<string?> CheckInputsAsync(TaskFlowDbContext db, SubmitRunCommand command, CancellationToken ct)
+  {
+    ArgumentNullException.ThrowIfNull(command);
+    var (_, problem) = await ResolveInputsAsync(db, command, ct);
+    return problem?.Reason;
+  }
+
+  private static async Task<(Dictionary<string, IReadOnlyList<(Guid ResourceId, string Path)>>? Inputs, SubmitRunResult.InputsNotReady? Problem)> ResolveInputsAsync(
+    TaskFlowDbContext db,
+    SubmitRunCommand command,
+    CancellationToken ct)
+  {
+    var byKey = command.Tasks.ToDictionary(task => task.Key, StringComparer.Ordinal);
+    var inputs = new Dictionary<string, IReadOnlyList<(Guid ResourceId, string Path)>>(StringComparer.Ordinal);
+    foreach (var task in command.Tasks)
+    {
+      var (resolved, problem) = await JobInputResolver.ResolveAsync(
+        db,
+        task.Job.Inputs ?? [],
+        task.Job.Outputs ?? [],
+        ParentOutputSelection.ParentTargets(task, byKey),
+        ParentOutputSelection.ParentDirectories(task, byKey),
+        ct);
+      if (problem is not null)
+      {
+        return (null, new SubmitRunResult.InputsNotReady($"Task '{task.Key}': {problem}"));
+      }
+      inputs[task.Key] = resolved;
+    }
+    return (inputs, null);
   }
 
   private static JobState NewTask(
@@ -140,6 +166,7 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       UpdatedAt = now,
       RunId = run.CorrelationId,
       TaskKey = task.Key,
+      Params = new Dictionary<string, string>(run.Params, StringComparer.Ordinal),
       TriggerRule = task.TriggerRule,
       Inputs = [.. inputs.Select((input, ordinal) => new JobInput { JobId = jobId, Ordinal = ordinal, ResourceId = input.ResourceId, Path = input.Path })],
       Outputs = [.. (task.Job.Outputs ?? []).Select(output => new JobOutput { Name = output.Name, Path = output.Path })],
@@ -157,10 +184,12 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
     var inserted = await dbContext.Database
       .SqlQuery<Guid>($"""
         insert into runs (
-          correlation_id, current_state, name, idempotency_key, request_hash, trace_parent, created_at, updated_at, trigger_id)
+          correlation_id, current_state, name, idempotency_key, request_hash, trace_parent, created_at, updated_at, trigger_id,
+          template_id, template_version, params)
         values (
           {run.CorrelationId}, {run.CurrentState}, {run.Name}, {run.IdempotencyKey}, {run.RequestHash},
-          {run.TraceParent}, {run.CreatedAt}, {run.UpdatedAt}, {run.TriggerId})
+          {run.TraceParent}, {run.CreatedAt}, {run.UpdatedAt}, {run.TriggerId},
+          {run.TemplateId}, {run.TemplateVersion}, {JsonSerializer.Serialize(run.Params)}::jsonb)
         on conflict do nothing
         returning correlation_id as "Value"
         """)

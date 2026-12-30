@@ -16,7 +16,8 @@ public sealed record TriggerHttpRequest(
   string? Overlap = null,
   bool? Paused = null,
   SubmitJobHttpRequest? Job = null,
-  SubmitRunHttpRequest? Run = null)
+  SubmitRunHttpRequest? Run = null,
+  TemplateTriggerHttpRequest? Template = null)
 {
   public static bool TryParseSchedule(
     string? cron,
@@ -58,38 +59,48 @@ public sealed record TriggerHttpRequest(
       errors["Overlap"] = [$"Unknown overlap '{overlap}'. Allowed: {string.Join(", ", TriggerOverlap.All)}."];
     }
 
-    switch (request)
+    var bodies = (request.Job is null ? 0 : 1) + (request.Run is null ? 0 : 1) + (request.Template is null ? 0 : 1);
+    if (bodies != 1)
     {
-      case { Job: null, Run: null }:
-      case { Job: not null, Run: not null }:
-        errors["Job"] = ["Set exactly one of job and run: what the trigger starts."];
-        break;
-      case { Job: { } job }:
-        if (job.StartAt is not null)
-        {
-          errors["Job.StartAt"] = ["A trigger starts its job when it fires; startAt is not allowed."];
-        }
-        else if (!SubmitJobHttpRequest.TryToCommand(job, out _, out var jobErrors))
-        {
-          foreach (var (field, messages) in jobErrors)
+      errors["Job"] = ["Set exactly one of job, run and template: what the trigger starts."];
+    }
+    else
+    {
+      switch (request)
+      {
+        case { Template: { } template }:
+          if (template.Version is < 1)
           {
-            errors[$"Job.{field}"] = messages;
+            errors["Template.Version"] = ["Version starts at 1; leave it null for the latest version."];
           }
-        }
-        break;
-      case { Run: { } run }:
-        if ((run.Tasks ?? []).Any(task => task?.StartAt is not null))
-        {
-          errors["Run.Tasks"] = ["A trigger starts its run when it fires; startAt is not allowed in its tasks."];
-        }
-        else if (!SubmitRunHttpRequest.TryToCommand(run, out _, out var runErrors))
-        {
-          foreach (var (field, messages) in runErrors)
+          break;
+        case { Job: { } job }:
+          if (job.StartAt is not null)
           {
-            errors[$"Run.{field}"] = messages;
+            errors["Job.StartAt"] = ["A trigger starts its job when it fires; startAt is not allowed."];
           }
-        }
-        break;
+          else if (!SubmitJobHttpRequest.TryToCommand(job, out _, out var jobErrors))
+          {
+            foreach (var (field, messages) in jobErrors)
+            {
+              errors[$"Job.{field}"] = messages;
+            }
+          }
+          break;
+        case { Run: { } run }:
+          if ((run.Tasks ?? []).Any(task => task?.StartAt is not null))
+          {
+            errors["Run.Tasks"] = ["A trigger starts its run when it fires; startAt is not allowed in its tasks."];
+          }
+          else if (!SubmitRunHttpRequest.TryToCommand(run, out _, out var runErrors))
+          {
+            foreach (var (field, messages) in runErrors)
+            {
+              errors[$"Run.{field}"] = messages;
+            }
+          }
+          break;
+      }
     }
 
     if (errors.Count > 0 || schedule is null)
@@ -112,6 +123,7 @@ public sealed record TriggerHttpResponse(
   string Kind,
   SubmitJobHttpRequest? Job,
   SubmitRunHttpRequest? Run,
+  TemplateTriggerHttpRequest? Template,
   DateTimeOffset? NextFireAt,
   IReadOnlyList<DateTimeOffset> NextFires,
   Guid? LastJobId,
@@ -137,6 +149,7 @@ public sealed record TriggerHttpResponse(
       trigger.Kind,
       trigger.Kind == TriggerKind.Job ? TriggerBodies.Read<SubmitJobHttpRequest>(trigger.Body) : null,
       trigger.Kind == TriggerKind.Run ? TriggerBodies.Read<SubmitRunHttpRequest>(trigger.Body) : null,
+      trigger.Kind == TriggerKind.Template ? TriggerBodies.Read<TemplateTriggerHttpRequest>(trigger.Body) : null,
       trigger.NextFireAt,
       upcoming,
       trigger.LastJobId,
@@ -159,6 +172,11 @@ public sealed record TriggerFireHttpResponse(
   internal static TriggerFireHttpResponse From(TriggerFire fire) =>
     new(fire.Id, fire.ScheduledAt, fire.FiredAt, fire.Outcome, fire.JobId, fire.RunId, fire.Missed, fire.Error);
 }
+
+public sealed record TemplateTriggerHttpRequest(
+  Guid TemplateId,
+  int? Version = null,
+  Dictionary<string, string>? Params = null);
 
 public sealed record TriggerPreviewHttpRequest(string Cron, string? TimeZone = null);
 

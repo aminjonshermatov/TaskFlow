@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 
+using TaskFlow.Coordinator.Templates;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
 
@@ -42,6 +43,10 @@ public static class TriggerEndpointRouteBuilderExtensions
     if (!TriggerHttpRequest.TryValidate(request, out var schedule, out var errors))
     {
       return TypedResults.ValidationProblem(errors);
+    }
+    if (await TemplateErrorsAsync(request, dbContext, ct) is { } templateErrors)
+    {
+      return TypedResults.ValidationProblem(templateErrors);
     }
     if (await dbContext.Triggers.CountAsync(ct) >= TriggerLimits.MaxTriggers)
     {
@@ -101,6 +106,10 @@ public static class TriggerEndpointRouteBuilderExtensions
     if (!TriggerHttpRequest.TryValidate(request, out var schedule, out var errors))
     {
       return TypedResults.ValidationProblem(errors);
+    }
+    if (await TemplateErrorsAsync(request, dbContext, ct) is { } templateErrors)
+    {
+      return TypedResults.ValidationProblem(templateErrors);
     }
     var trigger = await dbContext.Triggers.SingleOrDefaultAsync(t => t.Id == triggerId, ct);
     if (trigger is null)
@@ -183,6 +192,25 @@ public static class TriggerEndpointRouteBuilderExtensions
     return TypedResults.Ok(new TriggerFirePageHttpResponse([.. fires.Select(TriggerFireHttpResponse.From)], nextAfter));
   }
 
+  private static async Task<Dictionary<string, string[]>?> TemplateErrorsAsync(
+    TriggerHttpRequest request,
+    TaskFlowDbContext dbContext,
+    CancellationToken ct)
+  {
+    if (request.Template is not { } template)
+    {
+      return null;
+    }
+    var plan = await TemplateRuns.PlanAsync(
+      dbContext, template.TemplateId, template.Version, template.Params, name: null, triggerId: null, errorPrefix: "Template.", ct);
+    return plan switch
+    {
+      TemplateRunPlan.NotFound notFound => new Dictionary<string, string[]> { ["Template.TemplateId"] = [notFound.Reason] },
+      TemplateRunPlan.Invalid invalid => invalid.Errors,
+      _ => null,
+    };
+  }
+
   private static void Apply(Trigger trigger, TriggerHttpRequest request, TriggerSchedule schedule, DateTimeOffset now)
   {
     trigger.Name = request.Name;
@@ -190,8 +218,12 @@ public static class TriggerEndpointRouteBuilderExtensions
     trigger.TimeZone = request.TimeZone ?? TriggerSchedule.DefaultTimeZone;
     trigger.Overlap = request.Overlap ?? TriggerOverlap.Skip;
     trigger.Paused = request.Paused ?? false;
-    trigger.Kind = request.Job is not null ? TriggerKind.Job : TriggerKind.Run;
-    trigger.Body = request.Job is { } job ? TriggerBodies.Write(job) : TriggerBodies.Write(request.Run!);
+    (trigger.Kind, trigger.Body, trigger.TemplateId) = request switch
+    {
+      { Job: { } job } => (TriggerKind.Job, TriggerBodies.Write(job), (Guid?)null),
+      { Run: { } run } => (TriggerKind.Run, TriggerBodies.Write(run), null),
+      _ => (TriggerKind.Template, TriggerBodies.Write(request.Template!), request.Template!.TemplateId),
+    };
     trigger.NextFireAt = trigger.Paused ? null : schedule.NextAfter(now);
     trigger.UpdatedAt = now;
   }
