@@ -38,7 +38,7 @@ public sealed class JobTagsTests
   {
     using var activity = new Activity("consume");
 
-    JobTags<WorkerHeartbeat>.Apply(activity, new WorkerHeartbeat("w", "h", Guid.CreateVersion7(), DateTimeOffset.UnixEpoch));
+    JobTags<WorkerHeartbeat>.Apply(activity, new WorkerHeartbeat("w", "h", DateTimeOffset.UnixEpoch, 1, [Guid.CreateVersion7()]));
 
     Assert.Empty(activity.TagObjects);
   }

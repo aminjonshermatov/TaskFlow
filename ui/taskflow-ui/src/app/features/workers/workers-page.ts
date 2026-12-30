@@ -15,6 +15,7 @@ import {
 } from '@angular/material/table';
 import { RouterLink } from '@angular/router';
 import { Clock } from '@core/time/clock';
+import { NumberPipe } from '@shared/format/number.pipe';
 import { RelativeTimePipe } from '@shared/format/relative-time.pipe';
 import { TimeTitlePipe } from '@shared/format/time-title.pipe';
 import { type JobWorker, WorkersStore } from './workers.store';
@@ -36,6 +37,7 @@ const WITH_HOST = ['id', 'host', 'job', 'lastSeenAt'] as const;
     MatRow,
     MatRowDef,
     MatTable,
+    NumberPipe,
     RelativeTimePipe,
     RouterLink,
     TimeTitlePipe,

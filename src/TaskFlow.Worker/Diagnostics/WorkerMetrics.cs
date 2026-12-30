@@ -52,7 +52,7 @@ internal sealed class WorkerMetrics
     _busy = meter.CreateUpDownCounter<long>(
       BusyName,
       unit: "{job}",
-      description: "Attempts this worker is executing right now (0 or 1).");
+      description: "Attempts this worker is executing right now, at most its number of slots.");
     _logLinesDropped = meter.CreateCounter<long>(
       LogLinesDroppedName,
       unit: "{line}",

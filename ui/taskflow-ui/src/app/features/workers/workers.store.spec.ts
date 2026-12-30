@@ -12,7 +12,14 @@ import { type JobWorker, WorkersStore, reconcileWorkers } from './workers.store'
 const INTERVAL_MS = 5_000;
 
 function worker(id: string, overrides: Partial<JobWorker> = {}): JobWorker {
-  return { id, host: id, runningJobId: null, lastSeenAt: '2026-12-22T10:00:00Z', ...overrides };
+  return {
+    id,
+    host: id,
+    slots: 4,
+    runningJobIds: [],
+    lastSeenAt: '2026-12-22T10:00:00Z',
+    ...overrides,
+  };
 }
 
 describe('WorkersStore', () => {
@@ -139,6 +146,19 @@ describe('reconcileWorkers', () => {
     expect(next).not.toBe(previous);
     expect(next[0]).toBe(previous[0]);
     expect(next[1]).not.toBe(previous[1]);
+  });
+
+  it('notices a change of the running jobs or of the slots', () => {
+    const previous = [worker('w1', { runningJobIds: ['a'] })];
+
+    expect(reconcileWorkers(previous, [worker('w1', { runningJobIds: ['a'] })])).toBe(previous);
+    expect(reconcileWorkers(previous, [worker('w1', { runningJobIds: ['b'] })])).not.toBe(previous);
+    expect(reconcileWorkers(previous, [worker('w1', { runningJobIds: ['a', 'b'] })])).not.toBe(
+      previous,
+    );
+    expect(reconcileWorkers(previous, [worker('w1', { runningJobIds: ['a'], slots: 2 })])).not.toBe(
+      previous,
+    );
   });
 
   it('notices added, removed and reordered workers', () => {

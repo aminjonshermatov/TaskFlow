@@ -146,6 +146,7 @@ internal static class WorkerInfra
         c.AddWorkerConsumers();
         configureBus?.Invoke(c);
       });
+      builder.Services.AddWorkerSlots();
       builder.Services.AddWorkerShutdown();
       builder.Services.AddJobCancellation();
       builder.Services.Replace(ServiceDescriptor.Singleton<IAttemptStartCheck, AlwaysStartCheck>());

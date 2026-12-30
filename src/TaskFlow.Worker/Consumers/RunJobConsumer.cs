@@ -51,7 +51,13 @@ internal sealed partial class RunJobConsumer(
       return;
     }
 
-    using var running = cancellations.Start(job.JobId, job.Attempt);
+    using var running = cancellations.TryStart(job.JobId, job.Attempt);
+    if (running is null)
+    {
+      LogDuplicateAttempt();
+      return;
+    }
+
     var (check, decision) = await CheckStartAsync(job, running, ct);
     if (check == StartCheck.Unanswered)
     {
@@ -266,6 +272,9 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(13, LogLevel.Warning, "The inputs of the attempt were not downloaded ({Reason}); the attempt is reported as lost and the command was not run.")]
   private partial void LogInputsNotDownloaded(string reason);
+
+  [LoggerMessage(15, LogLevel.Warning, "RunJob is a duplicate: this attempt is already on this worker; nothing is executed or published.")]
+  private partial void LogDuplicateAttempt();
 
   [LoggerMessage(5, LogLevel.Warning, "Connection to RabbitMQ lost during the attempt ({Result}); noticed by {Signal}, closed by {Initiator}: {CloseReason}. The attempt was killed, JobFinished is not published and RunJob is not acked.")]
   private partial void LogFenced(JobResult result, FenceSignal signal, ShutdownInitiator? initiator, string? closeReason);

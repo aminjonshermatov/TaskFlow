@@ -29,7 +29,13 @@ interface WorkersState {
 }
 
 function sameWorker(a: JobWorker, b: JobWorker): boolean {
-  return a.host === b.host && a.runningJobId === b.runningJobId && a.lastSeenAt === b.lastSeenAt;
+  return (
+    a.host === b.host &&
+    a.slots === b.slots &&
+    a.lastSeenAt === b.lastSeenAt &&
+    a.runningJobIds.length === b.runningJobIds.length &&
+    a.runningJobIds.every((jobId, index) => jobId === b.runningJobIds[index])
+  );
 }
 
 export function reconcileWorkers(

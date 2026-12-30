@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http.Json;
 
@@ -20,9 +21,9 @@ public sealed class SelfFencingTests(InfraFixture infra)
   private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
   [Fact]
-  public async Task SilentConnectionLoss_KillsTheAttemptImmediately_AndPublishesNoJobFinished()
+  public async Task SilentConnectionLoss_KillsEveryAttemptImmediately_AndPublishesNoJobFinished()
   {
-    var jobId = Guid.CreateVersion7();
+    Guid[] jobIds = [Guid.CreateVersion7(), Guid.CreateVersion7()];
     await infra.PrepareRunJobQueueAsync(Ct);
 
     await using var toxiproxy = new ContainerBuilder(Constants.Toxiproxy.DockerImage)
@@ -44,32 +45,32 @@ public sealed class SelfFencingTests(InfraFixture infra)
       upstream = $"{infra.RabbitMq.IpAddress}:5672",
     }, Ct)).EnsureSuccessStatusCode();
 
-    var finished = new TaskCompletionSource<JobFinished>(TaskCreationOptions.RunContinuationsAsynchronously);
-    var lost = new TaskCompletionSource<AttemptLost>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var finished = new ConcurrentQueue<JobFinished>();
+    var lost = new ConcurrentQueue<AttemptLost>();
     var observer = infra.CreateBus(cfg => cfg.ReceiveEndpoint($"self-fencing-tests-{Guid.CreateVersion7():N}", e =>
     {
       e.AutoDelete = true;
       e.Durable = false;
       e.Handler<JobFinished>(ctx =>
       {
-        if (ctx.Message.JobId == jobId)
+        if (jobIds.Contains(ctx.Message.JobId))
         {
-          finished.TrySetResult(ctx.Message);
+          finished.Enqueue(ctx.Message);
         }
         return Task.CompletedTask;
       });
       e.Handler<AttemptLost>(ctx =>
       {
-        if (ctx.Message.JobId == jobId)
+        if (jobIds.Contains(ctx.Message.JobId))
         {
-          lost.TrySetResult(ctx.Message);
+          lost.Enqueue(ctx.Message);
         }
         return Task.CompletedTask;
       });
     }));
     await observer.StartAsync(Ct);
 
-    var runner = new StopRecordingProcessRunner();
+    var runner = new StopRecordingProcessRunner(expected: jobIds.Length);
     using var host = infra.BuildWorkerHost(runner, new Dictionary<string, string?>
     {
       ["RabbitMq:Host"] = toxiproxy.Hostname,
@@ -79,7 +80,10 @@ public sealed class SelfFencingTests(InfraFixture infra)
     try
     {
       await host.StartAsync(Ct);
-      await infra.SendRunJobAsync(new RunJob(jobId, 1, "sleep 300", TimeoutSeconds: 600), Ct);
+      foreach (var jobId in jobIds)
+      {
+        await infra.SendRunJobAsync(new RunJob(jobId, 1, "sleep 300", TimeoutSeconds: 600), Ct);
+      }
       await runner.Started.WaitAsync(WaitTimeout, Ct);
 
       (await api.PostAsJsonAsync("/proxies/rabbitmq/toxics", new
@@ -90,15 +94,17 @@ public sealed class SelfFencingTests(InfraFixture infra)
       }, Ct)).EnsureSuccessStatusCode();
 
       var stoppedBy = await runner.Stopped.WaitAsync(WaitTimeout, Ct);
-      Assert.Equal(StopKind.Kill, stoppedBy);
+      Assert.Equal([StopKind.Kill, StopKind.Kill], stoppedBy);
 
-      await WaitUntilAsync(async () => await infra.CountRunJobMessagesAsync(Ct) == 1);
-      Assert.False(finished.Task.IsCompleted, "JobFinished must not be published after connection loss.");
+      await WaitUntilAsync(async () => await infra.CountRunJobMessagesAsync(Ct) == jobIds.Length);
+      Assert.Empty(finished);
 
       (await api.DeleteAsync("/proxies/rabbitmq/toxics/silence", Ct)).EnsureSuccessStatusCode();
 
-      var attemptLost = await lost.Task.WaitAsync(WaitTimeout, Ct);
-      Assert.Equal(new AttemptLost(jobId, 1, WorkerInfra.WorkerId), attemptLost);
+      await WaitUntilAsync(() => Task.FromResult(lost.Count >= jobIds.Length));
+      Assert.Equal(
+        jobIds.Select(jobId => new AttemptLost(jobId, 1, WorkerInfra.WorkerId)),
+        lost.Distinct().OrderBy(message => Array.IndexOf(jobIds, message.JobId)));
       await Task.Delay(TimeSpan.FromSeconds(1), Ct);
     }
     finally
@@ -107,8 +113,8 @@ public sealed class SelfFencingTests(InfraFixture infra)
       await observer.StopAsync(CancellationToken.None);
     }
 
-    Assert.False(finished.Task.IsCompleted, "JobFinished must not be published after connection loss.");
-    Assert.Equal(1, runner.Runs);
+    Assert.Empty(finished);
+    Assert.Equal(jobIds.Length, runner.Runs);
   }
 
   private static async Task WaitUntilAsync(Func<Task<bool>> condition)
@@ -127,15 +133,16 @@ public sealed class SelfFencingTests(InfraFixture infra)
     Kill,
   }
 
-  private sealed class StopRecordingProcessRunner : IProcessRunner
+  private sealed class StopRecordingProcessRunner(int expected) : IProcessRunner
   {
     private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource<StopKind> _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<StopKind[]> _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Queue<StopKind> _stops = new();
     private int _runs;
 
     public Task Started => _started.Task;
 
-    public Task<StopKind> Stopped => _stopped.Task;
+    public Task<StopKind[]> Stopped => _stopped.Task;
 
     public int Runs => Volatile.Read(ref _runs);
 
@@ -145,12 +152,16 @@ public sealed class SelfFencingTests(InfraFixture infra)
       CancellationToken ct,
       CancellationToken kill)
     {
-      if (Interlocked.Increment(ref _runs) > 1)
+      var run = Interlocked.Increment(ref _runs);
+      if (run > expected)
       {
         return new ProcessRunResult(JobResult.Succeeded, ExitCode: 0, Error: null);
       }
 
-      _started.TrySetResult();
+      if (run == expected)
+      {
+        _started.TrySetResult();
+      }
       using var any = CancellationTokenSource.CreateLinkedTokenSource(ct, kill);
       try
       {
@@ -158,7 +169,14 @@ public sealed class SelfFencingTests(InfraFixture infra)
       }
       catch (OperationCanceledException) when (any.IsCancellationRequested)
       {
-        _stopped.TrySetResult(kill.IsCancellationRequested ? StopKind.Kill : StopKind.Stop);
+        lock (_stops)
+        {
+          _stops.Enqueue(kill.IsCancellationRequested ? StopKind.Kill : StopKind.Stop);
+          if (_stops.Count == expected)
+          {
+            _stopped.TrySetResult([.. _stops]);
+          }
+        }
       }
       return new ProcessRunResult(JobResult.Canceled, ExitCode: null, "Canceled.");
     }

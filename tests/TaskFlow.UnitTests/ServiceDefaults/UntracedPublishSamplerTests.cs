@@ -69,7 +69,7 @@ public sealed class UntracedPublishSamplerTests
     await bus.StartAsync(Ct);
     try
     {
-      var heartbeat = new WorkerHeartbeat($"sampler-test-{Guid.CreateVersion7()}", "host", null, DateTimeOffset.UnixEpoch);
+      var heartbeat = new WorkerHeartbeat($"sampler-test-{Guid.CreateVersion7()}", "host", DateTimeOffset.UnixEpoch);
       var jobId = Guid.CreateVersion7();
 
       await bus.Publish(heartbeat, Ct);

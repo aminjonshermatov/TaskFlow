@@ -1,15 +1,21 @@
 using MassTransit;
 
+using Microsoft.Extensions.Options;
+
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Worker.Hosting;
 
 namespace TaskFlow.Worker.Consumers;
 
 internal sealed class RunJobConsumerDefinition : ConsumerDefinition<RunJobConsumer>
 {
-  public RunJobConsumerDefinition()
+  private readonly int _slots;
+
+  public RunJobConsumerDefinition(IOptions<WorkerSlotsOptions> options)
   {
+    _slots = options.Value.Slots;
     EndpointName = KebabCaseEndpointNameFormatter.Instance.Message<RunJob>();
-    ConcurrentMessageLimit = 1;
+    ConcurrentMessageLimit = _slots;
   }
 
   protected override void ConfigureConsumer(
@@ -17,7 +23,7 @@ internal sealed class RunJobConsumerDefinition : ConsumerDefinition<RunJobConsum
     IConsumerConfigurator<RunJobConsumer> consumerConfigurator,
     IRegistrationContext context)
   {
-    endpointConfigurator.PrefetchCount = 1;
+    endpointConfigurator.PrefetchCount = _slots;
 
     if (endpointConfigurator is IRabbitMqReceiveEndpointConfigurator rabbit)
     {
