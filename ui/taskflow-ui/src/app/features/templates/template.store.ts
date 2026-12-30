@@ -107,29 +107,36 @@ export const TemplateStore = signalStore(
     return {
       show: rxMethod<{ readonly id: string; readonly version: number | null }>(
         pipe(
-          tap(({ id }) => {
+          switchMap(({ id, version }) => {
+            const loaded = store.id() === id ? store.template() : null;
             if (store.id() !== id) {
               patchState(store, { ...initial, id });
             }
-          }),
-          switchMap(({ id, version }) =>
-            forkJoin([
-              api.invoke(getTemplate, { templateId: id }, SHOWS_OWN_ERRORS),
-              api.invoke(listTemplateVersions, { templateId: id }, SHOWS_OWN_ERRORS),
-              api.invoke(
-                listRuns,
-                { templateId: id, limit: TEMPLATE_RUNS_SHOWN },
-                SHOWS_OWN_ERRORS,
-              ),
-            ]).pipe(
-              switchMap(([template, versions, runs]) => {
-                patchState(store, { template, versions, runs: runs.items, error: null });
-                return version === null || version === template.latestVersion
+            const template$: Observable<Template> =
+              loaded === null
+                ? forkJoin([
+                    api.invoke(getTemplate, { templateId: id }, SHOWS_OWN_ERRORS),
+                    api.invoke(listTemplateVersions, { templateId: id }, SHOWS_OWN_ERRORS),
+                    api.invoke(
+                      listRuns,
+                      { templateId: id, limit: TEMPLATE_RUNS_SHOWN },
+                      SHOWS_OWN_ERRORS,
+                    ),
+                  ]).pipe(
+                    map(([template, versions, runs]) => {
+                      patchState(store, { template, versions, runs: runs.items, error: null });
+                      return template;
+                    }),
+                  )
+                : of(loaded);
+            return template$.pipe(
+              switchMap((template) =>
+                version === null || version === template.latestVersion
                   ? showVersion(template.version)
                   : api
                       .invoke(getTemplateVersion, { templateId: id, version }, SHOWS_OWN_ERRORS)
-                      .pipe(switchMap(showVersion));
-              }),
+                      .pipe(switchMap(showVersion)),
+              ),
               catchError((error: unknown) => {
                 patchState(
                   store,
@@ -139,8 +146,8 @@ export const TemplateStore = signalStore(
                 );
                 return EMPTY;
               }),
-            ),
-          ),
+            );
+          }),
         ),
       ),
       remove(done: () => void): void {

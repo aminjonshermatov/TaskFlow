@@ -18,7 +18,6 @@ import {
   PARAM_ENV_PREFIX,
   PARAM_VALUE_MAX,
   type TemplateVersion,
-  paramDefaults,
 } from '@entities/template/model/template';
 import { ErrorText, type UserError } from '@shared/ui/error-text';
 import { type Observable, firstValueFrom } from 'rxjs';
@@ -198,11 +197,8 @@ export class RunTemplateDialog {
     if (this.running()) {
       return;
     }
-    const defaults = paramDefaults(this.data.version.params);
     const params = Object.fromEntries(
-      Object.entries(this.values()).filter(
-        ([name, value]) => value !== '' || !Object.hasOwn(defaults, name),
-      ),
+      Object.entries(this.values()).filter(([, value]) => value !== ''),
     );
     const missing = this.data.version.params
       .filter((param) => param.required === true && (params[param.name] ?? '') === '')

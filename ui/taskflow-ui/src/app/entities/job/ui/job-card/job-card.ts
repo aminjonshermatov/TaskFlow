@@ -13,6 +13,7 @@ import { JobCardResources } from './job-card-resources';
 import { JobCardStore } from './job-card.store';
 import { askToRetry } from './retry-dialog';
 import { toUserError } from '@core/http/api-error';
+import { PARAM_ENV_PREFIX } from '@shared/params/param-env';
 
 let nextId = 0;
 
@@ -46,7 +47,7 @@ export class JobCard {
     return error === null ? null : toUserError(error);
   });
   protected readonly status = computed(() => this.store.job()?.status ?? null);
-  protected readonly envPrefix = 'TASKFLOW_PARAM_';
+  protected readonly envPrefix = PARAM_ENV_PREFIX;
   protected readonly triggerId = computed(() => this.store.job()?.triggerId ?? null);
   protected readonly runId = computed(() =>
     this.linkToRun() ? (this.store.job()?.runId ?? null) : null,

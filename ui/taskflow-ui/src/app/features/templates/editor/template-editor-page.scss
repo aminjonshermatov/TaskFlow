@@ -122,3 +122,17 @@
     grid-template-columns: 1fr;
   }
 }
+
+.tf-editor__parents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 8px;
+
+  legend {
+    font: var(--mat-sys-body-medium);
+  }
+}

@@ -80,7 +80,7 @@ describe('templates pages', () => {
 
   it('lists templates and searches by name', async () => {
     const harness = await RouterTestingHarness.create('/templates');
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve));
     backend
       .expectOne((request) => request.url === '/api/templates')
       .flush({
@@ -144,6 +144,27 @@ describe('templates pages', () => {
 
     expect(TestBed.inject(Router).url).toBe('/runs/run-1');
     expect(notifier.error).not.toHaveBeenCalled();
+  });
+
+  it('switches versions without reloading the template, its versions or runs', async () => {
+    const { harness, root } = await openTemplate();
+    layout.mockResolvedValue({ width: 10, height: 10, nodes: [], edges: [] });
+
+    const select = root().querySelector<HTMLSelectElement>('.tf-template__version select');
+    if (select !== null) {
+      select.value = '1';
+      select.dispatchEvent(new Event('change'));
+    }
+    await settle(harness);
+
+    backend
+      .expectOne(`/api/templates/${TEMPLATE_ID}/versions/1`)
+      .flush({ ...templateFixture().version, version: 1, layout: {} });
+    backend.expectNone(`/api/templates/${TEMPLATE_ID}`);
+    backend.expectNone(`/api/templates/${TEMPLATE_ID}/versions`);
+    backend.expectNone((request) => request.url === '/api/runs');
+    await settle(harness);
+    expect(root().querySelector('.tf-template__old')).not.toBeNull();
   });
 
   it('opens an older version for running but not for editing', async () => {

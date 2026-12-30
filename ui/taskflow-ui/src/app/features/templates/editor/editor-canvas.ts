@@ -3,6 +3,7 @@ import {
   Component,
   type ElementRef,
   afterRenderEffect,
+  type Signal,
   computed,
   inject,
   input,
@@ -98,14 +99,14 @@ type Gesture =
       @for (edge of edgeViews(); track edge.id) {
         <g
           class="tf-editor-canvas__edge"
-          [class.tf-editor-canvas__edge--selected]="edge.selected"
+          [class.tf-editor-canvas__edge--selected]="isEdgeSelected(edge.parent, edge.child)"
           (pointerdown)="$event.stopPropagation()"
           (click)="selectEdge(edge.parent, edge.child)"
         >
-          <path class="tf-editor-canvas__edge-hit" [attr.d]="edge.path" />
+          <path class="tf-editor-canvas__edge-hit" [attr.d]="edge.path()" />
           <path
             class="tf-editor-canvas__edge-line"
-            [attr.d]="edge.path"
+            [attr.d]="edge.path()"
             marker-end="url(#tf-editor-arrow)"
           />
         </g>
@@ -296,29 +297,38 @@ export class EditorCanvas {
     return `${String(box.x)} ${String(box.y)} ${String(box.width)} ${String(box.height)}`;
   });
 
+  private readonly paths = new Map<string, Signal<string>>();
+
   protected readonly edgeViews = computed(() => {
     const byId = new Map(this.tasks().map((task) => [task.id, task]));
-    const selection = this.selection();
-    return this.edges().flatMap((edge) => {
+    const live = new Set<string>();
+    const views = this.edges().flatMap((edge) => {
       const parent = byId.get(edge.parent);
       const child = byId.get(edge.child);
       if (parent === undefined || child === undefined) {
         return [];
       }
-      return [
-        {
-          id: `${edge.parent}>${edge.child}`,
-          parent: edge.parent,
-          child: edge.child,
-          path: edgePath(parent.position(), child.position()),
-          selected:
-            selection?.kind === 'edge' &&
-            selection.parent === edge.parent &&
-            selection.child === edge.child,
-        },
-      ];
+      const id = `${edge.parent}>${edge.child}`;
+      live.add(id);
+      let path = this.paths.get(id);
+      if (path === undefined) {
+        path = computed(() => edgePath(parent.position(), child.position()));
+        this.paths.set(id, path);
+      }
+      return [{ id, parent: edge.parent, child: edge.child, path }];
     });
+    for (const id of this.paths.keys()) {
+      if (!live.has(id)) {
+        this.paths.delete(id);
+      }
+    }
+    return views;
   });
+
+  protected isEdgeSelected(parent: string, child: string): boolean {
+    const selection = this.selection();
+    return selection?.kind === 'edge' && selection.parent === parent && selection.child === child;
+  }
 
   protected readonly pending = signal<{
     readonly path: string;
@@ -348,12 +358,6 @@ export class EditorCanvas {
       x: box.x + box.width / 2 - NODE_WIDTH / 2,
       y: box.y + box.height / 2 - NODE_HEIGHT / 2,
     };
-  }
-
-  focusTask(id: string): void {
-    this.canvas()
-      .nativeElement.querySelector<SVGGElement>(`[data-task="${CSS.escape(id)}"]`)
-      ?.focus();
   }
 
   protected transformOf(task: EditorTask): string {

@@ -7,7 +7,18 @@ import type { TemplateSummary } from '@entities/template/model/template';
 import type { UserError } from '@shared/ui/error-text';
 import { patchState, signalStore, withHooks, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { EMPTY, catchError, debounceTime, distinctUntilChanged, pipe, switchMap, tap } from 'rxjs';
+import {
+  EMPTY,
+  catchError,
+  debounce,
+  distinctUntilChanged,
+  map,
+  of,
+  pipe,
+  switchMap,
+  tap,
+  timer,
+} from 'rxjs';
 
 export const TEMPLATES_PAGE_SIZE = 50;
 export const SEARCH_DEBOUNCE_MS = 250;
@@ -32,9 +43,10 @@ export const TemplatesStore = signalStore(
   }),
   withMethods((store) => {
     const api = inject(Api);
-    const search = rxMethod<string>(
+    const search = rxMethod<{ readonly q: string; readonly now: boolean }>(
       pipe(
-        debounceTime(SEARCH_DEBOUNCE_MS),
+        debounce(({ now }) => (now ? of(null) : timer(SEARCH_DEBOUNCE_MS))),
+        map(({ q }) => q),
         distinctUntilChanged(),
         switchMap((q) =>
           api
@@ -63,10 +75,10 @@ export const TemplatesStore = signalStore(
     return {
       setQuery(q: string): void {
         patchState(store, { q });
-        search(q.trim());
+        search({ q: q.trim(), now: false });
       },
       _start(): void {
-        search(store.q());
+        search({ q: store.q().trim(), now: true });
       },
       loadMore(): void {
         const after = store.nextAfter();

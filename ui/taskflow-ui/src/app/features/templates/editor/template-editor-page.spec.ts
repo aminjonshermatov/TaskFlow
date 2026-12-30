@@ -160,6 +160,32 @@ describe('TemplateEditorPage', () => {
     backend.match(() => true);
   });
 
+  it('adds and removes dependencies from the task panel without the mouse', async () => {
+    const { root, settle, click } = await open('/templates/new');
+    await settle();
+    await click('.tf-editor__add');
+    await click('.tf-editor__add');
+    const parents = (): HTMLInputElement[] => [
+      ...root().querySelectorAll<HTMLInputElement>('.tf-editor__parents input'),
+    ];
+    expect(parents()).toHaveLength(2);
+
+    parents()[0]?.click();
+    await settle();
+    expect(root().querySelectorAll('.tf-editor-canvas__edge')).toHaveLength(1);
+    expect(parents()[0]?.checked).toBe(true);
+
+    nodes(root())[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(parents().map((input) => input.disabled)).toEqual([false, true]);
+
+    nodes(root())[2]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    parents()[0]?.click();
+    await settle();
+    expect(root().querySelectorAll('.tf-editor-canvas__edge')).toHaveLength(0);
+  });
+
   it('does not send a graph with a bad key and selects that task', async () => {
     const { root, settle, type, click } = await open('/templates/new');
     await settle();

@@ -12,7 +12,7 @@ import { SHOWS_OWN_ERRORS } from '@core/http/request-options';
 import { JobSpecForm } from '@entities/job/ui/job-spec-form';
 import { RunLayoutEngine } from '@entities/run/data/run-layout-engine';
 import type { TriggerRule } from '@entities/run/model/run';
-import { NODE_WIDTH, layoutRequest } from '@entities/run/model/run-layout';
+import { layoutRequest } from '@entities/run/model/run-layout';
 import { TRIGGER_RULE_TEXT } from '@entities/run/ui/run-task-deps';
 import {
   PARAM_ENV_PREFIX,
@@ -28,6 +28,7 @@ import {
   type EditorParam,
   type EditorTask,
   NEW_TASK_GAP,
+  edgeProblem,
   fromVersion,
   keyProblem,
   localId,
@@ -168,6 +169,37 @@ export default class TemplateEditorPage {
       .map((edge) => byId.get(edge.parent)?.key() ?? '');
   });
 
+  protected readonly parentOptions = computed(() => {
+    const task = this.selectedTask();
+    if (task === null) {
+      return [];
+    }
+    const edges = this.edges();
+    return this.tasks()
+      .filter((other) => other !== task)
+      .map((other) => {
+        const linked = edges.some((edge) => edge.parent === other.id && edge.child === task.id);
+        return {
+          id: other.id,
+          key: other.key(),
+          linked,
+          blocked: !linked && edgeProblem(edges, other.id, task.id) !== null,
+        };
+      });
+  });
+
+  protected toggleParent(child: EditorTask, parent: string, linked: boolean): void {
+    if (linked) {
+      if (edgeProblem(this.edges(), parent, child.id) === null) {
+        this.edges.update((edges) => [...edges, { parent, child: child.id }]);
+      }
+      return;
+    }
+    this.edges.update((edges) =>
+      edges.filter((edge) => edge.parent !== parent || edge.child !== child.id),
+    );
+  }
+
   protected paramProblem(param: EditorParam): string | null {
     if (!PARAM_NAME_PATTERN.test(param.name.trim())) {
       return EDITOR_MESSAGES.paramName;
@@ -306,6 +338,7 @@ export default class TemplateEditorPage {
     }
 
     const graph = { tasks: this.tasks(), edges: this.edges() };
+    const sentIds = graph.tasks.map((task) => task.id);
     const definition = toDefinition(graph);
     const layout = toLayout(graph);
     const params = toParams(this.params());
@@ -355,7 +388,7 @@ export default class TemplateEditorPage {
       this.saved = true;
       await this.router.navigate(['/templates', result]);
     } catch (error: unknown) {
-      this.failed(error);
+      this.failed(error, sentIds);
     } finally {
       this.saving.set(false);
     }
@@ -389,14 +422,15 @@ export default class TemplateEditorPage {
     }
   }
 
-  private failed(error: unknown): void {
+  private failed(error: unknown, sentIds: readonly string[]): void {
     if (error instanceof ApiError && error.kind === 'validation') {
       const tasks = this.tasks();
       const fields: Record<string, string[]> = {};
       const byTask: Record<string, string[]> = {};
       for (const [key, messages] of Object.entries(error.fieldErrors)) {
         const task = /^Definition\.Tasks\[(\d+)\]\.?(.*)$/.exec(key);
-        const target = task === null ? undefined : tasks[Number(task[1])];
+        const sentId = task === null ? undefined : sentIds[Number(task[1])];
+        const target = tasks.find((candidate) => candidate.id === sentId);
         if (target !== undefined && task !== null) {
           byTask[target.id] = [
             ...(byTask[target.id] ?? []),
@@ -451,6 +485,4 @@ export default class TemplateEditorPage {
       catchError((error: unknown) => of<Loaded>({ kind: 'failed', error: toUserError(error) })),
     );
   }
-
-  protected readonly nodeWidth = NODE_WIDTH;
 }

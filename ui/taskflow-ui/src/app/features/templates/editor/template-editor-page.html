@@ -144,10 +144,23 @@
         @if (selectedKeyProblem(); as problem) {
           <p class="tf-editor__error" role="alert">{{ problem }}</p>
         }
+        @if (parentOptions().length > 0) {
+          <fieldset class="tf-editor__parents">
+            <legend i18n="@@editor.dependsOn">Зависит от</legend>
+            @for (option of parentOptions(); track option.id) {
+              <label class="tf-editor__check">
+                <input
+                  type="checkbox"
+                  [checked]="option.linked"
+                  [disabled]="option.blocked"
+                  (change)="toggleParent(task, option.id, isChecked($event))"
+                />
+                <code class="tf-mono">{{ option.key }}</code>
+              </label>
+            }
+          </fieldset>
+        }
         @if (selectedParents().length > 0) {
-          <p class="tf-editor__muted">
-            <span i18n="@@editor.parents">Ждёт:</span> {{ selectedParents().join(', ') }}
-          </p>
           <label class="tf-editor__field">
             <span i18n="@@editor.rule">Когда запускать</span>
             <select class="tf-editor__rule" (change)="setRule(task, $event)">

@@ -505,7 +505,6 @@
     "editor.save": " Save ",
     "editor.taskTitle": "Task",
     "editor.key": "Key",
-    "editor.parents": "Waits for:",
     "editor.rule": "When to start",
     "editor.parentOutputs": "Parent outputs",
     "editor.parentOutputsLabel": "Parent outputs in inputs/:",
@@ -570,6 +569,7 @@
     "templates.pageTitle": "Templates",
     "editor.newPageTitle": "New template",
     "editor.editPageTitle": "Template editor",
-    "template.pageTitle": "Template"
+    "template.pageTitle": "Template",
+    "editor.dependsOn": "Depends on"
   }
 }

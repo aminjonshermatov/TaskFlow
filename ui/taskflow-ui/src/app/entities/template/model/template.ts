@@ -15,7 +15,7 @@ export type TemplateParam = TemplateParamHttpRequest;
 export type TemplateTask = SubmitRunTaskHttpRequest;
 export type NodePosition = NodePositionHttp;
 
-export const PARAM_ENV_PREFIX = 'TASKFLOW_PARAM_';
+export { PARAM_ENV_PREFIX } from '@shared/params/param-env';
 export const PARAM_NAME_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 export const PARAM_VALUE_MAX = 1000;
 export const TEMPLATE_NAME_MAX = 100;
