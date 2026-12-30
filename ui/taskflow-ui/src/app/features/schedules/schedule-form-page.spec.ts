@@ -182,7 +182,7 @@ describe('ScheduleFormPage', () => {
 
     await type(
       '.tf-schedule-form__pair .tf-schedule-form__field:not(.tf-schedule-form__field--cron) input',
-      'UTC',
+      'Pacific/Chatham',
     );
     expect(
       root().querySelectorAll('#tf-schedule-form-cron-errors .tf-schedule-form__error'),
