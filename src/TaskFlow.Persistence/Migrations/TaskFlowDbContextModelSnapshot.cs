@@ -818,6 +818,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -852,7 +856,8 @@ namespace TaskFlow.Persistence.Migrations
 
                     b.HasIndex("NormalizedName")
                         .IsUnique()
-                        .HasDatabaseName("ix_templates_normalized_name");
+                        .HasDatabaseName("ix_templates_normalized_name")
+                        .HasFilter("archived_at is null");
 
                     b.ToTable("templates", (string)null);
                 });

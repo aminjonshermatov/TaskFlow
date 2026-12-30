@@ -104,9 +104,26 @@ export function zoomAround(
   };
 }
 
+export const MAX_FIT_PIXELS_PER_UNIT = 1;
+
+export function fittedView(full: ViewBox, viewport: Viewport): ViewBox {
+  const scale = pixelsPerUnit(full, viewport);
+  if (scale <= MAX_FIT_PIXELS_PER_UNIT) {
+    return full;
+  }
+  const width = viewport.width / MAX_FIT_PIXELS_PER_UNIT;
+  const height = viewport.height / MAX_FIT_PIXELS_PER_UNIT;
+  return {
+    x: full.x + full.width / 2 - width / 2,
+    y: full.y + full.height / 2 - height / 2,
+    width,
+    height,
+  };
+}
+
 export function initialView(full: ViewBox, viewport: Viewport, layout: RunLayout): ViewBox {
   if (pixelsPerUnit(full, viewport) >= READABLE_FIT || layout.nodes.length === 0) {
-    return full;
+    return fittedView(full, viewport);
   }
   const start = layout.nodes.reduce((best, node) =>
     node.x < best.x || (node.x === best.x && node.y < best.y) ? node : best,
@@ -244,10 +261,14 @@ export function wheelFactor(event: Pick<WheelEvent, 'deltaY' | 'deltaMode'>): nu
             <title>{{ node.title }}</title>
             <rect class="tf-run-graph__box" [attr.width]="width" [attr.height]="height" rx="8" />
             <rect class="tf-run-graph__stripe" width="6" [attr.height]="height" rx="3" />
-            <text class="tf-run-graph__name" x="16" y="19">{{ node.label }}</text>
-            <text class="tf-run-graph__status" x="16" y="35">
-              {{ statusLabel(node.jobId) }}{{ node.rule }}
-            </text>
+            @if (subtitle(node); as text) {
+              <text class="tf-run-graph__name" x="16" y="19">{{ node.label }}</text>
+              <text class="tf-run-graph__status" x="16" y="35">{{ text }}</text>
+            } @else {
+              <text class="tf-run-graph__name tf-run-graph__name--alone" x="16" [attr.y]="middle">
+                {{ node.label }}
+              </text>
+            }
           </g>
         }
       </svg>
@@ -321,6 +342,10 @@ export function wheelFactor(event: Pick<WheelEvent, 'deltaY' | 'deltaMode'>): nu
     .tf-run-graph__name {
       font: var(--mat-sys-label-large);
       fill: var(--mat-sys-on-surface);
+    }
+
+    .tf-run-graph__name--alone {
+      dominant-baseline: central;
     }
 
     .tf-run-graph__status {
@@ -397,9 +422,12 @@ export class RunGraph {
       }
       this.startedFor = layout;
       this.viewBox.set(initialView(this.full(), this.viewportOf(svg), layout));
+      this.autoFit = pixelsPerUnit(this.full(), this.viewportOf(svg)) >= READABLE_FIT;
+      this.watchSize(svg);
     });
     inject(DestroyRef).onDestroy(() => {
       this.stopAnimation();
+      this.resizes?.disconnect();
     });
   }
 
@@ -452,6 +480,12 @@ export class RunGraph {
     return `tf-run-graph__node tf-run-graph__node--${status}${selected}`;
   }
 
+  protected readonly middle = NODE_HEIGHT / 2;
+
+  protected subtitle(node: GraphNode): string {
+    return `${this.statusLabel(node.jobId)}${node.rule}`;
+  }
+
   protected statusLabel(jobId: string): string {
     const status = this.statusByJob().get(jobId);
     return status === undefined ? '' : JOB_STATUS_VIEWS[status].label;
@@ -465,7 +499,23 @@ export class RunGraph {
     this.selectJob.emit(jobId);
   }
 
+  private autoFit = false;
+  private resizes: ResizeObserver | null = null;
+
+  private watchSize(svg: SVGSVGElement): void {
+    if (this.resizes !== null || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    this.resizes = new ResizeObserver(() => {
+      if (this.autoFit && svg.clientWidth > 0) {
+        this.viewBox.set(fittedView(this.full(), this.viewportOf(svg)));
+      }
+    });
+    this.resizes.observe(svg);
+  }
+
   protected zoom(event: WheelEvent): void {
+    this.autoFit = false;
     event.preventDefault();
     this.stopAnimation();
     const svg = event.currentTarget as SVGSVGElement;
@@ -474,6 +524,7 @@ export class RunGraph {
   }
 
   protected zoomBy(factor: number): void {
+    this.autoFit = false;
     const svg = this.canvas()?.nativeElement;
     if (svg === undefined) {
       return;
@@ -486,7 +537,9 @@ export class RunGraph {
   }
 
   protected fit(): void {
-    this.animateTo(this.full());
+    this.autoFit = true;
+    const svg = this.canvas()?.nativeElement;
+    this.animateTo(svg === undefined ? this.full() : fittedView(this.full(), this.viewportOf(svg)));
   }
 
   private zoomAt(svg: SVGSVGElement, factor: number, x: number, y: number): void {
@@ -553,6 +606,7 @@ export class RunGraph {
     }
     const svg = event.currentTarget as SVGSVGElement;
     const scale = from.box.width / Math.max(svg.clientWidth, 1);
+    this.autoFit = false;
     this.viewBox.set({ ...from.box, x: from.box.x - dx * scale, y: from.box.y - dy * scale });
   }
 

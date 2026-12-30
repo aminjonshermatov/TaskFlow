@@ -26,6 +26,7 @@ import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dial
 import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
 import { openRunTemplate } from './run-template-dialog';
+import { TemplateTaskDetails } from './template-task-details';
 import { TemplateStore } from './template.store';
 
 const NO_STATUSES = new Map<string, never>();
@@ -41,6 +42,7 @@ const EXPANDED_CLASS = 'tf-run-expanded';
     RouterLink,
     RunGraph,
     RunTaskBar,
+    TemplateTaskDetails,
     TimeTitlePipe,
   ],
   providers: [TemplateStore],
@@ -64,12 +66,22 @@ export default class TemplatePage {
   protected readonly envPrefix = PARAM_ENV_PREFIX;
   protected readonly noStatuses = NO_STATUSES;
   protected readonly ids = { params: 'tf-template-params', runs: 'tf-template-runs' } as const;
+  protected readonly archived = computed(
+    () => (this.store.template()?.archivedAt ?? null) !== null,
+  );
   protected readonly isLatest = computed(
     () => this.store.version()?.version === this.store.template()?.latestVersion,
   );
 
   private readonly document = inject(DOCUMENT);
   protected readonly expanded = signal(false);
+  protected readonly selectedKey = signal<string | null>(null);
+  protected readonly selectedTask = computed(() => {
+    const key = this.selectedKey();
+    return key === null
+      ? null
+      : (this.store.version()?.definition.tasks.find((task) => task.key === key) ?? null);
+  });
 
   constructor() {
     effect(() => {
@@ -84,6 +96,10 @@ export default class TemplatePage {
         equal: (a, b) => a.id === b.id && a.version === b.version,
       }),
     );
+  }
+
+  protected selectKey(key: string): void {
+    this.selectedKey.set(this.selectedKey() === key ? null : key);
   }
 
   protected toggleFullscreen(): void {
@@ -151,16 +167,16 @@ export default class TemplatePage {
       });
   }
 
-  protected remove(): void {
+  protected archive(): void {
     const data: ConfirmDialogData = {
-      title: $localize`:@@template.delete.title:Удалить шаблон?`,
-      message: $localize`:@@template.delete.message:Все версии удалятся. Run-ы, созданные из шаблона, останутся.`,
-      confirm: $localize`:@@template.delete.confirm:Удалить`,
+      title: $localize`:@@template.archive.title:Убрать шаблон в архив?`,
+      message: $localize`:@@template.archive.message:Его нельзя будет запускать и менять, но страница и версии останутся доступны по ссылкам из run-ов. Шаблон можно восстановить, а его имя освободится для нового.`,
+      confirm: $localize`:@@template.archive.confirm:В архив`,
     };
     confirmInDialog(this.dialog, data)
       .pipe(filter(Boolean))
       .subscribe(() => {
-        this.store.remove(() => void this.router.navigate(['/templates']));
+        this.store.archive();
       });
   }
 }

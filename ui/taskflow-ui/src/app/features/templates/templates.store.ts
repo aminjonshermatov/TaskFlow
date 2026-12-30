@@ -25,6 +25,7 @@ export const SEARCH_DEBOUNCE_MS = 250;
 
 interface TemplatesState {
   readonly q: string;
+  readonly archived: boolean;
   readonly items: readonly TemplateSummary[];
   readonly nextAfter: string | null;
   readonly loaded: boolean;
@@ -35,6 +36,7 @@ interface TemplatesState {
 export const TemplatesStore = signalStore(
   withState<TemplatesState>({
     q: '',
+    archived: false,
     items: [],
     nextAfter: null,
     loaded: false,
@@ -43,16 +45,20 @@ export const TemplatesStore = signalStore(
   }),
   withMethods((store) => {
     const api = inject(Api);
-    const search = rxMethod<{ readonly q: string; readonly now: boolean }>(
+    const search = rxMethod<{
+      readonly q: string;
+      readonly archived: boolean;
+      readonly now: boolean;
+    }>(
       pipe(
         debounce(({ now }) => (now ? of(null) : timer(SEARCH_DEBOUNCE_MS))),
-        map(({ q }) => q),
-        distinctUntilChanged(),
-        switchMap((q) =>
+        map(({ q, archived }) => ({ q, archived })),
+        distinctUntilChanged((a, b) => a.q === b.q && a.archived === b.archived),
+        switchMap(({ q, archived }) =>
           api
             .invoke(
               listTemplates,
-              { q: q === '' ? undefined : q, limit: TEMPLATES_PAGE_SIZE },
+              { q: q === '' ? undefined : q, archived, limit: TEMPLATES_PAGE_SIZE },
               SHOWS_OWN_ERRORS,
             )
             .pipe(
@@ -75,10 +81,14 @@ export const TemplatesStore = signalStore(
     return {
       setQuery(q: string): void {
         patchState(store, { q });
-        search({ q: q.trim(), now: false });
+        search({ q: q.trim(), archived: store.archived(), now: false });
+      },
+      showArchived(archived: boolean): void {
+        patchState(store, { archived });
+        search({ q: store.q().trim(), archived, now: true });
       },
       _start(): void {
-        search({ q: store.q().trim(), now: true });
+        search({ q: store.q().trim(), archived: store.archived(), now: true });
       },
       loadMore(): void {
         const after = store.nextAfter();
@@ -90,7 +100,12 @@ export const TemplatesStore = signalStore(
         api
           .invoke(
             listTemplates,
-            { q: q === '' ? undefined : q, limit: TEMPLATES_PAGE_SIZE, after },
+            {
+              q: q === '' ? undefined : q,
+              archived: store.archived(),
+              limit: TEMPLATES_PAGE_SIZE,
+              after,
+            },
             SHOWS_OWN_ERRORS,
           )
           .subscribe({

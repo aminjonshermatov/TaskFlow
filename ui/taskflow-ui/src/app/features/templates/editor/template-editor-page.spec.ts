@@ -336,6 +336,25 @@ describe('TemplateEditorPage', () => {
     );
   });
 
+  it('says the template is archived when that is why saving failed', async () => {
+    const { root, settle, click } = await open(`/templates/${TEMPLATE.id}/edit`);
+    backend.expectOne(`/api/templates/${TEMPLATE.id}`).flush(TEMPLATE);
+    await settle();
+
+    await click('.tf-editor__save');
+    backend
+      .expectOne({ method: 'POST', url: `/api/templates/${TEMPLATE.id}/versions` })
+      .flush(
+        { title: 'The template is archived.', status: 409 },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await settle();
+
+    expect(root().querySelector('.tf-editor__failure')?.textContent).toContain(
+      EDITOR_MESSAGES.archived,
+    );
+  });
+
   it('asks before leaving with unsaved changes and moves nodes with the keyboard', async () => {
     const { root, settle, page } = await open(`/templates/${TEMPLATE.id}/edit`);
     backend.expectOne(`/api/templates/${TEMPLATE.id}`).flush(TEMPLATE);

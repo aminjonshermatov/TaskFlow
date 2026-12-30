@@ -59,8 +59,10 @@ public static class TriggerEndpointRouteBuilderExtensions
     var now = timeProvider.GetUtcNow();
     var trigger = new Trigger { Id = Guid.CreateVersion7(now), CreatedAt = now };
     Apply(trigger, request, schedule, now);
-    dbContext.Triggers.Add(trigger);
-    await dbContext.SaveChangesAsync(ct);
+    if (!await SaveAsync(dbContext, request, () => dbContext.Triggers.Add(trigger), ct))
+    {
+      return TypedResults.ValidationProblem(ArchivedTemplateErrors());
+    }
     return TypedResults.CreatedAtRoute(TriggerHttpResponse.From(trigger, now), GetTriggerRouteName, new { triggerId = trigger.Id });
   }
 
@@ -119,7 +121,10 @@ public static class TriggerEndpointRouteBuilderExtensions
 
     var now = timeProvider.GetUtcNow();
     Apply(trigger, request, schedule, now);
-    await dbContext.SaveChangesAsync(ct);
+    if (!await SaveAsync(dbContext, request, () => { }, ct))
+    {
+      return TypedResults.ValidationProblem(ArchivedTemplateErrors());
+    }
     return TypedResults.Ok(TriggerHttpResponse.From(trigger, now));
   }
 
@@ -192,6 +197,39 @@ public static class TriggerEndpointRouteBuilderExtensions
     return TypedResults.Ok(new TriggerFirePageHttpResponse([.. fires.Select(TriggerFireHttpResponse.From)], nextAfter));
   }
 
+  private static async Task<bool> SaveAsync(
+    TaskFlowDbContext dbContext,
+    TriggerHttpRequest request,
+    Action stage,
+    CancellationToken ct)
+  {
+    if (request.Template is not { } template)
+    {
+      stage();
+      await dbContext.SaveChangesAsync(ct);
+      return true;
+    }
+    var strategy = dbContext.Database.CreateExecutionStrategy();
+    return await strategy.ExecuteAsync(
+      async token =>
+      {
+        await using var tx = await dbContext.Database.BeginTransactionAsync(token);
+        var locked = await TemplateLocks.LockAsync(dbContext, template.TemplateId, token);
+        if (locked is null || locked.ArchivedAt is not null)
+        {
+          return false;
+        }
+        stage();
+        await dbContext.SaveChangesAsync(token);
+        await tx.CommitAsync(token);
+        return true;
+      },
+      ct);
+  }
+
+  private static Dictionary<string, string[]> ArchivedTemplateErrors() =>
+    new() { ["Template.TemplateId"] = ["The template was archived or removed meanwhile; choose another one."] };
+
   private static async Task<Dictionary<string, string[]>?> TemplateErrorsAsync(
     TriggerHttpRequest request,
     TaskFlowDbContext dbContext,
@@ -206,6 +244,7 @@ public static class TriggerEndpointRouteBuilderExtensions
     return plan switch
     {
       TemplateRunPlan.NotFound notFound => new Dictionary<string, string[]> { ["Template.TemplateId"] = [notFound.Reason] },
+      TemplateRunPlan.Archived archived => new Dictionary<string, string[]> { ["Template.TemplateId"] = [archived.Reason] },
       TemplateRunPlan.Invalid invalid => invalid.Errors,
       _ => null,
     };
