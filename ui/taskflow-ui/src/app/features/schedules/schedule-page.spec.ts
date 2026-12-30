@@ -106,6 +106,7 @@ describe('SchedulePage', () => {
     const { root, settle } = await open([fireFixture('f-9')], 'f-9');
 
     root().querySelector<HTMLButtonElement>('.tf-schedule__more')?.click();
+    root().querySelector<HTMLButtonElement>('.tf-schedule__more')?.click();
     const more = backend.expectOne((request) => request.url === `/api/triggers/${ID}/fires`);
     expect(more.request.params.get('after')).toBe('f-9');
     expect(more.request.params.get('limit')).toBe(String(FIRES_PAGE_SIZE));

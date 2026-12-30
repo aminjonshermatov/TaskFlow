@@ -130,6 +130,11 @@ describe('ScheduleFormPage', () => {
     await debounce();
     previewRequest().flush({ nextFires: [] });
     await type('.tf-schedule-form__schedule input[type="text"]', 'nightly');
+    query('.tf-schedule-form__save').click();
+    await settle();
+    backend.expectNone('/api/triggers');
+    expect(query('[id$="-command-errors"]').textContent.trim()).not.toBe('');
+    await type('.tf-code-editor__fallback', 'make');
 
     query('.tf-schedule-form__save').click();
     await settle();
@@ -150,9 +155,10 @@ describe('ScheduleFormPage', () => {
   });
 
   it('shows server errors at the schedule fields and the job fields', async () => {
-    const { debounce, previewRequest, query, root, settle } = await open('/schedules/new');
+    const { debounce, previewRequest, query, root, settle, type } = await open('/schedules/new');
     await debounce();
     previewRequest().flush({ nextFires: [] });
+    await type('.tf-code-editor__fallback', 'make');
 
     query('.tf-schedule-form__save').click();
     await settle();
@@ -173,6 +179,16 @@ describe('ScheduleFormPage', () => {
     ).toHaveLength(1);
     expect(root().querySelector('[id$="-timeoutSeconds-errors"]')?.textContent.trim()).not.toBe('');
     expect(notifier.error).not.toHaveBeenCalled();
+
+    await type(
+      '.tf-schedule-form__pair .tf-schedule-form__field:not(.tf-schedule-form__field--cron) input',
+      'UTC',
+    );
+    expect(
+      root().querySelectorAll('#tf-schedule-form-cron-errors .tf-schedule-form__error'),
+    ).toHaveLength(0);
+    await debounce();
+    previewRequest().flush({ nextFires: [] });
   });
 
   it('sends a run body and refuses JSON that is not an object', async () => {

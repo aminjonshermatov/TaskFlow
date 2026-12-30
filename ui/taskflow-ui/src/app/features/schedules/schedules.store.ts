@@ -6,11 +6,23 @@ import { resumeTrigger } from '@core/api/generated/fn/triggers/resume-trigger';
 import { PageVisibility } from '@core/browser/page-visibility';
 import { toUserError } from '@core/http/api-error';
 import { BACKGROUND_REQUEST, SHOWS_OWN_ERRORS } from '@core/http/request-options';
-import type { Trigger } from '@entities/trigger/model/trigger';
+import { type Trigger, reconcileTriggers } from '@entities/trigger/model/trigger';
 import type { UserError } from '@shared/ui/error-text';
 import { patchState, signalStore, withHooks, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { EMPTY, Subject, catchError, exhaustMap, merge, pipe, switchMap, tap, timer } from 'rxjs';
+import {
+  EMPTY,
+  Subject,
+  catchError,
+  defer,
+  exhaustMap,
+  filter,
+  merge,
+  pipe,
+  switchMap,
+  tap,
+  timer,
+} from 'rxjs';
 
 export const SCHEDULES_POLL_MS = 10_000;
 
@@ -27,20 +39,28 @@ export const SchedulesStore = signalStore(
   withMethods((store) => {
     const api = inject(Api);
     const refreshes = new Subject<void>();
+    let generation = 0;
     const load = () =>
-      api
-        .invoke(listTriggers, undefined, store.loaded() ? BACKGROUND_REQUEST : SHOWS_OWN_ERRORS)
-        .pipe(
-          tap((items) => {
-            patchState(store, { items, loaded: true, error: null });
-          }),
-          catchError((error: unknown) => {
-            if (!store.loaded()) {
-              patchState(store, { error: toUserError(error), loaded: true });
-            }
-            return EMPTY;
-          }),
-        );
+      defer(() => {
+        const startedAt = generation;
+        return api
+          .invoke(listTriggers, undefined, store.loaded() ? BACKGROUND_REQUEST : SHOWS_OWN_ERRORS)
+          .pipe(filter(() => startedAt === generation));
+      }).pipe(
+        tap((items) => {
+          patchState(store, {
+            items: reconcileTriggers(store.items(), items),
+            loaded: true,
+            error: null,
+          });
+        }),
+        catchError((error: unknown) => {
+          if (!store.loaded()) {
+            patchState(store, { error: toUserError(error), loaded: true });
+          }
+          return EMPTY;
+        }),
+      );
     const replace = (trigger: Trigger): void => {
       patchState(store, {
         items: store.items().map((item) => (item.id === trigger.id ? trigger : item)),
@@ -54,8 +74,10 @@ export const SchedulesStore = signalStore(
         if (store.busy().includes(id)) {
           return;
         }
+        generation++;
         patchState(store, { busy: [...store.busy(), id], actionError: null });
         const done = (): void => {
+          generation++;
           patchState(store, { busy: store.busy().filter((other) => other !== id) });
         };
         api

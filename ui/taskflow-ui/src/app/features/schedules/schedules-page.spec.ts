@@ -98,6 +98,43 @@ describe('SchedulesPage', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it('ignores a poll that started before a pause finished', async () => {
+    const fixture = await render();
+    backend.expectOne('/api/triggers').flush([triggerFixture()]);
+    await fixture.whenStable();
+    const element = fixture.nativeElement as HTMLElement;
+
+    TestBed.inject(SchedulesStore).refresh();
+    const stale = backend.expectOne('/api/triggers');
+    element.querySelector<HTMLButtonElement>('.tf-schedules__toggle')?.click();
+    backend
+      .expectOne(`/api/triggers/${triggerFixture().id}/pause`)
+      .flush(triggerFixture({ paused: true, nextFireAt: null, updatedAt: '2026-12-29T11:00:00Z' }));
+    stale.flush([triggerFixture()]);
+    await fixture.whenStable();
+
+    expect(element.querySelector('.tf-schedules__row--paused')).not.toBeNull();
+  });
+
+  it('keeps unchanged triggers between polls', async () => {
+    const fixture = await render();
+    const store = TestBed.inject(SchedulesStore);
+    backend.expectOne('/api/triggers').flush([triggerFixture(), triggerFixture({ id: 't-2' })]);
+    await fixture.whenStable();
+    const before = store.items();
+
+    store.refresh();
+    backend.expectOne('/api/triggers').flush([triggerFixture(), triggerFixture({ id: 't-2' })]);
+    expect(store.items()).toBe(before);
+
+    store.refresh();
+    backend
+      .expectOne('/api/triggers')
+      .flush([triggerFixture(), triggerFixture({ id: 't-2', paused: true })]);
+    expect(store.items()[0]).toBe(before[0]);
+    expect(store.items()[1]).not.toBe(before[1]);
+  });
+
   it('shows the empty state', async () => {
     const fixture = await render();
     backend.expectOne('/api/triggers').flush([]);

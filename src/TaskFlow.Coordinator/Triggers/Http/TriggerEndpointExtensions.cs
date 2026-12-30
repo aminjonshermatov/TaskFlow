@@ -63,17 +63,9 @@ public static class TriggerEndpointRouteBuilderExtensions
     TriggerPreviewHttpRequest request,
     TimeProvider timeProvider)
   {
-    if (!TriggerSchedule.TryParse(request.Cron, request.TimeZone, out var schedule, out var cronError, out var zoneError))
+    var errors = new Dictionary<string, string[]>();
+    if (!TriggerHttpRequest.TryParseSchedule(request.Cron, request.TimeZone, errors, out var schedule))
     {
-      var errors = new Dictionary<string, string[]>();
-      if (cronError is not null)
-      {
-        errors["Cron"] = [cronError];
-      }
-      if (zoneError is not null)
-      {
-        errors["TimeZone"] = [zoneError];
-      }
       return TypedResults.ValidationProblem(errors);
     }
     return TypedResults.Ok(new TriggerPreviewHttpResponse(schedule.Upcoming(timeProvider.GetUtcNow(), TriggerLimits.UpcomingFires)));

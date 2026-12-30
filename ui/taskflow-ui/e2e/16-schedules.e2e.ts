@@ -18,6 +18,7 @@ test('an every-minute schedule fires once, links its job and the job links back'
   await cron.fill('* * * * *');
   await expect(page.locator('.tf-schedule-form__fires li')).toHaveCount(5);
   await page.locator('.tf-schedule-form__schedule input[type="text"]').first().fill(name);
+  await page.locator('.tf-code-editor .cm-content').fill('echo scheduled');
   await page.locator('.tf-schedule-form__save').click();
 
   await expect(page).toHaveURL(/\/schedules\/[0-9a-f-]{36}$/);

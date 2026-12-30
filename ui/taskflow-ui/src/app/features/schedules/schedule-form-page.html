@@ -110,7 +110,7 @@
             name="overlap"
             value="skip"
             [checked]="overlap() === 'skip'"
-            (change)="overlap.set('skip')"
+            (change)="setOverlap('skip')"
           />
           <span i18n="@@scheduleForm.overlap.skip">пропустить</span>
         </label>
@@ -120,11 +120,14 @@
             name="overlap"
             value="allow"
             [checked]="overlap() === 'allow'"
-            (change)="overlap.set('allow')"
+            (change)="setOverlap('allow')"
           />
           <span i18n="@@scheduleForm.overlap.allow">запустить ещё один</span>
         </label>
       </div>
+      @for (message of messages().overlap; track $index) {
+        <p class="tf-schedule-form__error" role="alert">{{ message }}</p>
+      }
 
       <div
         class="tf-schedule-form__choice"

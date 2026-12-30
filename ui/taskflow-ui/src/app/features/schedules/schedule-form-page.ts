@@ -38,6 +38,7 @@ import {
   type Observable,
   catchError,
   debounceTime,
+  filter,
   distinctUntilChanged,
   firstValueFrom,
   map,
@@ -135,7 +136,7 @@ export default class ScheduleFormPage {
   private readonly draft = linkedSignal<JobSpecDraft>(() => {
     const job = this.trigger()?.job;
     return job === null || job === undefined
-      ? { ...defaultJobSpecDraft('make'), name: '' }
+      ? defaultJobSpecDraft()
       : specToDraft(specFromRequest(job));
   });
   protected readonly spec = form(this.draft, jobSpecSchema);
@@ -150,8 +151,13 @@ export default class ScheduleFormPage {
 
   protected readonly preview = toSignal(
     toObservable(
-      computed(() => ({ cron: this.cron().trim(), timeZone: this.timeZone().trim() })),
+      computed(() =>
+        this.loaded().kind === 'loading'
+          ? null
+          : { cron: this.cron().trim(), timeZone: this.timeZone().trim() },
+      ),
     ).pipe(
+      filter((input) => input !== null),
       debounceTime(PREVIEW_DEBOUNCE_MS),
       distinctUntilChanged((a, b) => a.cron === b.cron && a.timeZone === b.timeZone),
       switchMap(({ cron, timeZone }) =>
@@ -188,6 +194,18 @@ export default class ScheduleFormPage {
 
   protected onText(event: Event, field: 'name' | 'cron' | 'timeZone' | 'runJson'): void {
     this[field].set((event.target as HTMLInputElement | HTMLTextAreaElement).value);
+    this.clearMessages(field === 'runJson' ? 'run' : field);
+  }
+
+  protected setOverlap(overlap: TriggerOverlap): void {
+    this.overlap.set(overlap);
+    this.clearMessages('overlap');
+  }
+
+  private clearMessages(field: keyof FieldMessages): void {
+    if (this.messages()[field].length > 0) {
+      this.messages.update((messages) => ({ ...messages, [field]: [] }));
+    }
   }
 
   protected async save(): Promise<void> {

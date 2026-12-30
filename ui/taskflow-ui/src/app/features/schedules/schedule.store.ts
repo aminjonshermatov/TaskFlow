@@ -8,7 +8,7 @@ import { resumeTrigger } from '@core/api/generated/fn/triggers/resume-trigger';
 import { PageVisibility } from '@core/browser/page-visibility';
 import { ApiError, toUserError } from '@core/http/api-error';
 import { BACKGROUND_REQUEST, SHOWS_OWN_ERRORS } from '@core/http/request-options';
-import type { Trigger, TriggerFire } from '@entities/trigger/model/trigger';
+import { type Trigger, type TriggerFire, keepTrigger } from '@entities/trigger/model/trigger';
 import type { UserError } from '@shared/ui/error-text';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
@@ -17,11 +17,14 @@ import {
   type Observable,
   catchError,
   combineLatest,
+  defer,
   exhaustMap,
+  filter,
   forkJoin,
   map,
   pipe,
   switchMap,
+  takeWhile,
   tap,
   timer,
 } from 'rxjs';
@@ -38,6 +41,7 @@ interface ScheduleState {
   readonly error: UserError | null;
   readonly actionError: UserError | null;
   readonly busy: boolean;
+  readonly loadingMore: boolean;
 }
 
 const initial: ScheduleState = {
@@ -49,6 +53,7 @@ const initial: ScheduleState = {
   error: null,
   actionError: null,
   busy: false,
+  loadingMore: false,
 };
 
 export const ScheduleStore = signalStore(
@@ -58,28 +63,29 @@ export const ScheduleStore = signalStore(
     const visibility = inject(PageVisibility);
     const NOT_FOUND = 404;
 
+    let generation = 0;
     const load = (id: string, foreground: boolean): Observable<unknown> =>
-      forkJoin([
-        api.invoke(
-          getTrigger,
-          { triggerId: id },
-          foreground ? SHOWS_OWN_ERRORS : BACKGROUND_REQUEST,
-        ),
-        api.invoke(
-          listTriggerFires,
-          { triggerId: id, limit: FIRES_PAGE_SIZE },
-          foreground ? SHOWS_OWN_ERRORS : BACKGROUND_REQUEST,
-        ),
-      ]).pipe(
+      defer(() => {
+        const startedAt = generation;
+        return forkJoin([
+          api.invoke(
+            getTrigger,
+            { triggerId: id },
+            foreground ? SHOWS_OWN_ERRORS : BACKGROUND_REQUEST,
+          ),
+          api.invoke(
+            listTriggerFires,
+            { triggerId: id, limit: FIRES_PAGE_SIZE },
+            foreground ? SHOWS_OWN_ERRORS : BACKGROUND_REQUEST,
+          ),
+        ]).pipe(filter(() => startedAt === generation && store.id() === id));
+      }).pipe(
         tap(([trigger, page]) => {
-          if (store.id() !== id) {
-            return;
-          }
           const first = store.trigger() === null;
           const known = new Set(store.fires().map((fire) => fire.id));
           const fresh = page.items.filter((fire) => !known.has(fire.id));
           patchState(store, {
-            trigger,
+            trigger: keepTrigger(store.trigger(), trigger),
             fires: first
               ? page.items
               : fresh.length === 0
@@ -103,13 +109,16 @@ export const ScheduleStore = signalStore(
       );
 
     const act = (request: Observable<Trigger | null>, after?: () => void): void => {
+      generation++;
       patchState(store, { busy: true, actionError: null });
       request.subscribe({
         next: (trigger) => {
+          generation++;
           patchState(store, { busy: false, ...(trigger === null ? {} : { trigger }) });
           after?.();
         },
         error: (error: unknown) => {
+          generation++;
           patchState(store, { busy: false, actionError: toUserError(error) });
         },
       });
@@ -123,6 +132,7 @@ export const ScheduleStore = signalStore(
           }),
           switchMap((id) =>
             combineLatest([visibility.visible$, timer(0, SCHEDULE_POLL_MS)]).pipe(
+              takeWhile(() => !store.notFound()),
               exhaustMap(([visible], index) =>
                 visible ? load(id, index === 0 && store.trigger() === null) : EMPTY,
               ),
@@ -133,9 +143,10 @@ export const ScheduleStore = signalStore(
       loadMore(): void {
         const id = store.id();
         const after = store.nextAfter();
-        if (id === null || after === null) {
+        if (id === null || after === null || store.loadingMore()) {
           return;
         }
+        patchState(store, { loadingMore: true });
         api
           .invoke(
             listTriggerFires,
@@ -144,13 +155,15 @@ export const ScheduleStore = signalStore(
           )
           .subscribe({
             next: (page) => {
+              const known = new Set(store.fires().map((fire) => fire.id));
               patchState(store, {
-                fires: [...store.fires(), ...page.items],
+                fires: [...store.fires(), ...page.items.filter((fire) => !known.has(fire.id))],
                 nextAfter: page.nextAfter ?? null,
+                loadingMore: false,
               });
             },
             error: (error: unknown) => {
-              patchState(store, { actionError: toUserError(error) });
+              patchState(store, { actionError: toUserError(error), loadingMore: false });
             },
           });
       },
