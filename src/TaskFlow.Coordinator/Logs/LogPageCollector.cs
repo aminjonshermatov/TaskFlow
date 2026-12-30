@@ -16,18 +16,25 @@ internal sealed class LogPageCollector(LogLineKey? before, int limit)
 {
   private readonly List<ArchivedLogLine> _newestFirst = new(limit + 1);
 
-  public bool IsFull => _newestFirst.Count > limit;
+  public int Count => _newestFirst.Count;
+
+  public int Missing => limit + 1 - _newestFirst.Count;
+
+  public bool IsFull => Missing <= 0;
 
   public void AddBatchNewestFirst(int attempt, long firstSeq, IReadOnlyList<LogLine> lines)
   {
     for (var i = lines.Count - 1; i >= 0 && !IsFull; i--)
     {
-      var key = new LogLineKey(attempt, firstSeq + i);
-      if (before is { } cursor && key.CompareTo(cursor) >= 0)
-      {
-        continue;
-      }
-      _newestFirst.Add(new ArchivedLogLine(key, lines[i]));
+      Add(new LogLineKey(attempt, firstSeq + i), lines[i]);
+    }
+  }
+
+  public void AddNewestFirst(int attempt, IReadOnlyList<StoredLogLine> lines)
+  {
+    for (var i = lines.Count - 1; i >= 0 && !IsFull; i--)
+    {
+      Add(new LogLineKey(attempt, lines[i].Seq), new LogLine(lines[i].Stream, lines[i].Ts, lines[i].Text));
     }
   }
 
@@ -36,5 +43,19 @@ internal sealed class LogPageCollector(LogLineKey? before, int limit)
     var hasOlder = _newestFirst.Count > limit;
     var page = _newestFirst.Take(limit).Reverse().ToList();
     return new ArchivedLogPage(page, hasOlder && page.Count > 0 ? page[0].Key : null);
+  }
+
+  public ArchivedLogPage BuildPartial()
+  {
+    var page = _newestFirst.Take(limit).Reverse().ToList();
+    return new ArchivedLogPage(page, page[0].Key);
+  }
+
+  private void Add(LogLineKey key, LogLine line)
+  {
+    if (before is not { } cursor || key.CompareTo(cursor) < 0)
+    {
+      _newestFirst.Add(new ArchivedLogLine(key, line));
+    }
   }
 }

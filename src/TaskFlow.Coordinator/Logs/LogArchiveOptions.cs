@@ -23,6 +23,9 @@ internal sealed class LogArchiveOptions
   [Range(typeof(TimeSpan), "01:00:00", "365.00:00:00", ErrorMessage = "Retention must be in [1h, 365d]")]
   public TimeSpan Retention { get; set; } = TimeSpan.FromDays(7);
 
+  [Range(typeof(TimeSpan), "01:00:00", "3650.00:00:00", ErrorMessage = "TotalRetention must be in [1h, 3650d]")]
+  public TimeSpan TotalRetention { get; set; } = TimeSpan.FromDays(30);
+
   [Range(typeof(TimeSpan), "00:01:00", "1.00:00:00", ErrorMessage = "CleanupInterval must be in [1m, 1d]")]
   public TimeSpan CleanupInterval { get; set; } = TimeSpan.FromHours(1);
 

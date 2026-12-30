@@ -16,6 +16,8 @@ public sealed class TaskFlowDbContext(DbContextOptions<TaskFlowDbContext> option
 
   public DbSet<JobLogBatch> JobLogBatches { get; set; } = null!;
 
+  public DbSet<JobLogSegment> JobLogSegments { get; set; } = null!;
+
   public DbSet<Worker> Workers { get; set; } = null!;
 
   public DbSet<Resource> Resources { get; set; } = null!;

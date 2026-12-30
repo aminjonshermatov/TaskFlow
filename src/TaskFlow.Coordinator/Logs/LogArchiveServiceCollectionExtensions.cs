@@ -23,6 +23,7 @@ internal static class LogArchiveServiceCollectionExtensions
       services.TryAddSingleton<LogStreamConnection>();
       services.TryAddSingleton<LogArchiveMetrics>();
       services.TryAddScoped<LogArchiveStore>();
+      services.TryAddScoped<LogSegmentStore>();
       services.TryAddSingleton<LogArchiveCleanup>();
       services.AddHostedService<LogArchiver>();
       services.AddHostedService(sp => sp.GetRequiredService<LogArchiveCleanup>());
@@ -40,6 +41,7 @@ internal static class LogArchiveServiceCollectionExtensions
       services.TryAddSingleton<LogStreamConnection>();
       services.TryAddSingleton<JobLogStreamReader>();
       services.TryAddScoped<LogArchiveStore>();
+      services.TryAddScoped<LogHistoryReader>();
 
       return services;
     }
