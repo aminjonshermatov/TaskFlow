@@ -3744,6 +3744,15 @@
             "items": {
               "$ref": "#/components/schemas/JobOutputHttpRequest"
             }
+          },
+          "params": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },
@@ -3890,6 +3899,15 @@
                 }
               }
             ]
+          },
+          "params": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },

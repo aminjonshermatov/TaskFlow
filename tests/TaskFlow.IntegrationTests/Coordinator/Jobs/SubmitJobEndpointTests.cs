@@ -74,6 +74,38 @@ public sealed class SubmitJobEndpointTests(CoordinatorFixture coordinator) : ICl
   }
 
   [Fact]
+  public async Task Job_params_are_stored_returned_and_part_of_the_idempotency_fingerprint()
+  {
+    var key = Guid.NewGuid().ToString();
+    using var first = new HttpRequestMessage(HttpMethod.Post, "/api/jobs")
+    {
+      Content = JsonContent.Create(new { command = "echo \"$TASKFLOW_PARAM_env\"", timeoutSeconds = 10, @params = new Dictionary<string, string> { ["env"] = "prod" } }),
+    };
+    first.Headers.Add(IdempotencyHeaders.Key, key);
+    using var created = await Client.SendAsync(first, TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    var job = (await created.Content.ReadFromJsonAsync<JobHttpResponse>(TestContext.Current.CancellationToken))!;
+
+    var details = await Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{job.Id}", TestContext.Current.CancellationToken);
+    Assert.Equal(new Dictionary<string, string> { ["env"] = "prod" }, details!.Params);
+
+    using var other = new HttpRequestMessage(HttpMethod.Post, "/api/jobs")
+    {
+      Content = JsonContent.Create(new { command = "echo \"$TASKFLOW_PARAM_env\"", timeoutSeconds = 10, @params = new Dictionary<string, string> { ["env"] = "staging" } }),
+    };
+    other.Headers.Add(IdempotencyHeaders.Key, key);
+    using var mismatch = await Client.SendAsync(other, TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatch.StatusCode);
+
+    using var invalid = await Client.PostAsJsonAsync("/api/jobs",
+      new { command = "true", timeoutSeconds = 10, @params = new Dictionary<string, string> { ["Bad-Name"] = "x", ["ok"] = new string('v', 1001) } },
+      TestContext.Current.CancellationToken);
+    Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    var problem = await invalid.Content.ReadFromJsonAsync<ValidationProblemDetails>(TestContext.Current.CancellationToken);
+    Assert.Equal(["Params.Bad-Name", "Params.ok"], problem!.Errors.Keys.Order(StringComparer.Ordinal));
+  }
+
+  [Fact]
   public async Task Metrics_count_created_jobs_and_key_replays_by_result()
   {
     var meters = Factory.Services.GetRequiredService<IMeterFactory>();

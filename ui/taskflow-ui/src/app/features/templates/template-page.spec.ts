@@ -142,6 +142,33 @@ describe('templates pages', () => {
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => null });
   });
 
+  it('says which tasks set their own value for a parameter', async () => {
+    const harness = await RouterTestingHarness.create(`/templates/${TEMPLATE_ID}`);
+    const template = templateFixture();
+    backend.expectOne(`/api/templates/${TEMPLATE_ID}`).flush({
+      ...template,
+      version: {
+        ...template.version,
+        definition: {
+          tasks: template.version.definition.tasks.map((task) =>
+            task.key === 'ship' ? { ...task, params: { env: 'staging' } } : task,
+          ),
+        },
+      },
+    });
+    backend.expectOne(`/api/templates/${TEMPLATE_ID}/versions`).flush([]);
+    backend
+      .expectOne((request) => request.url === '/api/runs')
+      .flush({ items: [], nextAfter: null });
+    await settle(harness);
+    const root = harness.routeNativeElement ?? document.body;
+    expect(root.querySelectorAll('.tf-template__overridden')).toHaveLength(1);
+
+    root.querySelector<HTMLButtonElement>('.tf-template__run')?.click();
+    await settle(harness);
+    expect(document.querySelectorAll('.tf-run-template__overridden')).toHaveLength(1);
+  });
+
   it('runs a template with parameters after checking the required ones', async () => {
     const { harness, root } = await openTemplate();
 

@@ -220,6 +220,31 @@ public sealed class TemplateTests(CoordinatorFixture coordinator) : IClassFixtur
   }
 
   [Fact]
+  public async Task A_task_value_overrides_the_template_value_of_the_same_name_in_that_task_only()
+  {
+    var template = await CreateAsync(new
+    {
+      name = UniqueName("override"),
+      definition = Definition(
+        new { key = "build", command = "true", timeoutSeconds = 10 },
+        new { key = "ship", command = "true", timeoutSeconds = 10, @params = new Dictionary<string, string> { ["env"] = "staging", ["region"] = "eu" } }),
+      @params = new object[] { new { name = "env", required = true } },
+    });
+    Assert.Equal(new Dictionary<string, string> { ["env"] = "staging", ["region"] = "eu" }, template.Version.Definition.Tasks[1].Params);
+
+    using var created = await Client.PostAsJsonAsync($"/api/templates/{template.Id}/runs",
+      new { @params = new Dictionary<string, string> { ["env"] = "prod" } }, Ct);
+    Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    var run = (await created.Content.ReadFromJsonAsync<RunHttpResponse>(Ct))!;
+
+    var build = await Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{run.Tasks.Single(task => task.Key == "build").JobId}", Ct);
+    var ship = await Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{run.Tasks.Single(task => task.Key == "ship").JobId}", Ct);
+    Assert.Equal(new Dictionary<string, string> { ["env"] = "prod" }, build!.Params);
+    Assert.Equal(new Dictionary<string, string> { ["env"] = "staging", ["region"] = "eu" }, ship!.Params);
+    Assert.Equal(new Dictionary<string, string> { ["env"] = "prod" }, run.Params);
+  }
+
+  [Fact]
   public async Task Template_trigger_runs_the_latest_version_and_keeps_the_template_from_being_deleted()
   {
     var template = await CreateDeployAsync();

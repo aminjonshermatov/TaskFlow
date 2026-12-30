@@ -10,6 +10,7 @@ import {
   jobSpecServerErrors,
   parseLocalDateTime,
   serverFieldMessage,
+  specFromRequest,
   sameTerms,
   specToDraft,
   termsOf,
@@ -42,6 +43,47 @@ function errorKinds(value: JobSpecDraft): Record<string, string[]> {
 }
 
 describe('job spec', () => {
+  it('sends params as an object and reads them back from a request and a job', () => {
+    const spec = draftToSpec(
+      draft({
+        params: [
+          { name: ' env ', value: 'prod; echo x' },
+          { name: 'tag', value: '' },
+        ],
+      }),
+    );
+
+    expect(toSubmitRequest(spec).params).toEqual({ env: 'prod; echo x', tag: '' });
+    expect(toSubmitRequest(draftToSpec(draft())).params).toBeUndefined();
+    expect(
+      specFromRequest({ command: 'true', timeoutSeconds: 5, params: { b: '2', a: '1' } }).params,
+    ).toEqual([
+      { name: 'a', value: '1' },
+      { name: 'b', value: '2' },
+    ]);
+    expect(specToDraft(spec).params).toEqual([
+      { name: 'env', value: 'prod; echo x' },
+      { name: 'tag', value: '' },
+    ]);
+  });
+
+  it('checks param names, values and duplicates', () => {
+    const spec = formOf(
+      draft({
+        params: [
+          { name: 'Bad-Name', value: 'x' },
+          { name: 'env', value: 'v'.repeat(1001) },
+          { name: 'env', value: 'y' },
+        ],
+      }),
+    );
+
+    const kinds = spec()
+      .errorSummary()
+      .map((error) => error.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['paramName', 'paramValue', 'paramsDuplicate']));
+  });
+
   it('turns at-most-once into a single attempt without retries', () => {
     const spec = draftToSpec(draft({ maxAttempts: 7, backoffSeconds: 30 }));
 
@@ -229,6 +271,7 @@ describe('job spec', () => {
       startAt: '2027-01-15T10:00:00Z',
       timeoutSeconds: 90,
       retry: { maxAttempts: 3, retryOn: ['lost' as const], backoffSeconds: 5 },
+      params: { region: 'eu', env: 'prod' },
     };
     const before = Date.parse('2027-01-15T09:59:59Z');
     const after = Date.parse('2027-01-15T10:00:00Z');
@@ -238,6 +281,10 @@ describe('job spec', () => {
       startAt: '2027-01-15T10:00:00Z',
       inputs: [],
       outputs: [],
+      params: [
+        { name: 'env', value: 'prod' },
+        { name: 'region', value: 'eu' },
+      ],
     });
     expect(cloneSpec(job, after).startAt).toBeNull();
     expect(cloneSpec(job, before).retry.retryOn).not.toBe(job.retry.retryOn);

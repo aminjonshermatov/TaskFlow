@@ -166,11 +166,23 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       UpdatedAt = now,
       RunId = run.CorrelationId,
       TaskKey = task.Key,
-      Params = new Dictionary<string, string>(run.Params, StringComparer.Ordinal),
+      Params = MergeParams(run.Params, task.Job.Params),
       TriggerRule = task.TriggerRule,
       Inputs = [.. inputs.Select((input, ordinal) => new JobInput { JobId = jobId, Ordinal = ordinal, ResourceId = input.ResourceId, Path = input.Path })],
       Outputs = [.. (task.Job.Outputs ?? []).Select(output => new JobOutput { Name = output.Name, Path = output.Path })],
     };
+  }
+
+  private static Dictionary<string, string> MergeParams(
+    IReadOnlyDictionary<string, string> template,
+    IReadOnlyDictionary<string, string>? task)
+  {
+    var merged = new Dictionary<string, string>(template, StringComparer.Ordinal);
+    foreach (var (name, value) in task ?? new Dictionary<string, string>())
+    {
+      merged[name] = value;
+    }
+    return merged;
   }
 
   private static async Task<SubmitRunResult> InsertOrReplayAsync(

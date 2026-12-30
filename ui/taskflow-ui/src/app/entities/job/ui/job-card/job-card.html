@@ -118,7 +118,7 @@
   @if (store.params().length > 0) {
     <section class="tf-job-card__params" [attr.aria-labelledby]="id + '-params'">
       <h3 class="tf-job-card__params-title" [id]="id + '-params'" i18n="@@jobCard.params">
-        Параметры шаблона
+        Параметры
       </h3>
       <dl class="tf-job-card__params-list">
         @for (param of store.params(); track param.name) {

@@ -54,3 +54,7 @@ export function paramDefaults(params: readonly TemplateParam[]): Record<string, 
     params.flatMap((param) => (param.default == null ? [] : [[param.name, param.default]])),
   );
 }
+
+export function overriddenIn(tasks: readonly TemplateTask[], name: string): readonly string[] {
+  return tasks.filter((task) => Object.hasOwn(task.params ?? {}, name)).map((task) => task.key);
+}

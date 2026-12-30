@@ -34,7 +34,8 @@ public static class RunFingerprint
         ParentOutputsMode: task.ParentOutputs is { ValueKind: JsonValueKind.String } mode ? mode.GetString() : null,
         ParentOutputsList: task.ParentOutputs is { ValueKind: JsonValueKind.Array } list
           ? [.. list.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String ? item.GetString() ?? "" : item.GetRawText())]
-          : null))]);
+          : null,
+        Params: task.Params is null ? null : Jobs.Http.RequestFingerprint.ParamsV4(task.Params)))]);
 
     return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonical, RunFingerprintJsonContext.Default.RunFingerprintV1));
   }
@@ -60,7 +61,9 @@ internal sealed record RunTaskFingerprintV1(
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
   string? ParentOutputsMode = null,
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-  string[]? ParentOutputsList = null);
+  string[]? ParentOutputsList = null,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  string[][]? Params = null);
 
 internal sealed record RunInputFingerprintV1(Guid ResourceId, string? Path);
 

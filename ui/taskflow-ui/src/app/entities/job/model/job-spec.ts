@@ -63,6 +63,20 @@ export interface JobOutputSpec {
   readonly path: string;
 }
 
+export interface JobParamSpec {
+  readonly name: string;
+  readonly value: string;
+}
+
+export interface JobParamDraft {
+  name: string;
+  value: string;
+}
+
+export const PARAM_NAME_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
+export const MAX_PARAMS = 32;
+export const PARAM_VALUE_MAX = 1000;
+
 export interface JobSpec {
   readonly command: string;
   readonly name: string | null;
@@ -73,6 +87,7 @@ export interface JobSpec {
   readonly retry: JobRetry;
   readonly inputs: readonly JobInputSpec[];
   readonly outputs: readonly JobOutputSpec[];
+  readonly params: readonly JobParamSpec[];
 }
 
 export interface JobInputDraft {
@@ -104,6 +119,7 @@ export interface JobSpecDraft {
   backoffSeconds: number;
   inputs: JobInputDraft[];
   outputs: JobOutputDraft[];
+  params: JobParamDraft[];
 }
 
 export function defaultJobSpecDraft(command = ''): JobSpecDraft {
@@ -121,6 +137,7 @@ export function defaultJobSpecDraft(command = ''): JobSpecDraft {
     backoffSeconds: 10,
     inputs: [],
     outputs: [],
+    params: [],
   };
 }
 
@@ -189,6 +206,7 @@ export function draftToSpec(draft: JobSpecDraft): JobSpec {
       name: output.name.trim(),
       path: output.path.trim(),
     })),
+    params: draft.params.map((param) => ({ name: param.name.trim(), value: param.value })),
   };
 }
 
@@ -203,6 +221,7 @@ export type ClonableJob = Pick<
   | 'retry'
   | 'inputs'
   | 'outputs'
+  | 'params'
 >;
 
 export function cloneSpec(job: ClonableJob, now: number): JobSpec {
@@ -231,7 +250,16 @@ export function cloneSpec(job: ClonableJob, now: number): JobSpec {
         : [],
     ),
     outputs: (job.outputs ?? []).map((output) => ({ name: output.name, path: output.path })),
+    params: paramsOf(job.params),
   };
+}
+
+export function paramsOf(
+  params: Readonly<Record<string, string>> | null | undefined,
+): JobParamSpec[] {
+  return Object.entries(params ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, value]) => ({ name, value }));
 }
 
 export function specFromRequest(request: SubmitJobHttpRequest): JobSpec {
@@ -254,6 +282,7 @@ export function specFromRequest(request: SubmitJobHttpRequest): JobSpec {
       path: input.path ?? null,
     })),
     outputs: (request.outputs ?? []).map((output) => ({ name: output.name, path: output.path })),
+    params: paramsOf(request.params),
   };
 }
 
@@ -286,6 +315,7 @@ export function specToDraft(spec: JobSpec): JobSpecDraft {
       uploadId: null,
     })),
     outputs: spec.outputs.map((output) => ({ ...output })),
+    params: spec.params.map((param) => ({ ...param })),
   };
 }
 
@@ -313,6 +343,9 @@ export function toSubmitRequest(spec: JobSpec): SubmitJobHttpRequest {
     ...(spec.outputs.length === 0
       ? {}
       : { outputs: spec.outputs.map((output) => ({ ...output })) }),
+    ...(spec.params.length === 0
+      ? {}
+      : { params: Object.fromEntries(spec.params.map((param) => [param.name, param.value])) }),
   };
 }
 
@@ -382,6 +415,42 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
       : {
           kind: 'inputsConflict',
           message: $localize`:@@jobSpec.inputs.conflict:Два входа кладут ${clash}:path: в рабочий каталог — или один как файл, а другой как папку. Задайте одному из них другой путь.`,
+        };
+  });
+
+  applyEach(spec.params, (param) => {
+    validate(param.name, ({ value }) =>
+      PARAM_NAME_PATTERN.test(value().trim())
+        ? undefined
+        : {
+            kind: 'paramName',
+            message: $localize`:@@jobSpec.param.name:Имя — строчные латинские буквы, цифры и «_», с буквы, до 32 символов.`,
+          },
+    );
+    validate(param.value, ({ value }) =>
+      value().length <= PARAM_VALUE_MAX && !value().includes('\0')
+        ? undefined
+        : {
+            kind: 'paramValue',
+            message: $localize`:@@jobSpec.param.value:Значение — до ${PARAM_VALUE_MAX}:max: символов.`,
+          },
+    );
+  });
+  validate(spec.params, ({ value }) => {
+    const params = value();
+    if (params.length > MAX_PARAMS) {
+      return {
+        kind: 'tooManyParams',
+        message: $localize`:@@jobSpec.params.tooMany:Не больше ${MAX_PARAMS}:max: параметров.`,
+      };
+    }
+    const names = params.map((param) => param.name.trim());
+    const duplicate = names.find((name, index) => name !== '' && names.indexOf(name) !== index);
+    return duplicate === undefined
+      ? undefined
+      : {
+          kind: 'paramsDuplicate',
+          message: $localize`:@@jobSpec.params.duplicate:Два параметра с именем ${duplicate}:name:.`,
         };
   });
 
