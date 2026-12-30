@@ -515,7 +515,7 @@
     "editor.edgeWaits": "waits for",
     "editor.removeEdge": " Delete dependency ",
     "editor.paramsTitle": "Parameters",
-    "editor.paramsHint": " Values reach task commands as environment variables, e.g. “\"$TASKFLOW_PARAM_branch\"”. They are never put into the command text. ",
+    "editor.paramsHint": " Values reach task commands as environment variables, e.g. \"$TASKFLOW_PARAM_branch\". They are never put into the command text. ",
     "editor.param.nameLabel": "Name",
     "editor.param.description": "Description",
     "editor.param.required": "required",
@@ -570,6 +570,9 @@
     "editor.newPageTitle": "New template",
     "editor.editPageTitle": "Template editor",
     "template.pageTitle": "Template",
-    "editor.dependsOn": "Depends on"
+    "editor.dependsOn": "Depends on",
+    "editor.copySuffix": " (copy)",
+    "editor.copyTitle": "Copy of “{$INTERPOLATION}” v{$INTERPOLATION_1}",
+    "template.copy": "Copy"
   }
 }

@@ -100,6 +100,8 @@ type Gesture =
         <g
           class="tf-editor-canvas__edge"
           [class.tf-editor-canvas__edge--selected]="isEdgeSelected(edge.parent, edge.child)"
+          [class.tf-editor-canvas__edge--active]="edgeTone(edge.parent, edge.child) === 'active'"
+          [class.tf-editor-canvas__edge--dim]="edgeTone(edge.parent, edge.child) === 'dim'"
           (pointerdown)="$event.stopPropagation()"
           (click)="selectEdge(edge.parent, edge.child)"
         >
@@ -131,6 +133,8 @@ type Gesture =
           [attr.aria-label]="task.key()"
           [attr.aria-pressed]="isSelected(task.id)"
           (pointerdown)="startDrag($event, task)"
+          (pointerenter)="hovered.set(task.id)"
+          (pointerleave)="hovered.set(null)"
           (keydown)="keyOnNode($event, task)"
         >
           <rect class="tf-editor-canvas__box" [attr.width]="width" [attr.height]="height" rx="8" />
@@ -155,7 +159,7 @@ type Gesture =
     :host {
       display: block;
       position: relative;
-      min-height: 24rem;
+      min-height: 16rem;
       border: 1px solid var(--mat-sys-outline-variant);
       border-radius: 12px;
       background:
@@ -197,6 +201,27 @@ type Gesture =
     .tf-editor-canvas__pending,
     .tf-editor-canvas__problem {
       pointer-events: none;
+    }
+
+    .tf-editor-canvas__edge-line {
+      transition:
+        opacity 120ms ease-out,
+        stroke 120ms ease-out;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .tf-editor-canvas__edge-line {
+        transition: none;
+      }
+    }
+
+    .tf-editor-canvas__edge--active .tf-editor-canvas__edge-line {
+      stroke: var(--mat-sys-primary);
+      stroke-width: 2;
+    }
+
+    .tf-editor-canvas__edge--dim .tf-editor-canvas__edge-line {
+      opacity: 0.35;
     }
 
     .tf-editor-canvas__edge--selected .tf-editor-canvas__edge-line {
@@ -297,33 +322,81 @@ export class EditorCanvas {
     return `${String(box.x)} ${String(box.y)} ${String(box.width)} ${String(box.height)}`;
   });
 
-  private readonly paths = new Map<string, Signal<string>>();
+  protected readonly hovered = signal<string | null>(null);
+  private readonly active = computed(() => {
+    const hovered = this.hovered();
+    if (hovered !== null) {
+      return hovered;
+    }
+    const selection = this.selection();
+    return selection?.kind === 'task' ? selection.id : null;
+  });
 
   protected readonly edgeViews = computed(() => {
     const byId = new Map(this.tasks().map((task) => [task.id, task]));
-    const live = new Set<string>();
-    const views = this.edges().flatMap((edge) => {
+    const edges = this.edges().filter((edge) => byId.has(edge.parent) && byId.has(edge.child));
+    const sameOrder = (a: readonly string[], b: readonly string[]): boolean =>
+      a.length === b.length && a.every((id, index) => id === b[index]);
+    const orderBy = (ids: readonly string[]): Signal<readonly string[]> =>
+      computed(
+        () =>
+          [...ids].sort(
+            (left, right) =>
+              (byId.get(left)?.position().y ?? 0) - (byId.get(right)?.position().y ?? 0) ||
+              left.localeCompare(right),
+          ),
+        { equal: sameOrder },
+      );
+    const outgoing = new Map<string, Signal<readonly string[]>>();
+    const incoming = new Map<string, Signal<readonly string[]>>();
+    for (const task of byId.keys()) {
+      outgoing.set(
+        task,
+        orderBy(edges.filter((edge) => edge.parent === task).map((edge) => edge.child)),
+      );
+      incoming.set(
+        task,
+        orderBy(edges.filter((edge) => edge.child === task).map((edge) => edge.parent)),
+      );
+    }
+    return edges.map((edge) => {
       const parent = byId.get(edge.parent);
       const child = byId.get(edge.child);
-      if (parent === undefined || child === undefined) {
-        return [];
-      }
-      const id = `${edge.parent}>${edge.child}`;
-      live.add(id);
-      let path = this.paths.get(id);
-      if (path === undefined) {
-        path = computed(() => edgePath(parent.position(), child.position()));
-        this.paths.set(id, path);
-      }
-      return [{ id, parent: edge.parent, child: edge.child, path }];
+      const out = outgoing.get(edge.parent);
+      const into = incoming.get(edge.child);
+      return {
+        id: `${edge.parent}>${edge.child}`,
+        parent: edge.parent,
+        child: edge.child,
+        path: computed(() => {
+          if (
+            parent === undefined ||
+            child === undefined ||
+            out === undefined ||
+            into === undefined
+          ) {
+            return '';
+          }
+          const siblings = out();
+          const coParents = into();
+          return edgePath(
+            parent.position(),
+            child.position(),
+            { index: siblings.indexOf(edge.child), count: siblings.length },
+            { index: coParents.indexOf(edge.parent), count: coParents.length },
+          );
+        }),
+      };
     });
-    for (const id of this.paths.keys()) {
-      if (!live.has(id)) {
-        this.paths.delete(id);
-      }
-    }
-    return views;
   });
+
+  protected edgeTone(parent: string, child: string): 'active' | 'dim' | null {
+    const active = this.active();
+    if (active === null) {
+      return null;
+    }
+    return active === parent || active === child ? 'active' : 'dim';
+  }
 
   protected isEdgeSelected(parent: string, child: string): boolean {
     const selection = this.selection();

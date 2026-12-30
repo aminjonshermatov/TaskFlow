@@ -40,6 +40,14 @@
     }
     <a
       matButton="outlined"
+      class="tf-template__copy"
+      routerLink="/templates/new"
+      [queryParams]="{ from: template.id, version: store.version()?.version }"
+      i18n="@@template.copy"
+      >Копировать</a
+    >
+    <a
+      matButton="outlined"
       class="tf-template__schedule"
       routerLink="/schedules/new"
       [queryParams]="{ template: template.id }"

@@ -1,3 +1,10 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 64px - 3rem);
+  min-height: 32rem;
+}
+
 .tf-editor__header {
   display: flex;
   flex-direction: column;
@@ -65,22 +72,24 @@
 
 .tf-editor__body {
   display: grid;
+  flex: 1 1 auto;
   grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem);
   gap: 1rem;
-  min-height: 36rem;
+  min-height: 0;
 }
 
 .tf-editor__canvas {
   height: 100%;
-  min-height: 36rem;
+  min-height: 0;
 }
 
 .tf-editor__panel {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  max-height: 80vh;
+  min-height: 0;
   overflow: auto;
+  padding-right: 0.25rem;
 }
 
 .tf-editor__title {
@@ -118,8 +127,16 @@
 }
 
 @media (width < 900px) {
+  :host {
+    height: auto;
+  }
+
   .tf-editor__body {
     grid-template-columns: 1fr;
+  }
+
+  .tf-editor__canvas {
+    height: 28rem;
   }
 }
 

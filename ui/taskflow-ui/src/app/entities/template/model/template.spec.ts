@@ -1,4 +1,4 @@
-import { NODE_HEIGHT, NODE_WIDTH } from '@entities/run/model/run-layout';
+import { NODE_HEIGHT, NODE_WIDTH, edgeSlots, slotY } from '@entities/run/model/run-layout';
 import { type TemplateVersion, hasFullLayout, paramDefaults, versionLayout } from './template';
 
 function version(layout: TemplateVersion['layout']): TemplateVersion {
@@ -28,13 +28,31 @@ describe('template model', () => {
       ['id-build', 16, 16],
       ['id-test', 256, 96],
     ]);
-    expect(layout?.edges).toEqual([
-      {
-        id: 'id-build>id-test',
-        path: `M${String(16 + NODE_WIDTH)} ${String(16 + NODE_HEIGHT / 2)} L224 ${String(16 + NODE_HEIGHT / 2)} L224 ${String(96 + NODE_HEIGHT / 2)} L256 ${String(96 + NODE_HEIGHT / 2)}`,
-      },
-    ]);
+    expect(layout?.edges.map((edge) => edge.id)).toEqual(['id-build>id-test']);
+    expect(
+      layout?.edges[0]?.path.startsWith(
+        `M${String(16 + NODE_WIDTH)} ${String(16 + NODE_HEIGHT / 2)} C`,
+      ),
+    ).toBe(true);
+
     expect(layout?.width).toBe(256 + NODE_WIDTH + 16);
+  });
+
+  it('spreads the edges of one parent along its side in the order of their children', () => {
+    const slots = edgeSlots(
+      [
+        ['a', 'low'],
+        ['a', 'high'],
+        ['b', 'low'],
+      ],
+      (id) => ({ a: 0, b: 100, low: 200, high: -50 })[id] ?? 0,
+    );
+
+    expect(slots.get('a>high')?.out).toEqual({ index: 0, count: 2 });
+    expect(slots.get('a>low')?.out).toEqual({ index: 1, count: 2 });
+    expect(slots.get('a>low')?.into).toEqual({ index: 0, count: 2 });
+    expect(slots.get('b>low')?.into).toEqual({ index: 1, count: 2 });
+    expect(slotY(0, 0, 2)).not.toBe(slotY(0, 1, 2));
   });
 
   it('falls back to automatic layout when a task has no position', () => {

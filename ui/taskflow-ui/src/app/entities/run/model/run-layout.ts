@@ -99,24 +99,60 @@ export interface PlacedNode {
   readonly y: number;
 }
 
-export function edgePath(from: LayoutPoint, to: LayoutPoint): string {
-  const start = { x: from.x + NODE_WIDTH, y: from.y + NODE_HEIGHT / 2 };
-  const end = { x: to.x, y: to.y + NODE_HEIGHT / 2 };
-  if (end.x - start.x >= 2 * POSITION_PADDING) {
-    const middle = (start.x + end.x) / 2;
-    return pathOf([start, { x: middle, y: start.y }, { x: middle, y: end.y }, end]);
+const SLOT_MARGIN = 8;
+const MIN_PULL = 40;
+
+export function slotY(top: number, index: number, count: number): number {
+  if (count <= 1) {
+    return top + NODE_HEIGHT / 2;
   }
-  const out = start.x + POSITION_PADDING;
-  const back = end.x - POSITION_PADDING;
-  const between = (start.y + end.y) / 2;
-  return pathOf([
-    start,
-    { x: out, y: start.y },
-    { x: out, y: between },
-    { x: back, y: between },
-    { x: back, y: end.y },
-    end,
-  ]);
+  const span = NODE_HEIGHT - 2 * SLOT_MARGIN;
+  return top + SLOT_MARGIN + (span * index) / (count - 1);
+}
+
+export function edgePath(
+  from: LayoutPoint,
+  to: LayoutPoint,
+  out: { readonly index: number; readonly count: number } = { index: 0, count: 1 },
+  into: { readonly index: number; readonly count: number } = { index: 0, count: 1 },
+): string {
+  const start = { x: from.x + NODE_WIDTH, y: slotY(from.y, out.index, out.count) };
+  const end = { x: to.x, y: slotY(to.y, into.index, into.count) };
+  const pull = Math.max(MIN_PULL, Math.abs(end.x - start.x) / 2);
+  return `M${String(start.x)} ${String(start.y)} C${String(start.x + pull)} ${String(start.y)} ${String(end.x - pull)} ${String(end.y)} ${String(end.x)} ${String(end.y)}`;
+}
+
+export function edgeSlots(
+  edges: readonly (readonly [string, string])[],
+  yOf: (id: string) => number,
+): ReadonlyMap<
+  string,
+  {
+    readonly out: { index: number; count: number };
+    readonly into: { index: number; count: number };
+  }
+> {
+  const outgoing = new Map<string, string[]>();
+  const incoming = new Map<string, string[]>();
+  for (const [parent, child] of edges) {
+    outgoing.set(parent, [...(outgoing.get(parent) ?? []), child]);
+    incoming.set(child, [...(incoming.get(child) ?? []), parent]);
+  }
+  const order = (ids: readonly string[]): string[] =>
+    [...ids].sort((a, b) => yOf(a) - yOf(b) || a.localeCompare(b));
+  const slots = new Map<
+    string,
+    { out: { index: number; count: number }; into: { index: number; count: number } }
+  >();
+  for (const [parent, child] of edges) {
+    const siblings = order(outgoing.get(parent) ?? []);
+    const coParents = order(incoming.get(child) ?? []);
+    slots.set(`${parent}>${child}`, {
+      out: { index: siblings.indexOf(child), count: siblings.length },
+      into: { index: coParents.indexOf(parent), count: coParents.length },
+    });
+  }
+  return slots;
 }
 
 export function layoutFromPositions(
@@ -127,12 +163,15 @@ export function layoutFromPositions(
   const minY = Math.min(0, ...nodes.map((node) => node.y - POSITION_PADDING));
   const placed = nodes.map((node) => ({ jobId: node.id, x: node.x - minX, y: node.y - minY }));
   const byId = new Map(placed.map((node) => [node.jobId, node]));
+  const slots = edgeSlots(edges, (id) => byId.get(id)?.y ?? 0);
   const layoutEdges = edges.flatMap(([source, target]) => {
     const from = byId.get(source);
     const to = byId.get(target);
+    const id = `${source}>${target}`;
+    const slot = slots.get(id);
     return from === undefined || to === undefined
       ? []
-      : [{ id: `${source}>${target}`, path: edgePath(from, to) }];
+      : [{ id, path: edgePath(from, to, slot?.out, slot?.into) }];
   });
   return {
     width: Math.max(0, ...placed.map((node) => node.x + NODE_WIDTH)) + POSITION_PADDING,

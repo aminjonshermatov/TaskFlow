@@ -13,6 +13,10 @@
         <ng-container i18n="@@editor.editTitle"
           >Новая версия «{{ template.name }}» (сейчас v{{ template.latestVersion }})</ng-container
         >
+      } @else if (state.copyOf; as source) {
+        <ng-container i18n="@@editor.copyTitle"
+          >Копия «{{ source.name }}» v{{ source.version.version }}</ng-container
+        >
       } @else {
         <ng-container i18n="@@editor.newTitle">Новый шаблон</ng-container>
       }

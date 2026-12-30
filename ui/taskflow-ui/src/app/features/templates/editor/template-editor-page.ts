@@ -1,4 +1,13 @@
-import { Component, Injector, computed, inject, input, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  Injector,
+  computed,
+  inject,
+  input,
+  numberAttribute,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
 import { Router, RouterLink } from '@angular/router';
@@ -6,6 +15,7 @@ import { Api } from '@core/api/generated/api';
 import { createTemplate } from '@core/api/generated/fn/templates/create-template';
 import { createTemplateVersion } from '@core/api/generated/fn/templates/create-template-version';
 import { getTemplate } from '@core/api/generated/fn/templates/get-template';
+import { getTemplateVersion } from '@core/api/generated/fn/templates/get-template-version';
 import { CONFIRM } from '@core/browser/confirm';
 import { ApiError, toUserError } from '@core/http/api-error';
 import { SHOWS_OWN_ERRORS } from '@core/http/request-options';
@@ -63,10 +73,18 @@ export const RULE_OPTIONS: readonly TriggerRule[] = [
 
 type Loaded =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly template: Template | null }
+  | { readonly kind: 'ready'; readonly template: Template | null; readonly copyOf: Template | null }
   | { readonly kind: 'failed'; readonly error: UserError };
 
 const CONFLICT = 409;
+
+export const COPY_SUFFIX = $localize`:@@editor.copySuffix: (копия)`;
+
+interface EditorSource {
+  readonly id: string | undefined;
+  readonly from: string | undefined;
+  readonly version: number | undefined;
+}
 
 @Component({
   selector: 'tf-template-editor-page',
@@ -77,6 +95,11 @@ const CONFLICT = 409;
 })
 export default class TemplateEditorPage {
   readonly id = input<string>();
+  readonly from = input<string>();
+  readonly version = input<number | undefined, unknown>(undefined, {
+    transform: (value: unknown) =>
+      value === undefined || value === null || value === '' ? undefined : numberAttribute(value),
+  });
 
   private readonly api = inject(Api);
   private readonly router = inject(Router);
@@ -110,7 +133,12 @@ export default class TemplateEditorPage {
   protected readonly checked = signal(false);
 
   protected readonly loaded = toSignal(
-    toObservable(this.id).pipe(switchMap((id) => this.load(id))),
+    toObservable(
+      computed(
+        (): EditorSource => ({ id: this.id(), from: this.from(), version: this.version() }),
+        { equal: (a, b) => a.id === b.id && a.from === b.from && a.version === b.version },
+      ),
+    ).pipe(switchMap((source) => this.load(source))),
     { initialValue: { kind: 'loading' } satisfies Loaded },
   );
 
@@ -463,26 +491,56 @@ export default class TemplateEditorPage {
     this.failure.set(toUserError(error));
   }
 
-  private load(id: string | undefined): Observable<Loaded> {
-    const request: Observable<Template | null> =
-      id === undefined || id === ''
-        ? of(null)
-        : this.api.invoke(getTemplate, { templateId: id }, SHOWS_OWN_ERRORS);
+  private load(source: EditorSource): Observable<Loaded> {
+    const request: Observable<{
+      readonly template: Template | null;
+      readonly copy: Template | null;
+    }> =
+      source.id !== undefined && source.id !== ''
+        ? this.api
+            .invoke(getTemplate, { templateId: source.id }, SHOWS_OWN_ERRORS)
+            .pipe(map((template) => ({ template, copy: null })))
+        : source.from !== undefined && source.from !== ''
+          ? this.copyOf(source.from, source.version).pipe(map((copy) => ({ template: null, copy })))
+          : of({ template: null, copy: null });
     return request.pipe(
-      map((template): Loaded => {
-        const graph = fromVersion(this.injector, template?.version ?? null);
+      map(({ template, copy }): Loaded => {
+        const origin = template ?? copy;
+        const graph = fromVersion(this.injector, origin?.version ?? null);
         this.tasks.set(graph.tasks);
         this.edges.set(graph.edges);
-        this.params.set(paramsFromVersion(template?.version.params ?? []));
-        this.name.set(template?.name ?? '');
-        this.description.set(template?.description ?? '');
+        this.params.set(paramsFromVersion(origin?.version.params ?? []));
+        this.name.set(template?.name ?? (copy === null ? '' : copyName(copy.name)));
+        this.description.set(origin?.description ?? '');
         this.templateId = template?.id ?? null;
         this.baseVersion = template?.latestVersion ?? 0;
         this.initial = this.snapshot();
-        return { kind: 'ready', template };
+        return { kind: 'ready', template, copyOf: copy };
       }),
       startWith<Loaded>({ kind: 'loading' }),
       catchError((error: unknown) => of<Loaded>({ kind: 'failed', error: toUserError(error) })),
     );
   }
+
+  private copyOf(templateId: string, version: number | undefined): Observable<Template> {
+    const template = this.api.invoke(getTemplate, { templateId }, SHOWS_OWN_ERRORS);
+    return version === undefined
+      ? template
+      : template.pipe(
+          switchMap((latest) =>
+            version === latest.latestVersion
+              ? of(latest)
+              : this.api
+                  .invoke(getTemplateVersion, { templateId, version }, SHOWS_OWN_ERRORS)
+                  .pipe(map((stored) => ({ ...latest, version: stored }))),
+          ),
+        );
+  }
+}
+
+export function copyName(name: string): string {
+  const suffix = COPY_SUFFIX;
+  return name.length + suffix.length <= TEMPLATE_NAME_MAX
+    ? `${name}${suffix}`
+    : `${name.slice(0, TEMPLATE_NAME_MAX - suffix.length)}${suffix}`;
 }

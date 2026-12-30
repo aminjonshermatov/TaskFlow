@@ -16,7 +16,7 @@ import {
   EDITOR_SETTINGS_STORAGE,
 } from '@shared/ui/code-editor/editor-settings';
 import { EditorCanvas } from './editor-canvas';
-import { EDITOR_MESSAGES } from './template-editor-page';
+import { COPY_SUFFIX, EDITOR_MESSAGES } from './template-editor-page';
 import type TemplateEditorPage from './template-editor-page';
 
 @Component({ template: '' })
@@ -184,6 +184,56 @@ describe('TemplateEditorPage', () => {
     parents()[0]?.click();
     await settle();
     expect(root().querySelectorAll('.tf-editor-canvas__edge')).toHaveLength(0);
+  });
+
+  it('opens a copy of a version as a new template', async () => {
+    const { root, settle, click } = await open(`/templates/new?from=${TEMPLATE.id}&version=1`);
+    backend.expectOne(`/api/templates/${TEMPLATE.id}`).flush(TEMPLATE);
+    await settle();
+    backend.expectOne(`/api/templates/${TEMPLATE.id}/versions/1`).flush({
+      ...TEMPLATE.version,
+      version: 1,
+      definition: { tasks: [{ key: 'old', command: 'echo v1', timeoutSeconds: 10 }] },
+      layout: {},
+    });
+    await settle();
+
+    expect(root().querySelector<HTMLInputElement>('.tf-editor__name')?.value).toBe(
+      `deploy${COPY_SUFFIX}`,
+    );
+    expect(nodes(root()).map((node) => node.getAttribute('aria-label'))).toEqual(['old']);
+    await click('.tf-editor__save');
+    const create = backend.expectOne({ method: 'POST', url: '/api/templates' });
+    expect(create.request.body).toMatchObject({
+      name: `deploy${COPY_SUFFIX}`,
+      params: [{ name: 'env', required: true }],
+    });
+    backend.match(() => true);
+  });
+
+  it('highlights the edges of the hovered node and dims the rest', async () => {
+    const { root, settle, canvas, click } = await open('/templates/new');
+    await settle();
+    await click('.tf-editor__add');
+    await click('.tf-editor__add');
+    const [a, b, c] = nodes(root()).map((node) => node.getAttribute('data-task') ?? '');
+    canvas().connect.emit({ parent: a ?? '', child: b ?? '' });
+    canvas().connect.emit({ parent: b ?? '', child: c ?? '' });
+    canvas().choose.emit(null);
+    await settle();
+
+    nodes(root())[0]?.dispatchEvent(new PointerEvent('pointerenter'));
+    await settle();
+
+    const edges = [...root().querySelectorAll('.tf-editor-canvas__edge')];
+    expect(edges.map((edge) => edge.classList.contains('tf-editor-canvas__edge--active'))).toEqual([
+      true,
+      false,
+    ]);
+    expect(edges.map((edge) => edge.classList.contains('tf-editor-canvas__edge--dim'))).toEqual([
+      false,
+      true,
+    ]);
   });
 
   it('does not send a graph with a bad key and selects that task', async () => {
