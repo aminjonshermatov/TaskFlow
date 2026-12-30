@@ -257,7 +257,9 @@ public sealed record JobHttpResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<JobInputHttpResponse>? Inputs = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<JobOutputHttpResponse>? Outputs = null)
+    IReadOnlyList<JobOutputHttpResponse>? Outputs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyDictionary<string, string>? Params = null)
 {
   public static readonly Expression<Func<JobState, JobHttpResponse>> Projection =
     job => new(
@@ -297,6 +299,7 @@ public sealed record JobHttpResponse(
     return FromDomain(job) with
     {
       Description = job.Description,
+      Params = job.Params,
       Attempts = [.. job.Attempts.OrderBy(attempt => attempt.Attempt).Select(JobAttemptHttpResponse.FromDomain)],
       Inputs = [.. job.Inputs.OrderBy(input => input.Ordinal).Select(input => InputOf(input, inputsById))],
       Outputs = [.. job.Outputs.Select(output => new JobOutputHttpResponse(

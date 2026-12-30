@@ -11,6 +11,7 @@ export function triggerFixture(overrides: Partial<Trigger> = {}): Trigger {
     kind: 'job',
     job: { command: 'make', timeoutSeconds: 60 },
     run: null,
+    template: null,
     nextFireAt: '2026-12-30T03:00:00Z',
     nextFires: ['2026-12-30T03:00:00Z', '2026-12-31T03:00:00Z'],
     lastJobId: null,

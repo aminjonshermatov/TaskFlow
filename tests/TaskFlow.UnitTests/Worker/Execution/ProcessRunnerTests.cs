@@ -168,6 +168,25 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   }
 
   [Fact]
+  public async Task TemplateParametersReachTheCommandAsEnvironmentVariables()
+  {
+    var sink = new CollectingOutputSink();
+    var request = NewRequest("printf '%s|' \"$TASKFLOW_PARAM_branch\" \"$TASKFLOW_PARAM_note\"; env | grep -c '^TASKFLOW_PARAM_'") with
+    {
+      Params = new Dictionary<string, string>
+      {
+        ["branch"] = "main; rm -rf /",
+        ["note"] = "it's \"quoted\" $HOME",
+        ["Bad-Name"] = "ignored",
+      },
+    };
+
+    await CreateRunner().RunAsync(request, sink, Ct);
+
+    Assert.Equal(["main; rm -rf /|it's \"quoted\" $HOME|2"], sink.Stdout);
+  }
+
+  [Fact]
   public async Task EnvironmentContainsOnlyAllowedVariables()
   {
     var sink = new CollectingOutputSink();

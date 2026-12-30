@@ -12,6 +12,7 @@ public static class TriggerKind
 {
   public const string Job = "job";
   public const string Run = "run";
+  public const string Template = "template";
 }
 
 public static class TriggerFireOutcome

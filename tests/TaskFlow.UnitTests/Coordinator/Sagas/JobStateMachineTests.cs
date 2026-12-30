@@ -48,6 +48,21 @@ public sealed class JobStateMachineTests
   }
 
   [Fact]
+  public async Task RunJob_carries_the_template_parameters_of_the_job()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Scheduled, configure: job => job.Params = new() { ["branch"] = "main", ["env"] = "prod" });
+    harness.Time.Advance(Step);
+
+    await PublishAndWaitAsync(harness, new JobDue(jobId));
+
+    var runJob = Assert.Single(SentRunJobs(harness, jobId));
+    Assert.Equal(
+      [new KeyValuePair<string, string>("branch", "main"), new KeyValuePair<string, string>("env", "prod")],
+      runJob.Params!.OrderBy(pair => pair.Key, StringComparer.Ordinal));
+  }
+
+  [Fact]
   public async Task JobStarted_in_queued_moves_to_running_and_records_worker_and_start_time()
   {
     await using var harness = await JobStateMachineHarness.StartAsync();

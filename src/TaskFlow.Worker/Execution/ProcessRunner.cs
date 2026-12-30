@@ -269,6 +269,17 @@ internal sealed partial class ProcessRunner(
     startInfo.Environment["HOME"] = workdir;
     startInfo.Environment["TASKFLOW_JOB_ID"] = request.JobId.ToString();
     startInfo.Environment["TASKFLOW_ATTEMPT"] = request.Attempt.ToString(CultureInfo.InvariantCulture);
+    foreach (var (name, value) in request.Params)
+    {
+      if (JobParams.IsValidName(name) && JobParams.IsValidValue(value))
+      {
+        startInfo.Environment[JobParams.EnvironmentPrefix + name] = value;
+      }
+      else
+      {
+        LogParamDropped(request.JobId, request.Attempt, name);
+      }
+    }
     if (request.HasInputs)
     {
       startInfo.Environment["TASKFLOW_INPUTS"] = Path.Combine(workdir, ResourceTransfers.InputsManifest);
@@ -381,6 +392,9 @@ internal sealed partial class ProcessRunner(
 
   [LoggerMessage(8, LogLevel.Information, "Job {JobId} attempt {Attempt}: still running after {Grace} grace, killing.")]
   private partial void LogGraceExpired(Guid jobId, int attempt, TimeSpan grace);
+
+  [LoggerMessage(10, LogLevel.Warning, "Job {JobId} attempt {Attempt}: parameter '{Name}' is not passed to the command, its name or value is not valid.")]
+  private partial void LogParamDropped(Guid jobId, int attempt, string name);
 
   [LoggerMessage(9, LogLevel.Warning, "Job {JobId} attempt {Attempt}: killing immediately without SIGTERM or grace.")]
   private partial void LogKilling(Guid jobId, int attempt);

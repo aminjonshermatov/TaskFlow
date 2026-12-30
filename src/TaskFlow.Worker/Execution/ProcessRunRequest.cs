@@ -14,6 +14,10 @@ internal sealed record ProcessRunRequest(
 
   public IReadOnlyList<MissingInput> Missing { get; init; } = [];
 
+  public static readonly IReadOnlyDictionary<string, string> NoParams = new Dictionary<string, string>();
+
+  public IReadOnlyDictionary<string, string> Params { get; init; } = NoParams;
+
   public bool HasInputs => Inputs.Count > 0 || Missing.Count > 0;
 
   public Func<Task>? BeforeStart { get; init; }

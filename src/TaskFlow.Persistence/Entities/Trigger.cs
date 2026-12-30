@@ -11,7 +11,7 @@ internal sealed class TriggerConfiguration : IEntityTypeConfiguration<Trigger>
   {
     builder.ToTable("triggers", table =>
     {
-      table.HasCheckConstraint("ck_triggers_kind", "kind in ('job', 'run')");
+      table.HasCheckConstraint("ck_triggers_kind", "kind in ('job', 'run', 'template')");
       table.HasCheckConstraint("ck_triggers_overlap", "overlap in ('skip', 'allow')");
     });
 
@@ -24,6 +24,7 @@ internal sealed class TriggerConfiguration : IEntityTypeConfiguration<Trigger>
     builder.Property(trigger => trigger.Overlap).HasMaxLength(8);
     builder.Property(trigger => trigger.Kind).HasMaxLength(8);
     builder.Property(trigger => trigger.Body).HasColumnType("jsonb");
+    builder.HasOne<Template>().WithMany().HasForeignKey(trigger => trigger.TemplateId).OnDelete(DeleteBehavior.Restrict);
   }
 }
 
@@ -56,6 +57,7 @@ public sealed class Trigger
   public DateTimeOffset? NextFireAt { get; set; }
   public Guid? LastJobId { get; set; }
   public Guid? LastRunId { get; set; }
+  public Guid? TemplateId { get; set; }
   public DateTimeOffset CreatedAt { get; set; }
   public DateTimeOffset UpdatedAt { get; set; }
 }
