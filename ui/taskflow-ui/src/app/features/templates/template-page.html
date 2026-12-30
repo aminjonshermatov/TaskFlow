@@ -110,6 +110,15 @@
               @if (param.description; as description) {
                 <span class="tf-template__muted"> {{ description }}</span>
               }
+              @if (overridden(param.name); as tasks) {
+                @if (tasks.length > 0) {
+                  <span
+                    class="tf-template__muted tf-template__overridden"
+                    i18n="@@template.overridden"
+                    >· задачи {{ tasks.join(', ') }} задают своё значение</span
+                  >
+                }
+              }
             </dd>
           }
         </dl>

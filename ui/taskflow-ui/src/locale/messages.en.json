@@ -469,7 +469,7 @@
     "scheduleForm.editPageTitle": "Edit schedule",
     "schedule.pageTitle": "Schedule",
     "nav.templates": "Templates",
-    "jobCard.params": " Template parameters ",
+    "jobCard.params": " Parameters ",
     "runDetails.openTemplate": "Template v{$INTERPOLATION}",
     "runDetails.params": "Template parameters",
     "scheduleForm.kind.template": "template",
@@ -577,6 +577,20 @@
     "editor.manyTitle": " Tasks selected: {$INTERPOLATION} ",
     "editor.manyHint": " Drag any of them to move all; arrow keys move the group. ",
     "editor.removeMany": " Delete selected ",
-    "editor.clearSelection": " Clear selection "
+    "editor.clearSelection": " Clear selection ",
+    "jobSpec.param.name": "A name is lowercase Latin letters, digits and “_”, starting with a letter, up to 32 characters.",
+    "jobSpec.param.value": "A value is up to {$max} characters.",
+    "jobSpec.params.tooMany": "At most {$max} parameters.",
+    "jobSpec.params.duplicate": "Two parameters named {$name}.",
+    "jobSpec.params": " Parameters ",
+    "jobSpec.param.nameLabel": "Parameter name",
+    "jobSpec.param.namePlaceholder": "name",
+    "jobSpec.param.valueLabel": "Parameter value",
+    "jobSpec.param.valuePlaceholder": "value",
+    "jobSpec.param.remove": "Remove parameter",
+    "jobSpec.params.add": "Add parameter",
+    "jobSpec.params.hint": " The command gets them as {$INTERPOLATION}<name>; values are never put into the command text. In a template task, the task's value wins over the template parameter of the same name. ",
+    "runTemplate.overridden": "Tasks {$INTERPOLATION} set their own value — this field does not apply there.",
+    "template.overridden": "· tasks {$INTERPOLATION} set their own value"
   }
 }

@@ -13,7 +13,8 @@ public sealed record SubmitJobCommand(
   string? Description = null,
   string[]? Tags = null,
   IReadOnlyList<SubmitJobInput>? Inputs = null,
-  IReadOnlyList<SubmitJobOutput>? Outputs = null);
+  IReadOnlyList<SubmitJobOutput>? Outputs = null,
+  IReadOnlyDictionary<string, string>? Params = null);
 
 public sealed record SubmitJobInput(Guid ResourceId, string? Path);
 

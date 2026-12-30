@@ -18,6 +18,7 @@ import {
   PARAM_ENV_PREFIX,
   PARAM_VALUE_MAX,
   type TemplateVersion,
+  overriddenIn,
 } from '@entities/template/model/template';
 import { ErrorText, type UserError } from '@shared/ui/error-text';
 import { type Observable, firstValueFrom } from 'rxjs';
@@ -89,6 +90,16 @@ export const RUN_TEMPLATE_MESSAGES = {
             (input)="setValue(param.name, text($event))"
           />
           <span class="tf-run-template__hint">\${{ envPrefix }}{{ param.name }}</span>
+          @if (overridden(param.name); as tasks) {
+            @if (tasks.length > 0) {
+              <span
+                class="tf-run-template__hint tf-run-template__overridden"
+                i18n="@@runTemplate.overridden"
+                >В задачах {{ tasks.join(', ') }} задано своё значение — там это поле не
+                действует.</span
+              >
+            }
+          }
           @if (errorOf(param.name); as error) {
             <span class="tf-run-template__error" role="alert">{{ error }}</span>
           }
@@ -187,6 +198,10 @@ export class RunTemplateDialog {
         Object.fromEntries(Object.entries(errors).filter(([key]) => key !== name)),
       );
     }
+  }
+
+  protected overridden(name: string): readonly string[] {
+    return overriddenIn(this.data.version.definition.tasks, name);
   }
 
   protected errorOf(name: string): string | null {

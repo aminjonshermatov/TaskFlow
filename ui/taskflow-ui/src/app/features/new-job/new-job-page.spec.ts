@@ -164,6 +164,28 @@ describe('NewJobPage', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it('sends job params from the form', async () => {
+    const { typeCommand, clickCreate, settle, query } = await open();
+    await typeCommand('echo "$TASKFLOW_PARAM_env"');
+    query('.tf-job-params-fields__add').click();
+    await settle();
+    const [name, value] = [
+      query('.tf-job-params-fields__name') as HTMLInputElement,
+      query('.tf-job-params-fields__value') as HTMLInputElement,
+    ];
+    name.value = 'env';
+    name.dispatchEvent(new Event('input'));
+    value.value = 'prod';
+    value.dispatchEvent(new Event('input'));
+    await settle();
+
+    clickCreate();
+    const request = submitRequest();
+    expect(request.request.body).toMatchObject({ params: { env: 'prod' } });
+    request.flush(jobFixture({ id: JOB_ID }), { status: 201, statusText: 'Created' });
+    await settle();
+  });
+
   it('does not send an invalid form and shows why', async () => {
     const { clickCreate, query } = await open();
 

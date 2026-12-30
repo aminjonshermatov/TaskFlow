@@ -33,10 +33,11 @@ public sealed record SubmitRunTaskHttpRequest(
   JobInputHttpRequest[]? Inputs = null,
   [property: MaxLength(ResourceLimits.MaxOutputsPerJob)]
   JobOutputHttpRequest[]? Outputs = null,
-  JsonElement? ParentOutputs = null)
+  JsonElement? ParentOutputs = null,
+  Dictionary<string, string>? Params = null)
 {
   public SubmitJobHttpRequest ToJobRequest() =>
-    new(Command, TimeoutSeconds, StartAt, Retry, Name ?? Key, Description, Tags, Inputs, Outputs);
+    new(Command, TimeoutSeconds, StartAt, Retry, Name ?? Key, Description, Tags, Inputs, Outputs, Params);
 }
 
 public sealed partial record SubmitRunHttpRequest(

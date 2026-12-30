@@ -15,7 +15,11 @@ import { Router, RouterLink } from '@angular/router';
 import { JobStatusChip } from '@entities/job/ui/job-status-chip';
 import { RunGraph } from '@entities/run/ui/run-graph';
 import { RunTaskBar } from '@entities/run/ui/run-task-bar';
-import { PARAM_ENV_PREFIX, type TemplateVersionSummary } from '@entities/template/model/template';
+import {
+  PARAM_ENV_PREFIX,
+  type TemplateVersionSummary,
+  overriddenIn,
+} from '@entities/template/model/template';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
 import { TimeTitlePipe } from '@shared/format/time-title.pipe';
 import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dialog';
@@ -115,6 +119,10 @@ export default class TemplatePage {
     if (this.document.fullscreenElement !== null) {
       this.document.exitFullscreen().catch(() => undefined);
     }
+  }
+
+  protected overridden(name: string): readonly string[] {
+    return overriddenIn(this.store.version()?.definition.tasks ?? [], name);
   }
 
   protected versionLabel(version: TemplateVersionSummary): string {

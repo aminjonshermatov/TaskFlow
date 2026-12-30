@@ -33,8 +33,34 @@ public sealed record SubmitJobHttpRequest(
   [property: MaxLength(ResourceLimits.MaxInputsPerJob)]
   JobInputHttpRequest[]? Inputs = null,
   [property: MaxLength(ResourceLimits.MaxOutputsPerJob)]
-  JobOutputHttpRequest[]? Outputs = null)
+  JobOutputHttpRequest[]? Outputs = null,
+  Dictionary<string, string>? Params = null)
 {
+  public static void ValidateParams(IReadOnlyDictionary<string, string>? parameters, Dictionary<string, string[]> errors)
+  {
+    ArgumentNullException.ThrowIfNull(errors);
+    if (parameters is null)
+    {
+      return;
+    }
+    if (parameters.Count > JobParams.MaxParams)
+    {
+      errors["Params"] = [$"At most {JobParams.MaxParams} parameters are allowed."];
+      return;
+    }
+    foreach (var (name, value) in parameters)
+    {
+      if (!JobParams.IsValidName(name))
+      {
+        errors[$"Params.{name}"] = [$"A parameter name must match [a-z][a-z0-9_]{{0,{JobParams.NameMaxLength - 1}}}."];
+      }
+      else if (!JobParams.IsValidValue(value))
+      {
+        errors[$"Params.{name}"] = [$"A value is at most {JobParams.ValueMaxLength} characters without NUL."];
+      }
+    }
+  }
+
   public static bool TryToCommand(
     SubmitJobHttpRequest request,
     [NotNullWhen(true)] out SubmitJobCommand? command,
@@ -100,6 +126,7 @@ public sealed record SubmitJobHttpRequest(
     }
 
     ValidateResources(request.Inputs, request.Outputs, errors);
+    ValidateParams(request.Params, errors);
 
     if (errors.Count > 0)
     {
@@ -119,7 +146,8 @@ public sealed record SubmitJobHttpRequest(
       Description: request.Description,
       Tags: request.Tags,
       Inputs: request.Inputs is null ? null : [.. request.Inputs.Select(input => new SubmitJobInput(input.ResourceId, input.Path))],
-      Outputs: request.Outputs is null ? null : [.. request.Outputs.Select(output => new SubmitJobOutput(output.Name, output.Path))]);
+      Outputs: request.Outputs is null ? null : [.. request.Outputs.Select(output => new SubmitJobOutput(output.Name, output.Path))],
+      Params: request.Params is null ? null : new Dictionary<string, string>(request.Params, StringComparer.Ordinal));
     return true;
   }
 
