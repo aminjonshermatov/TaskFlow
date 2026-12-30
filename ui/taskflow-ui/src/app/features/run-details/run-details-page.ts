@@ -7,6 +7,7 @@ import { Router, RouterLink } from '@angular/router';
 import { titleFromPage } from '@core/routing/app-title-strategy';
 import { shortJobId } from '@entities/job/model/job';
 import { JobCard } from '@entities/job/ui/job-card/job-card';
+import { jobParamViews, sameParams } from '@entities/job/ui/job-card/job-card.store';
 import { JobStatusChip } from '@entities/job/ui/job-status-chip';
 import { taskLinks } from '@entities/run/model/run';
 import { RunGraph } from '@entities/run/ui/run-graph';
@@ -52,6 +53,15 @@ const EXPANDED_CLASS = 'tf-run-expanded';
           {{ run.name ?? shortId(run.id) }}
         </h1>
         <tf-job-status-chip [status]="run.status" />
+        @if (run.templateId; as templateId) {
+          <a
+            class="tf-run-details__template"
+            [routerLink]="['/templates', templateId]"
+            [queryParams]="{ version: run.templateVersion }"
+            i18n="@@runDetails.openTemplate"
+            >Шаблон v{{ run.templateVersion }}</a
+          >
+        }
         @if (run.triggerId; as triggerId) {
           <a
             class="tf-run-details__trigger"
@@ -62,6 +72,17 @@ const EXPANDED_CLASS = 'tf-run-expanded';
         }
       } @else {
         <h1 class="tf-page-title" i18n="@@runDetails.title">Run</h1>
+      }
+      @if (params().length > 0) {
+        <span
+          class="tf-run-details__params"
+          i18n-title="@@runDetails.params"
+          title="Параметры шаблона"
+        >
+          @for (param of params(); track param.name) {
+            <code class="tf-mono tf-run-details__param">{{ param.name }}={{ param.value }}</code>
+          }
+        </span>
       }
       <span class="tf-run-details__spacer"></span>
       @if (store.canCancel()) {
@@ -143,6 +164,20 @@ const EXPANDED_CLASS = 'tf-run-expanded';
       margin-bottom: 1rem;
     }
 
+    .tf-run-details__params {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+    }
+
+    .tf-run-details__param {
+      padding: 0 0.375rem;
+      border-radius: 4px;
+      background: var(--mat-sys-surface-container-high);
+      font-size: 0.8125rem;
+    }
+
+    .tf-run-details__template,
     .tf-run-details__trigger {
       color: var(--mat-sys-tertiary);
       font: var(--mat-sys-label-large);
@@ -248,6 +283,9 @@ export default class RunDetailsPage {
   private readonly document = inject(DOCUMENT);
 
   protected readonly expanded = signal(false);
+  protected readonly params = computed(() => jobParamViews(this.store.run()?.params), {
+    equal: sameParams,
+  });
 
   protected readonly selected = computed(() => this.task() ?? null);
   protected readonly links = computed(() => {

@@ -1,4 +1,4 @@
-import { IdempotencyKeys } from './idempotency-keys';
+import { IdempotencyKeys } from '@core/http/idempotency-keys';
 
 describe('IdempotencyKeys', () => {
   let issued: number;

@@ -1,0 +1,242 @@
+import { Component } from '@angular/core';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { DeferBlockBehavior, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { CONFIRM } from '@core/browser/confirm';
+import { APP_CONFIG } from '@core/config/app-config';
+import { provideTaskFlowHttp } from '@core/http/provide-http';
+import { provideIcons } from '@core/icons/icons';
+import { Notifier } from '@core/notifications/notifier';
+import type { Template } from '@entities/template/model/template';
+import {
+  EDITOR_SETTINGS_EVENTS,
+  EDITOR_SETTINGS_KEY,
+  EDITOR_SETTINGS_STORAGE,
+} from '@shared/ui/code-editor/editor-settings';
+import { EditorCanvas } from './editor-canvas';
+import { EDITOR_MESSAGES } from './template-editor-page';
+import type TemplateEditorPage from './template-editor-page';
+
+@Component({ template: '' })
+class Stub {}
+
+const TEMPLATE: Template = {
+  id: '0194f3a2-0000-7000-8000-0000000000c1',
+  name: 'deploy',
+  description: null,
+  latestVersion: 2,
+  createdAt: '2026-12-30T10:00:00Z',
+  updatedAt: '2026-12-30T10:00:00Z',
+  version: {
+    version: 2,
+    createdAt: '2026-12-30T10:00:00Z',
+    note: null,
+    params: [{ name: 'env', required: true }],
+    layout: { build: { x: 0, y: 0 } },
+    definition: { tasks: [{ key: 'build', command: 'make', timeoutSeconds: 60 }] },
+  },
+};
+
+const validation = (errors: Record<string, string[]>) => ({
+  type: 'https://tools.ietf.org/html/rfc9110#section-15.5.1',
+  title: 'One or more validation errors occurred.',
+  status: 400,
+  errors,
+});
+
+describe('TemplateEditorPage', () => {
+  let backend: HttpTestingController;
+  let confirm: ReturnType<typeof vi.fn<(message: string) => boolean>>;
+  let notifier: { error: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    confirm = vi.fn<(message: string) => boolean>(() => false);
+    notifier = { error: vi.fn() };
+    const settings = new Map([[EDITOR_SETTINGS_KEY, '{"template":""}']]);
+    TestBed.configureTestingModule({
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+      providers: [
+        provideRouter(
+          [
+            { path: 'templates', loadChildren: () => import('../templates.routes') },
+            { path: 'done', component: Stub },
+          ],
+          withComponentInputBinding(),
+        ),
+        provideTaskFlowHttp(),
+        provideHttpClientTesting(),
+        provideIcons(),
+        {
+          provide: APP_CONFIG,
+          useValue: { apiBaseUrl: '', httpRetryDelaysMs: [], workersPollIntervalMs: 60_000 },
+        },
+        { provide: Notifier, useValue: notifier },
+        { provide: CONFIRM, useValue: confirm },
+        {
+          provide: EDITOR_SETTINGS_STORAGE,
+          useValue: { getItem: (key: string) => settings.get(key) ?? null, setItem: vi.fn() },
+        },
+        { provide: EDITOR_SETTINGS_EVENTS, useValue: null },
+      ],
+    });
+    backend = TestBed.inject(HttpTestingController);
+  });
+
+  async function open(url: string) {
+    const harness = await RouterTestingHarness.create(url);
+    const root = (): HTMLElement => harness.routeNativeElement ?? document.body;
+    const settle = async (): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve));
+      await harness.fixture.whenStable();
+    };
+    const canvas = (): EditorCanvas =>
+      harness.routeDebugElement?.query(By.directive(EditorCanvas))
+        .componentInstance as EditorCanvas;
+    const click = async (selector: string): Promise<void> => {
+      root().querySelector<HTMLElement>(selector)?.click();
+      await settle();
+    };
+    const type = async (selector: string, value: string): Promise<void> => {
+      const input = root().querySelector<HTMLInputElement>(selector);
+      if (input === null) {
+        throw new Error(`${selector} not found`);
+      }
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await settle();
+    };
+    const page = (): TemplateEditorPage =>
+      harness.routeDebugElement?.componentInstance as TemplateEditorPage;
+    return { harness, root, settle, canvas, click, type, page };
+  }
+
+  const nodes = (root: HTMLElement): HTMLElement[] => [
+    ...root.querySelectorAll<HTMLElement>('.tf-editor-canvas__node'),
+  ];
+
+  it('creates a template from a graph built in the editor', async () => {
+    const { root, settle, canvas, click, type } = await open('/templates/new');
+    await settle();
+    await type('.tf-editor__name', 'deploy');
+    await click('.tf-editor__add');
+    expect(nodes(root())).toHaveLength(2);
+    await type('.tf-editor__key', 'ship');
+    const [first, second] = nodes(root()).map((node) => node.getAttribute('data-task') ?? '');
+    canvas().connect.emit({ parent: first ?? '', child: second ?? '' });
+    await settle();
+    expect(root().querySelectorAll('.tf-editor-canvas__edge')).toHaveLength(1);
+    await click('.tf-editor__remove');
+    expect(root().querySelectorAll('.tf-editor-canvas__edge')).toHaveLength(0);
+    canvas().connect.emit({ parent: first ?? '', child: second ?? '' });
+    await settle();
+    canvas().choose.emit(null);
+    await settle();
+    await click('.tf-editor__add-param');
+    await type('.tf-editor__param-name', 'env');
+
+    await click('.tf-editor__save');
+    const request = backend.expectOne({ method: 'POST', url: '/api/templates' });
+    const body = request.request.body as {
+      name: string;
+      definition: { tasks: { key: string; dependsOn?: string[] }[] };
+      params: unknown[];
+      layout: Record<string, unknown>;
+    };
+    expect(body.name).toBe('deploy');
+    expect(body.definition.tasks.map((task) => [task.key, task.dependsOn ?? []])).toEqual([
+      ['task-1', []],
+      ['ship', ['task-1']],
+    ]);
+    expect(body.params).toEqual([{ name: 'env' }]);
+    expect(Object.keys(body.layout)).toEqual(['task-1', 'ship']);
+    request.flush(TEMPLATE, { status: 201, statusText: 'Created' });
+    await settle();
+    await settle();
+
+    expect(TestBed.inject(Router).url).toBe(`/templates/${TEMPLATE.id}`);
+    expect(confirm).not.toHaveBeenCalled();
+    backend.match(() => true);
+  });
+
+  it('does not send a graph with a bad key and selects that task', async () => {
+    const { root, settle, type, click } = await open('/templates/new');
+    await settle();
+    await type('.tf-editor__name', 'broken');
+    nodes(root())[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    await type('.tf-editor__key', 'Bad Key');
+
+    await click('.tf-editor__save');
+
+    backend.expectNone('/api/templates');
+    expect(nodes(root())[0]?.classList).toContain('tf-editor-canvas__node--invalid');
+    expect(root().querySelector('.tf-editor__failure')?.textContent).toContain(
+      EDITOR_MESSAGES.invalid,
+    );
+  });
+
+  it('saves a new version on the latest base and shows server errors at the task', async () => {
+    const { root, settle, click } = await open(`/templates/${TEMPLATE.id}/edit`);
+    backend.expectOne(`/api/templates/${TEMPLATE.id}`).flush(TEMPLATE);
+    await settle();
+    expect(nodes(root()).map((node) => node.getAttribute('aria-label'))).toEqual(['build']);
+
+    await click('.tf-editor__save');
+    const save = backend.expectOne({
+      method: 'POST',
+      url: `/api/templates/${TEMPLATE.id}/versions`,
+    });
+    expect(save.request.body).toMatchObject({
+      baseVersion: 2,
+      params: [{ name: 'env', required: true }],
+    });
+    save.flush(validation({ 'Definition.Tasks[0].Command': ['Command is required.'] }), {
+      status: 400,
+      statusText: 'Bad Request',
+    });
+    await settle();
+
+    expect(nodes(root())[0]?.classList).toContain('tf-editor-canvas__node--invalid');
+    expect(root().querySelector('.tf-editor__task-error')?.textContent).toContain(
+      'Command is required.',
+    );
+    expect(notifier.error).not.toHaveBeenCalled();
+  });
+
+  it('explains a stale base after another save', async () => {
+    const { root, settle, click } = await open(`/templates/${TEMPLATE.id}/edit`);
+    backend.expectOne(`/api/templates/${TEMPLATE.id}`).flush(TEMPLATE);
+    await settle();
+
+    await click('.tf-editor__save');
+    backend
+      .expectOne({ method: 'POST', url: `/api/templates/${TEMPLATE.id}/versions` })
+      .flush(
+        { title: 'The template has a newer version.', status: 409 },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await settle();
+
+    expect(root().querySelector('.tf-editor__failure')?.textContent).toContain(
+      EDITOR_MESSAGES.stale,
+    );
+  });
+
+  it('asks before leaving with unsaved changes and moves nodes with the keyboard', async () => {
+    const { root, settle, page } = await open(`/templates/${TEMPLATE.id}/edit`);
+    backend.expectOne(`/api/templates/${TEMPLATE.id}`).flush(TEMPLATE);
+    await settle();
+    expect(page().canLeave()).toBe(true);
+
+    nodes(root())[0]?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }),
+    );
+    await settle();
+
+    expect(nodes(root())[0]?.getAttribute('transform')).toBe('translate(32 0)');
+    expect(page().canLeave()).toBe(false);
+    expect(confirm).toHaveBeenCalledWith(EDITOR_MESSAGES.leave);
+  });
+});

@@ -46,6 +46,7 @@ export class JobCard {
     return error === null ? null : toUserError(error);
   });
   protected readonly status = computed(() => this.store.job()?.status ?? null);
+  protected readonly envPrefix = 'TASKFLOW_PARAM_';
   protected readonly triggerId = computed(() => this.store.job()?.triggerId ?? null);
   protected readonly runId = computed(() =>
     this.linkToRun() ? (this.store.job()?.runId ?? null) : null,

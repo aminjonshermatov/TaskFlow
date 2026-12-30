@@ -2,6 +2,7 @@ import { computed, inject } from '@angular/core';
 import { Api } from '@core/api/generated/api';
 import { cancelRun } from '@core/api/generated/fn/runs/cancel-run';
 import { getRun } from '@core/api/generated/fn/runs/get-run';
+import { getTemplateVersion } from '@core/api/generated/fn/templates/get-template-version';
 import { toUserError } from '@core/http/api-error';
 import { BACKGROUND_REQUEST, SHOWS_OWN_ERRORS } from '@core/http/request-options';
 import { JobEvents } from '@entities/job/data/job-events';
@@ -18,6 +19,7 @@ import {
   taskRules,
 } from '@entities/run/model/run';
 import { type RunLayout, layoutRequest } from '@entities/run/model/run-layout';
+import { versionLayout } from '@entities/template/model/template';
 import {
   patchState,
   signalStore,
@@ -28,7 +30,19 @@ import {
   withState,
 } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { EMPTY, catchError, exhaustMap, filter, from, pipe, switchMap, tap } from 'rxjs';
+import {
+  EMPTY,
+  type Observable,
+  catchError,
+  exhaustMap,
+  filter,
+  from,
+  map,
+  of,
+  pipe,
+  switchMap,
+  tap,
+} from 'rxjs';
 
 type CancelState = 'idle' | 'requesting' | 'requested';
 
@@ -86,18 +100,53 @@ export const RunDetailsStore = signalStore(
         }),
       );
 
+    const templateLayout = (run: Run): Observable<RunLayout | null> => {
+      if (run.templateId == null || run.templateVersion == null) {
+        return of(null);
+      }
+      const jobIdByKey = new Map(run.tasks.map((task) => [task.key, task.jobId]));
+      return store._api
+        .invoke(
+          getTemplateVersion,
+          { templateId: run.templateId, version: run.templateVersion },
+          BACKGROUND_REQUEST,
+        )
+        .pipe(
+          map((version) =>
+            run.tasks.every((task) => Object.hasOwn(version.layout, task.key))
+              ? versionLayout(
+                  {
+                    definition: {
+                      tasks: version.definition.tasks.filter((task) => jobIdByKey.has(task.key)),
+                    },
+                    layout: version.layout,
+                  },
+                  (key) => jobIdByKey.get(key) ?? key,
+                )
+              : null,
+          ),
+          catchError(() => of(null)),
+        );
+    };
+
     const layoutOnce = (run: Run) =>
-      from(store._layouts.layout(layoutRequest(run))).pipe(
-        tap((layout) => {
-          if (store.runId() === run.id) {
-            patchState(store, { layout, layoutError: false });
-          }
-        }),
-        catchError(() => {
-          patchState(store, { layoutError: true });
-          return EMPTY;
-        }),
-      );
+      templateLayout(run)
+        .pipe(
+          switchMap((stored) =>
+            stored === null ? from(store._layouts.layout(layoutRequest(run))) : of(stored),
+          ),
+        )
+        .pipe(
+          tap((layout) => {
+            if (store.runId() === run.id) {
+              patchState(store, { layout, layoutError: false });
+            }
+          }),
+          catchError(() => {
+            patchState(store, { layoutError: true });
+            return EMPTY;
+          }),
+        );
 
     const cancels = rxMethod<unknown>(
       pipe(

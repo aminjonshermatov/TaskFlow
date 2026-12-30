@@ -1,0 +1,286 @@
+@let state = loaded();
+@if (state.kind === 'loading') {
+  <p class="tf-editor__muted" role="status" i18n="@@editor.loading">Загружаем шаблон…</p>
+} @else if (state.kind === 'failed') {
+  <div class="tf-editor__problem" role="alert">
+    <tf-error-text [error]="state.error" />
+    <a matButton routerLink="/templates" i18n="@@editor.backToList">К списку</a>
+  </div>
+} @else {
+  <header class="tf-editor__header">
+    <h1 class="tf-page-title">
+      @if (state.template; as template) {
+        <ng-container i18n="@@editor.editTitle"
+          >Новая версия «{{ template.name }}» (сейчас v{{ template.latestVersion }})</ng-container
+        >
+      } @else {
+        <ng-container i18n="@@editor.newTitle">Новый шаблон</ng-container>
+      }
+    </h1>
+    <div class="tf-editor__meta">
+      @if (state.template === null) {
+        <label class="tf-editor__field">
+          <span i18n="@@editor.name">Имя</span>
+          <input
+            type="text"
+            class="tf-editor__name"
+            [attr.maxlength]="nameMax"
+            [class.tf-editor__input--invalid]="(fieldErrors()['Name']?.length ?? 0) > 0"
+            [value]="name()"
+            (input)="name.set(text($event))"
+          />
+        </label>
+        <label class="tf-editor__field tf-editor__field--wide">
+          <span i18n="@@editor.description">Описание (необязательно)</span>
+          <input
+            type="text"
+            maxlength="2000"
+            [value]="description()"
+            (input)="description.set(text($event))"
+          />
+        </label>
+      }
+      <label class="tf-editor__field tf-editor__field--wide">
+        <span i18n="@@editor.note">Заметка к версии (необязательно)</span>
+        <input
+          type="text"
+          class="tf-editor__note"
+          maxlength="200"
+          [value]="note()"
+          (input)="note.set(text($event))"
+        />
+      </label>
+    </div>
+    @for (entry of ['Name', 'Description', 'Note', 'Definition']; track entry) {
+      @for (message of fieldErrors()[entry] ?? []; track $index) {
+        <p class="tf-editor__error" role="alert">{{ message }}</p>
+      }
+    }
+  </header>
+
+  <div
+    class="tf-editor__toolbar"
+    role="toolbar"
+    i18n-aria-label="@@editor.toolbar"
+    aria-label="Редактор графа"
+  >
+    <button
+      matButton="tonal"
+      type="button"
+      class="tf-editor__add"
+      (click)="addTask()"
+      i18n="@@editor.addTask"
+    >
+      Добавить задачу
+    </button>
+    <button
+      matButton
+      type="button"
+      class="tf-editor__arrange"
+      (click)="arrange()"
+      i18n="@@editor.arrange"
+    >
+      Разложить
+    </button>
+    <button matButton type="button" class="tf-editor__fit" (click)="fit()" i18n="@@editor.fit">
+      Показать всё
+    </button>
+    <button
+      matButton
+      type="button"
+      class="tf-editor__remove"
+      [disabled]="selection() === null"
+      (click)="removeSelected()"
+      i18n="@@editor.remove"
+    >
+      Удалить выбранное
+    </button>
+    <span class="tf-editor__spacer"></span>
+    @if (failure(); as error) {
+      <span class="tf-editor__failure" role="alert"><tf-error-text [error]="error" /></span>
+    }
+    <button
+      matButton="filled"
+      type="button"
+      class="tf-editor__save"
+      [disabled]="saving()"
+      (click)="save()"
+      i18n="@@editor.save"
+    >
+      Сохранить
+    </button>
+  </div>
+
+  <div class="tf-editor__body">
+    <tf-editor-canvas
+      class="tf-editor__canvas"
+      [tasks]="tasks()"
+      [edges]="edges()"
+      [selection]="selection()"
+      [invalid]="invalidTasks()"
+      (choose)="selection.set($event)"
+      (connect)="connect($event)"
+      (remove)="removeSelected()"
+    />
+
+    <aside class="tf-editor__panel">
+      @if (selectedTask(); as task) {
+        <h2 class="tf-editor__title" i18n="@@editor.taskTitle">Задача</h2>
+        @for (message of taskErrors()[task.id] ?? []; track $index) {
+          <p class="tf-editor__error tf-editor__task-error" role="alert">{{ message }}</p>
+        }
+        <label class="tf-editor__field">
+          <span i18n="@@editor.key">Ключ</span>
+          <input
+            type="text"
+            class="tf-editor__key tf-mono"
+            spellcheck="false"
+            [class.tf-editor__input--invalid]="selectedKeyProblem() !== null"
+            [attr.aria-invalid]="selectedKeyProblem() !== null"
+            [value]="task.key()"
+            (input)="setKey(task, $event)"
+          />
+        </label>
+        @if (selectedKeyProblem(); as problem) {
+          <p class="tf-editor__error" role="alert">{{ problem }}</p>
+        }
+        @if (selectedParents().length > 0) {
+          <p class="tf-editor__muted">
+            <span i18n="@@editor.parents">Ждёт:</span> {{ selectedParents().join(', ') }}
+          </p>
+          <label class="tf-editor__field">
+            <span i18n="@@editor.rule">Когда запускать</span>
+            <select class="tf-editor__rule" (change)="setRule(task, $event)">
+              @for (rule of ruleOptions; track rule) {
+                <option [value]="rule" [selected]="rule === task.rule()">
+                  {{ ruleText[rule] }}
+                </option>
+              }
+            </select>
+          </label>
+          <div
+            class="tf-editor__choice"
+            role="radiogroup"
+            i18n-aria-label="@@editor.parentOutputs"
+            aria-label="Выходы родителей"
+          >
+            <span class="tf-editor__muted" i18n="@@editor.parentOutputsLabel"
+              >Выходы родителей в inputs/:</span
+            >
+            <label>
+              <input
+                type="radio"
+                [name]="task.id + '-outputs'"
+                [checked]="task.parentOutputs() === 'all'"
+                (change)="setParentOutputs(task, 'all')"
+              />
+              <span i18n="@@editor.parentOutputs.all">все</span>
+            </label>
+            <label>
+              <input
+                type="radio"
+                [name]="task.id + '-outputs'"
+                [checked]="task.parentOutputs() === 'none'"
+                (change)="setParentOutputs(task, 'none')"
+              />
+              <span i18n="@@editor.parentOutputs.none">никаких</span>
+            </label>
+            @if (isSelectionList(task)) {
+              <span class="tf-editor__muted" i18n="@@editor.parentOutputs.list"
+                >выбранные: {{ task.parentOutputs() }}</span
+              >
+            }
+          </div>
+        }
+        <tf-job-spec-form [spec]="task.spec" [withStartTime]="false" (submitShortcut)="save()" />
+      } @else if (selectedEdge(); as edge) {
+        <h2 class="tf-editor__title" i18n="@@editor.edgeTitle">Зависимость</h2>
+        <p>
+          <code class="tf-mono">{{ edge.child }}</code> <span i18n="@@editor.edgeWaits">ждёт</span>
+          <code class="tf-mono">{{ edge.parent }}</code>
+        </p>
+        <button matButton type="button" (click)="removeSelected()" i18n="@@editor.removeEdge">
+          Удалить зависимость
+        </button>
+      } @else {
+        <h2 class="tf-editor__title" i18n="@@editor.paramsTitle">Параметры</h2>
+        <p class="tf-editor__muted" i18n="@@editor.paramsHint">
+          Значения приходят в команды задач переменными окружения — например,
+          «"$TASKFLOW_PARAM_branch"». В текст команды они не подставляются.
+        </p>
+        @for (message of fieldErrors()['Params'] ?? []; track $index) {
+          <p class="tf-editor__error" role="alert">{{ message }}</p>
+        }
+        @for (param of params(); track param.id) {
+          <fieldset class="tf-editor__param">
+            <label class="tf-editor__field">
+              <span i18n="@@editor.param.nameLabel">Имя</span>
+              <input
+                type="text"
+                class="tf-mono tf-editor__param-name"
+                spellcheck="false"
+                [class.tf-editor__input--invalid]="paramProblem(param) !== null"
+                [value]="param.name"
+                (input)="updateParam(param, { name: text($event) })"
+              />
+            </label>
+            @if (paramProblem(param); as problem) {
+              <p class="tf-editor__error">{{ problem }}</p>
+            } @else {
+              <p class="tf-editor__muted tf-mono">${{ envPrefix }}{{ param.name }}</p>
+            }
+            <label class="tf-editor__field">
+              <span i18n="@@editor.param.description">Описание</span>
+              <input
+                type="text"
+                maxlength="500"
+                [value]="param.description"
+                (input)="updateParam(param, { description: text($event) })"
+              />
+            </label>
+            <label class="tf-editor__check">
+              <input
+                type="checkbox"
+                [checked]="param.required"
+                (change)="updateParam(param, { required: isChecked($event) })"
+              />
+              <span i18n="@@editor.param.required">обязательный</span>
+            </label>
+            @if (!param.required) {
+              <label class="tf-editor__field">
+                <span i18n="@@editor.param.default">По умолчанию</span>
+                <input
+                  type="text"
+                  maxlength="1000"
+                  [value]="param.value"
+                  (input)="updateParam(param, { value: text($event) })"
+                />
+              </label>
+            }
+            <button
+              matButton
+              type="button"
+              (click)="removeParam(param)"
+              i18n="@@editor.param.remove"
+            >
+              Удалить параметр
+            </button>
+          </fieldset>
+        }
+        <button
+          matButton="tonal"
+          type="button"
+          class="tf-editor__add-param"
+          (click)="addParam()"
+          i18n="@@editor.param.add"
+        >
+          Добавить параметр
+        </button>
+        <p class="tf-editor__muted tf-editor__help" i18n="@@editor.help">
+          Узлы перетаскиваются мышкой или стрелками. Зависимость — потяните от кружка справа у
+          родителя к задаче-ребёнку. Delete удаляет выбранное.
+        </p>
+      }
+    </aside>
+  </div>
+}

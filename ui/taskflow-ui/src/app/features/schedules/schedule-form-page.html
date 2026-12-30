@@ -156,6 +156,16 @@
           />
           <span i18n="@@scheduleForm.kind.run">run</span>
         </label>
+        <label>
+          <input
+            type="radio"
+            name="kind"
+            value="template"
+            [checked]="kind() === 'template'"
+            (change)="kind.set('template')"
+          />
+          <span i18n="@@scheduleForm.kind.template">шаблон</span>
+        </label>
       </div>
     </section>
 
@@ -179,6 +189,28 @@
           </button>
         </div>
       </tf-job-spec-form>
+    } @else if (kind() === 'template') {
+      <section class="tf-schedule-form__template" [attr.aria-labelledby]="ids.template">
+        <h2 [id]="ids.template" class="tf-schedule-form__title" i18n="@@scheduleForm.templateTitle">
+          Шаблон run-а
+        </h2>
+        <tf-schedule-template-fields [(value)]="templateChoice" [errors]="messages().template" />
+        @if (failure(); as error) {
+          <p class="tf-schedule-form__failure" role="alert"><tf-error-text [error]="error" /></p>
+        }
+        @for (message of messages().other; track $index) {
+          <p class="tf-schedule-form__error">{{ message }}</p>
+        }
+        <button
+          matButton="filled"
+          type="submit"
+          class="tf-schedule-form__save"
+          [disabled]="saving()"
+          i18n="@@scheduleForm.saveTemplate"
+        >
+          Сохранить
+        </button>
+      </section>
     } @else {
       <section class="tf-schedule-form__run" [attr.aria-labelledby]="ids.run">
         <h2 [id]="ids.run" class="tf-schedule-form__title" i18n="@@scheduleForm.runTitle">

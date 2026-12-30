@@ -3,7 +3,7 @@ import type { TriggerHttpResponse } from '@core/api/generated/models/trigger-htt
 
 export type Trigger = TriggerHttpResponse;
 export type TriggerFire = TriggerFireHttpResponse;
-export type TriggerKind = 'job' | 'run';
+export type TriggerKind = 'job' | 'run' | 'template';
 export type TriggerOverlap = 'skip' | 'allow';
 export type FireOutcome = 'created' | 'skipped_overlap' | 'failed';
 

@@ -189,6 +189,8 @@ public sealed class TemplateTests(CoordinatorFixture coordinator) : IClassFixtur
 
     Assert.Equal((template.Id, (int?)1, template.Name), (run.TemplateId!.Value, run.TemplateVersion, run.Name!));
     Assert.Equal(new Dictionary<string, string> { ["env"] = "prod", ["branch"] = "main" }, run.Params);
+    var byTemplate = await Client.GetFromJsonAsync<RunPageHttpResponse>($"/api/runs?templateId={template.Id}", Ct);
+    Assert.Equal([run.Id], byTemplate!.Items.Select(item => item.Id));
     var ship = await Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{run.Tasks.Single(task => task.Key == "ship").JobId}", Ct);
     Assert.Equal(new Dictionary<string, string> { ["env"] = "prod", ["branch"] = "main" }, ship!.Params);
     Assert.Equal("echo \"$TASKFLOW_PARAM_env\"", ship.Command);

@@ -36,6 +36,13 @@ export default class SchedulePage {
     if (trigger === null) {
       return null;
     }
+    if (trigger.kind === 'template' && trigger.template != null) {
+      return {
+        kind: 'template' as const,
+        templateId: trigger.template.templateId,
+        version: trigger.template.version ?? null,
+      };
+    }
     return trigger.kind === 'run'
       ? {
           kind: 'run' as const,

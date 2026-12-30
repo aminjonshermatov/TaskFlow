@@ -154,3 +154,20 @@
     transition: none;
   }
 }
+
+.tf-job-card__params-title {
+  margin: 0 0 0.25rem;
+  font: var(--mat-sys-title-small);
+}
+
+.tf-job-card__params-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.125rem 1rem;
+  margin: 0;
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}

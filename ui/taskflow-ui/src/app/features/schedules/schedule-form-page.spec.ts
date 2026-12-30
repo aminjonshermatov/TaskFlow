@@ -220,6 +220,73 @@ describe('ScheduleFormPage', () => {
     create.flush(validation({}), BAD_REQUEST);
   });
 
+  it('schedules a template picked from the list with its parameters', async () => {
+    const { debounce, previewRequest, query, settle, root } = await open(
+      '/schedules/new?template=tpl-1',
+    );
+    backend
+      .expectOne((request) => request.url === '/api/templates')
+      .flush({
+        items: [
+          {
+            id: 'tpl-1',
+            name: 'deploy',
+            description: null,
+            latestVersion: 2,
+            taskCount: 2,
+            updatedAt: '2026-12-30T10:00:00Z',
+          },
+        ],
+        nextAfter: null,
+      });
+    backend
+      .expectOne('/api/templates/tpl-1/versions')
+      .flush([{ version: 2, createdAt: '2026-12-30T10:00:00Z', note: null, taskCount: 2 }]);
+    backend.expectOne('/api/templates/tpl-1').flush({
+      id: 'tpl-1',
+      name: 'deploy',
+      description: null,
+      latestVersion: 2,
+      createdAt: '2026-12-30T10:00:00Z',
+      updatedAt: '2026-12-30T10:00:00Z',
+      version: {
+        version: 2,
+        createdAt: '2026-12-30T10:00:00Z',
+        note: null,
+        params: [{ name: 'env', required: true }],
+        layout: {},
+        definition: { tasks: [{ key: 'a', command: 'true', timeoutSeconds: 10 }] },
+      },
+    });
+    await debounce();
+    previewRequest().flush({ nextFires: [] });
+    expect((query('input[name="kind"][value="template"]') as HTMLInputElement).checked).toBe(true);
+    const env = root().querySelector<HTMLInputElement>('input[data-param="env"]');
+    if (env !== null) {
+      env.value = 'prod';
+      env.dispatchEvent(new Event('input'));
+    }
+    await settle();
+
+    query('.tf-schedule-form__save').click();
+    await settle();
+    const create = backend.expectOne({ method: 'POST', url: '/api/triggers' });
+    expect(create.request.body).toMatchObject({
+      template: { templateId: 'tpl-1', version: null, params: { env: 'prod' } },
+    });
+    expect((create.request.body as Record<string, unknown>)['job']).toBeUndefined();
+    create.flush(
+      validation({ 'Template.Params.region': ['Parameter region is required.'] }),
+      BAD_REQUEST,
+    );
+    await new Promise((resolve) => setTimeout(resolve));
+    await settle();
+
+    expect(root().querySelector('.tf-schedule-template__error')?.textContent).toContain(
+      'Params.region',
+    );
+  });
+
   it('fills the form from the stored trigger and replaces it', async () => {
     const { debounce, previewRequest, query, settle, harness } = await open(
       `/schedules/${TRIGGER_ID}/edit`,

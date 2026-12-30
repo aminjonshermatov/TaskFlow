@@ -66,7 +66,9 @@ import { SchedulesStore } from './schedules.store';
               class="tf-schedules__kind"
               [class]="'tf-schedules__kind--' + trigger.kind"
             >
-              @if (trigger.kind === 'run') {
+              @if (trigger.kind === 'template') {
+                <ng-container i18n="@@schedules.kind.template">шаблон</ng-container>
+              } @else if (trigger.kind === 'run') {
                 <ng-container i18n="@@schedules.kind.run">run</ng-container>
               } @else {
                 <ng-container i18n="@@schedules.kind.job">job</ng-container>

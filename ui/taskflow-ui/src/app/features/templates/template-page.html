@@ -1,0 +1,129 @@
+@if (store.notFound()) {
+  <p class="tf-template__muted" role="status" i18n="@@template.notFound">Шаблон не найден.</p>
+} @else if (store.error(); as error) {
+  <tf-error-text [error]="error" />
+} @else if (store.template(); as template) {
+  <header class="tf-template__header">
+    <h1 class="tf-page-title">{{ template.name }}</h1>
+    <label class="tf-template__version">
+      <span class="tf-visually-hidden" i18n="@@template.versionLabel">Версия</span>
+      <select (change)="selectVersion($event)">
+        @for (version of store.versions(); track version.version) {
+          <option
+            [value]="version.version"
+            [selected]="version.version === store.version()?.version"
+          >
+            {{ versionLabel(version) }}
+          </option>
+        }
+      </select>
+    </label>
+    <span class="tf-template__spacer"></span>
+    <button
+      matButton="filled"
+      type="button"
+      class="tf-template__run"
+      [disabled]="store.version() === null"
+      (click)="launch()"
+      i18n="@@template.run"
+    >
+      Запустить
+    </button>
+    @if (isLatest()) {
+      <a
+        matButton="outlined"
+        class="tf-template__edit"
+        [routerLink]="['/templates', template.id, 'edit']"
+        i18n="@@template.edit"
+        >Изменить</a
+      >
+    }
+    <a
+      matButton="outlined"
+      class="tf-template__schedule"
+      routerLink="/schedules/new"
+      [queryParams]="{ template: template.id }"
+      i18n="@@template.schedule"
+      >Расписание</a
+    >
+    <button
+      matButton
+      type="button"
+      class="tf-template__delete"
+      [disabled]="store.deleting()"
+      (click)="remove()"
+      i18n="@@template.delete"
+    >
+      Удалить
+    </button>
+  </header>
+  @if (template.description; as description) {
+    <p class="tf-template__description">{{ description }}</p>
+  }
+  @if (store.actionError(); as error) {
+    <p class="tf-template__problem" role="alert"><tf-error-text [error]="error" /></p>
+  }
+
+  @if (store.version(); as version) {
+    @if (!isLatest()) {
+      <p class="tf-template__muted tf-template__old" i18n="@@template.oldVersion">
+        Это не последняя версия: её можно запустить, но изменить можно только последнюю.
+      </p>
+    }
+    <tf-run-graph
+      class="tf-template__graph"
+      [layout]="store.layout()"
+      [names]="store.names()"
+      [rules]="store.rules()"
+      [statusByJob]="noStatuses"
+    />
+
+    <section class="tf-template__section" [attr.aria-labelledby]="ids.params">
+      <h2 class="tf-template__title" [id]="ids.params" i18n="@@template.params">Параметры</h2>
+      @if (version.params.length === 0) {
+        <p class="tf-template__muted" i18n="@@template.noParams">Нет параметров.</p>
+      } @else {
+        <dl class="tf-template__params">
+          @for (param of version.params; track param.name) {
+            <dt>
+              <code class="tf-mono">${{ envPrefix }}{{ param.name }}</code>
+              @if (param.required) {
+                <span class="tf-template__required" i18n="@@template.required">обязательный</span>
+              }
+            </dt>
+            <dd>
+              @if (param.default !== null && param.default !== undefined) {
+                <span i18n="@@template.default">по умолчанию «{{ param.default }}»</span>
+              }
+              @if (param.description; as description) {
+                <span class="tf-template__muted"> {{ description }}</span>
+              }
+            </dd>
+          }
+        </dl>
+      }
+    </section>
+  }
+
+  <section class="tf-template__section" [attr.aria-labelledby]="ids.runs">
+    <h2 class="tf-template__title" [id]="ids.runs" i18n="@@template.runs">Последние run-ы</h2>
+    @if (store.runs().length === 0) {
+      <p class="tf-template__muted" i18n="@@template.noRuns">Шаблон ещё не запускали.</p>
+    } @else {
+      <ul class="tf-template__runs">
+        @for (run of store.runs(); track run.id) {
+          <li class="tf-template__run-row">
+            <tf-job-status-chip [status]="run.status" />
+            <a [routerLink]="['/runs', run.id]">{{ run.name ?? run.id }}</a>
+            <span class="tf-template__muted" [title]="run.createdAt | timeTitle">{{
+              run.createdAt | dateTime
+            }}</span>
+            <tf-run-task-bar [counts]="run.taskStatusCounts" />
+          </li>
+        }
+      </ul>
+    }
+  </section>
+} @else {
+  <p class="tf-template__muted" role="status" i18n="@@template.loading">Загружаем шаблон…</p>
+}
