@@ -61,7 +61,17 @@
     @if (launches(); as launch) {
       <dt i18n="@@schedule.launches">Запускает</dt>
       <dd>
-        @if (launch.kind === 'run') {
+        @if (launch.kind === 'template') {
+          <a class="tf-schedule__template" [routerLink]="['/templates', launch.templateId]">
+            @if (launch.version === null) {
+              <ng-container i18n="@@schedule.templateLatest">шаблон, последняя версия</ng-container>
+            } @else {
+              <ng-container i18n="@@schedule.templateVersion"
+                >шаблон, версия {{ launch.version }}</ng-container
+              >
+            }
+          </a>
+        } @else if (launch.kind === 'run') {
           <span i18n="@@schedule.launchesRun"
             >run {{ launch.name ?? '' }} · задач: {{ launch.tasks | tfNumber }}</span
           >

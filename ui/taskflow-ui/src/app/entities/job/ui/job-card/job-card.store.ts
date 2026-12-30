@@ -66,11 +66,36 @@ interface RetryRequest {
   readonly downstream: RetryDownstream | null;
 }
 
+export interface JobParamView {
+  readonly name: string;
+  readonly value: string;
+}
+
+export function jobParamViews(
+  params: Readonly<Record<string, string>> | null | undefined,
+): readonly JobParamView[] {
+  return Object.entries(params ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, value]) => ({ name, value }));
+}
+
+function sameParam(a: JobParamView, b: JobParamView | undefined): boolean {
+  if (b === undefined) {
+    return false;
+  }
+  return a.name === b.name && a.value === b.value;
+}
+
+export function sameParams(a: readonly JobParamView[], b: readonly JobParamView[]): boolean {
+  return a.length === b.length && a.every((param, index) => sameParam(param, b[index]));
+}
+
 interface JobCardState {
   readonly jobId: string | null;
   readonly switchingTo: string | null;
   readonly attempts: readonly JobAttempt[];
   readonly description: string | null;
+  readonly params: readonly JobParamView[];
   readonly inputs: readonly JobInputView[];
   readonly outputs: readonly JobOutputView[];
   readonly notFound: boolean;
@@ -86,6 +111,7 @@ const initialState: JobCardState = {
   switchingTo: null,
   attempts: [],
   description: null,
+  params: [],
   inputs: [],
   outputs: [],
   notFound: false,
@@ -169,7 +195,8 @@ export const JobCardStore = signalStore(
       if (store.jobId() !== id) {
         return;
       }
-      const { attempts, description, inputs, outputs, ...job } = response;
+      const { attempts, description, inputs, outputs, params, ...job } = response;
+      const paramViews = jobParamViews(params);
       jobs.upsert([job]);
       const inputViews = jobInputViews(inputs);
       const outputViews = jobOutputViews(outputs);
@@ -178,6 +205,7 @@ export const JobCardStore = signalStore(
         {
           attempts: mergeAttempts(store.attempts(), attempts ?? []),
           description: description ?? null,
+          ...(sameParams(store.params(), paramViews) ? {} : { params: paramViews }),
           ...(sameInputs(store.inputs(), inputViews) ? {} : { inputs: inputViews }),
           ...(sameOutputs(store.outputs(), outputViews) ? {} : { outputs: outputViews }),
         },

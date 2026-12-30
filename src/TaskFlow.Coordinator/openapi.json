@@ -1187,6 +1187,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "templateId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {

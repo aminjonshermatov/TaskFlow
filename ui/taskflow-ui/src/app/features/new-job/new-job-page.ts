@@ -57,7 +57,7 @@ import {
   startWith,
   switchMap,
 } from 'rxjs';
-import { IdempotencyKeys } from './idempotency-keys';
+import { IdempotencyKeys } from '@core/http/idempotency-keys';
 
 const UNPROCESSABLE_ENTITY = 422;
 

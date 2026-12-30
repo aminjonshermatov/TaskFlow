@@ -36,6 +36,7 @@ import lockClock from '@material-symbols/svg-400/outlined/lock_clock.svg';
 import menu from '@material-symbols/svg-400/outlined/menu.svg';
 import playCircle from '@material-symbols/svg-400/outlined/play_circle.svg';
 import schedule from '@material-symbols/svg-400/outlined/schedule.svg';
+import schema from '@material-symbols/svg-400/outlined/schema.svg';
 import settings from '@material-symbols/svg-400/outlined/settings.svg';
 import timerOff from '@material-symbols/svg-400/outlined/timer_off.svg';
 import upload from '@material-symbols/svg-400/outlined/upload.svg';
@@ -73,6 +74,7 @@ const ICONS: Readonly<Record<string, string>> = {
   menu,
   play_circle: playCircle,
   schedule,
+  schema,
   settings,
   timer_off: timerOff,
   upload,

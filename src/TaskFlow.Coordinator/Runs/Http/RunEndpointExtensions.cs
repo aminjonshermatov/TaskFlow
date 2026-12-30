@@ -102,6 +102,7 @@ public static class RunEndpointRouteBuilderExtensions
     [FromQuery] string[]? status,
     int? limit,
     Guid? after,
+    Guid? templateId,
     TaskFlowDbContext dbContext,
     CancellationToken ct)
   {
@@ -131,6 +132,10 @@ public static class RunEndpointRouteBuilderExtensions
     if (after is { } cursor)
     {
       query = query.Where(run => run.CorrelationId.CompareTo(cursor) < 0);
+    }
+    if (templateId is { } template)
+    {
+      query = query.Where(run => run.TemplateId == template);
     }
 
     var runs = await query

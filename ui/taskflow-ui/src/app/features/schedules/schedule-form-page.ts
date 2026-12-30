@@ -34,6 +34,7 @@ import { DateTimePipe } from '@shared/format/date-time.pipe';
 import { FORMAT_NUMBER } from '@shared/format/number';
 import { TimeTitlePipe } from '@shared/format/time-title.pipe';
 import { ErrorText, type UserError } from '@shared/ui/error-text';
+import { ScheduleTemplateFields, type TemplateChoice } from './schedule-template-fields';
 import {
   type Observable,
   catchError,
@@ -52,6 +53,7 @@ export const PREVIEW_DEBOUNCE_MS = 300;
 export const SCHEDULE_FORM_MESSAGES = {
   runJson: $localize`:@@scheduleForm.runJson:Тело run-а — JSON объект, как в POST /api/runs.`,
   server: $localize`:@@scheduleForm.server:Сервер не принял расписание.`,
+  chooseTemplate: $localize`:@@scheduleForm.chooseTemplate:Выберите шаблон.`,
 } as const;
 
 type Preview =
@@ -77,6 +79,7 @@ interface FieldMessages {
   readonly timeZone: readonly string[];
   readonly overlap: readonly string[];
   readonly run: readonly string[];
+  readonly template: readonly string[];
   readonly other: readonly string[];
 }
 
@@ -86,17 +89,27 @@ const NO_MESSAGES: FieldMessages = {
   timeZone: [],
   overlap: [],
   run: [],
+  template: [],
   other: [],
 };
 
 @Component({
   selector: 'tf-schedule-form-page',
-  imports: [DateTimePipe, ErrorText, JobSpecForm, MatButton, RouterLink, TimeTitlePipe],
+  imports: [
+    DateTimePipe,
+    ErrorText,
+    JobSpecForm,
+    MatButton,
+    RouterLink,
+    ScheduleTemplateFields,
+    TimeTitlePipe,
+  ],
   templateUrl: './schedule-form-page.html',
   styleUrl: './schedule-form-page.scss',
 })
 export default class ScheduleFormPage {
   readonly id = input<string>();
+  readonly template = input<string>();
 
   private readonly api = inject(Api);
   private readonly router = inject(Router);
@@ -108,6 +121,7 @@ export default class ScheduleFormPage {
     cron_errors: 'tf-schedule-form-cron-errors',
     zones: 'tf-schedule-form-zones',
     run: 'tf-schedule-form-run',
+    template: 'tf-schedule-form-template',
   } as const;
 
   protected readonly loaded = toSignal(
@@ -125,9 +139,24 @@ export default class ScheduleFormPage {
   protected readonly overlap = linkedSignal<TriggerOverlap>(() =>
     this.trigger()?.overlap === 'allow' ? 'allow' : 'skip',
   );
-  protected readonly kind = linkedSignal<TriggerKind>(() =>
-    this.trigger()?.kind === 'run' ? 'run' : 'job',
-  );
+  protected readonly kind = linkedSignal<TriggerKind>(() => {
+    const kind = this.trigger()?.kind;
+    if (kind === 'run' || kind === 'template') {
+      return kind;
+    }
+    return this.trigger() === null && (this.template() ?? '') !== '' ? 'template' : 'job';
+  });
+  protected readonly storedRun = computed(() => this.trigger()?.kind === 'run');
+  protected readonly templateChoice = linkedSignal<TemplateChoice>(() => {
+    const stored = this.trigger()?.template;
+    return stored == null
+      ? { templateId: this.template() ?? '', version: null, params: {} }
+      : {
+          templateId: stored.templateId,
+          version: stored.version ?? null,
+          params: stored.params ?? {},
+        };
+  });
   protected readonly runJson = linkedSignal(() => {
     const run = this.trigger()?.run;
     return run === null || run === undefined ? DEFAULT_RUN : JSON.stringify(run, null, 2);
@@ -254,6 +283,20 @@ export default class ScheduleFormPage {
     if (this.kind() === 'job') {
       return { ...base, job: { ...toSubmitRequest(draftToSpec(this.draft())), startAt: null } };
     }
+    if (this.kind() === 'template') {
+      const choice = this.templateChoice();
+      if (choice.templateId === '') {
+        this.messages.set({ ...NO_MESSAGES, template: [SCHEDULE_FORM_MESSAGES.chooseTemplate] });
+        return null;
+      }
+      const params = Object.fromEntries(
+        Object.entries(choice.params).filter(([, value]) => value !== ''),
+      );
+      return {
+        ...base,
+        template: { templateId: choice.templateId, version: choice.version, params },
+      };
+    }
     try {
       const run = JSON.parse(this.runJson()) as unknown;
       if (typeof run !== 'object' || run === null || Array.isArray(run)) {
@@ -272,13 +315,25 @@ export default class ScheduleFormPage {
       return undefined;
     }
     const jobErrors: Record<string, readonly string[]> = {};
-    const messages = { name: [], cron: [], timeZone: [], overlap: [], run: [], other: [] } as {
+    const messages = {
+      name: [],
+      cron: [],
+      timeZone: [],
+      overlap: [],
+      run: [],
+      template: [],
+      other: [],
+    } as {
       -readonly [K in keyof FieldMessages]: string[];
     };
     for (const [key, values] of Object.entries(error.fieldErrors)) {
       const field = key.toLowerCase();
       if (field.startsWith('job.')) {
         jobErrors[key.slice(4)] = values;
+      } else if (field.startsWith('template')) {
+        messages.template.push(
+          ...values.map((value) => `${key.slice('Template.'.length)}: ${value}`),
+        );
       } else if (field.startsWith('run')) {
         messages.run.push(...values.map((value) => `${key}: ${value}`));
       } else if (field === 'name' || field === 'cron' || field === 'overlap') {

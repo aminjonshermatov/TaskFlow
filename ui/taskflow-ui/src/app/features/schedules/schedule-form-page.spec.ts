@@ -191,33 +191,118 @@ describe('ScheduleFormPage', () => {
     previewRequest().flush({ nextFires: [] });
   });
 
-  it('sends a run body and refuses JSON that is not an object', async () => {
-    const { debounce, previewRequest, query, type, root, settle } = await open('/schedules/new');
+  it('offers no run JSON for a new schedule', async () => {
+    const { debounce, previewRequest, root } = await open('/schedules/new');
     await debounce();
     previewRequest().flush({ nextFires: [] });
-    (query('input[name="kind"][value="run"]') as HTMLInputElement).click();
+
+    expect(root().querySelector('input[name="kind"][value="run"]')).toBeNull();
+    expect(root().querySelector('input[name="kind"][value="template"]')).not.toBeNull();
+  });
+
+  it('keeps run JSON for a stored run trigger and refuses JSON that is not an object', async () => {
+    const { debounce, previewRequest, query, type, root, settle } = await open(
+      `/schedules/${TRIGGER_ID}/edit`,
+    );
+    backend.expectOne(`/api/triggers/${TRIGGER_ID}`).flush(
+      triggerFixture({
+        kind: 'run',
+        job: null,
+        run: { name: 'nightly', tasks: [{ key: 'a', command: 'true', timeoutSeconds: 5 }] },
+      }),
+    );
     await settle();
+    await debounce();
+    previewRequest().flush({ nextFires: [] });
+    expect((query('input[name="kind"][value="run"]') as HTMLInputElement).checked).toBe(true);
 
     await type('.tf-schedule-form__json', '[1, 2]');
     query('.tf-schedule-form__save').click();
     await settle();
-    backend.expectNone('/api/triggers');
+    backend.expectNone(`/api/triggers/${TRIGGER_ID}`);
     expect(root().querySelector('.tf-schedule-form__error--run')?.textContent).toContain(
       SCHEDULE_FORM_MESSAGES.runJson,
     );
 
     await type(
       '.tf-schedule-form__json',
-      '{"tasks":[{"key":"a","command":"true","timeoutSeconds":5}]}',
+      '{"tasks":[{"key":"b","command":"true","timeoutSeconds":5}]}',
     );
+    query('.tf-schedule-form__save').click();
+    await settle();
+    const replace = backend.expectOne({ method: 'PUT', url: `/api/triggers/${TRIGGER_ID}` });
+    expect(replace.request.body).toMatchObject({
+      run: { tasks: [{ key: 'b', command: 'true', timeoutSeconds: 5 }] },
+    });
+    expect((replace.request.body as Record<string, unknown>)['job']).toBeUndefined();
+    replace.flush(validation({}), BAD_REQUEST);
+  });
+
+  it('schedules a template picked from the list with its parameters', async () => {
+    const { debounce, previewRequest, query, settle, root } = await open(
+      '/schedules/new?template=tpl-1',
+    );
+    backend
+      .expectOne((request) => request.url === '/api/templates')
+      .flush({
+        items: [
+          {
+            id: 'tpl-1',
+            name: 'deploy',
+            description: null,
+            latestVersion: 2,
+            taskCount: 2,
+            updatedAt: '2026-12-30T10:00:00Z',
+          },
+        ],
+        nextAfter: null,
+      });
+    backend
+      .expectOne('/api/templates/tpl-1/versions')
+      .flush([{ version: 2, createdAt: '2026-12-30T10:00:00Z', note: null, taskCount: 2 }]);
+    backend.expectOne('/api/templates/tpl-1').flush({
+      id: 'tpl-1',
+      name: 'deploy',
+      description: null,
+      latestVersion: 2,
+      createdAt: '2026-12-30T10:00:00Z',
+      updatedAt: '2026-12-30T10:00:00Z',
+      version: {
+        version: 2,
+        createdAt: '2026-12-30T10:00:00Z',
+        note: null,
+        params: [{ name: 'env', required: true }],
+        layout: {},
+        definition: { tasks: [{ key: 'a', command: 'true', timeoutSeconds: 10 }] },
+      },
+    });
+    await debounce();
+    previewRequest().flush({ nextFires: [] });
+    expect((query('input[name="kind"][value="template"]') as HTMLInputElement).checked).toBe(true);
+    const env = root().querySelector<HTMLInputElement>('input[data-param="env"]');
+    if (env !== null) {
+      env.value = 'prod';
+      env.dispatchEvent(new Event('input'));
+    }
+    await settle();
+
     query('.tf-schedule-form__save').click();
     await settle();
     const create = backend.expectOne({ method: 'POST', url: '/api/triggers' });
     expect(create.request.body).toMatchObject({
-      run: { tasks: [{ key: 'a', command: 'true', timeoutSeconds: 5 }] },
+      template: { templateId: 'tpl-1', version: null, params: { env: 'prod' } },
     });
     expect((create.request.body as Record<string, unknown>)['job']).toBeUndefined();
-    create.flush(validation({}), BAD_REQUEST);
+    create.flush(
+      validation({ 'Template.Params.region': ['Parameter region is required.'] }),
+      BAD_REQUEST,
+    );
+    await new Promise((resolve) => setTimeout(resolve));
+    await settle();
+
+    expect(root().querySelector('.tf-schedule-template__error')?.textContent).toContain(
+      'Params.region',
+    );
   });
 
   it('fills the form from the stored trigger and replaces it', async () => {

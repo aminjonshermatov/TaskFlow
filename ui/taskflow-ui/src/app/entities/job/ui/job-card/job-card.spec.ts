@@ -99,6 +99,20 @@ describe('JobCard', () => {
     expect(link()).toBeNull();
   });
 
+  it('lists the template parameters of a run task', async () => {
+    const { element } = await render({
+      ...jobFixture({ id: ID, runId: 'run-1', taskKey: 'ship' }),
+      attempts: [],
+      params: { env: 'prod', branch: 'main' },
+    });
+
+    expect(
+      [...element.querySelectorAll('.tf-job-card__params-list dt')].map((dt) =>
+        dt.textContent.trim(),
+      ),
+    ).toEqual(['TASKFLOW_PARAM_branch', 'TASKFLOW_PARAM_env']);
+  });
+
   it('links a job created by a schedule to that schedule', async () => {
     const { element } = await render({
       ...jobFixture({ id: ID, triggerId: 'trigger-1' }),
