@@ -16,7 +16,8 @@ public sealed record TriggerHttpRequest(
   string? Overlap = null,
   bool? Paused = null,
   SubmitJobHttpRequest? Job = null,
-  SubmitRunHttpRequest? Run = null)
+  SubmitRunHttpRequest? Run = null,
+  TemplateTriggerHttpRequest? Template = null)
 {
   public static bool TryParseSchedule(
     string? cron,
@@ -58,11 +59,17 @@ public sealed record TriggerHttpRequest(
       errors["Overlap"] = [$"Unknown overlap '{overlap}'. Allowed: {string.Join(", ", TriggerOverlap.All)}."];
     }
 
+    var bodies = (request.Job is null ? 0 : 1) + (request.Run is null ? 0 : 1) + (request.Template is null ? 0 : 1);
     switch (request)
     {
-      case { Job: null, Run: null }:
-      case { Job: not null, Run: not null }:
-        errors["Job"] = ["Set exactly one of job and run: what the trigger starts."];
+      case var _ when bodies != 1:
+        errors["Job"] = ["Set exactly one of job, run and template: what the trigger starts."];
+        break;
+      case { Template: { } template }:
+        if (template.Version is < 1)
+        {
+          errors["Template.Version"] = ["Version starts at 1; leave it null for the latest version."];
+        }
         break;
       case { Job: { } job }:
         if (job.StartAt is not null)
@@ -112,6 +119,7 @@ public sealed record TriggerHttpResponse(
   string Kind,
   SubmitJobHttpRequest? Job,
   SubmitRunHttpRequest? Run,
+  TemplateTriggerHttpRequest? Template,
   DateTimeOffset? NextFireAt,
   IReadOnlyList<DateTimeOffset> NextFires,
   Guid? LastJobId,
@@ -137,6 +145,7 @@ public sealed record TriggerHttpResponse(
       trigger.Kind,
       trigger.Kind == TriggerKind.Job ? TriggerBodies.Read<SubmitJobHttpRequest>(trigger.Body) : null,
       trigger.Kind == TriggerKind.Run ? TriggerBodies.Read<SubmitRunHttpRequest>(trigger.Body) : null,
+      trigger.Kind == TriggerKind.Template ? TriggerBodies.Read<TemplateTriggerHttpRequest>(trigger.Body) : null,
       trigger.NextFireAt,
       upcoming,
       trigger.LastJobId,
@@ -159,6 +168,11 @@ public sealed record TriggerFireHttpResponse(
   internal static TriggerFireHttpResponse From(TriggerFire fire) =>
     new(fire.Id, fire.ScheduledAt, fire.FiredAt, fire.Outcome, fire.JobId, fire.RunId, fire.Missed, fire.Error);
 }
+
+public sealed record TemplateTriggerHttpRequest(
+  Guid TemplateId,
+  int? Version = null,
+  Dictionary<string, string>? Params = null);
 
 public sealed record TriggerPreviewHttpRequest(string Cron, string? TimeZone = null);
 

@@ -13,6 +13,15 @@ public sealed record SubmitRunTaskCommand(
 
 public sealed record SubmitRunCommand(string? Name, IReadOnlyList<SubmitRunTaskCommand> Tasks);
 
+public sealed record RunOrigin(
+  Guid? TriggerId = null,
+  Guid? TemplateId = null,
+  int? TemplateVersion = null,
+  IReadOnlyDictionary<string, string>? Params = null)
+{
+  public static readonly RunOrigin Api = new();
+}
+
 public sealed record CreatedRun(RunState Run, IReadOnlyList<JobState> Tasks, IReadOnlyList<JobEdge> Edges, IReadOnlyList<RunTaskOutput> Outputs);
 
 public abstract record SubmitRunResult

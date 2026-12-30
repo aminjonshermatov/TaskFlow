@@ -286,7 +286,10 @@ public sealed record RunHttpResponse(
   DateTimeOffset? FinishedAt,
   IReadOnlyList<RunTaskHttpResponse> Tasks,
   IReadOnlyList<string[]> Edges,
-  Guid? TriggerId = null);
+  Guid? TriggerId = null,
+  Guid? TemplateId = null,
+  int? TemplateVersion = null,
+  IReadOnlyDictionary<string, string>? Params = null);
 
 public sealed record RunSummaryHttpResponse(
   Guid Id,

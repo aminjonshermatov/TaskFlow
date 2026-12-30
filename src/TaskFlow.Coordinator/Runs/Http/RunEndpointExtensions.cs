@@ -16,7 +16,7 @@ namespace TaskFlow.Coordinator.Runs.Http;
 
 public static class RunEndpointRouteBuilderExtensions
 {
-  private const string GetRunRouteName = "GetRun";
+  internal const string GetRunRouteName = "GetRun";
   private const int DefaultPageSize = 50;
   private const int MaxPageSize = 200;
 
@@ -214,14 +214,19 @@ public static class RunEndpointRouteBuilderExtensions
       [.. created.Tasks.Select(job => new TaskRow(job.CorrelationId, job.TaskKey, job.Name, job.CurrentState, job.TriggerRule, job.CurrentAttempt, job.Reopens))],
       [.. created.Edges.Select(edge => (edge.ParentId, edge.ChildId))],
       created.Outputs) with
-    { TriggerId = created.Run.TriggerId };
+    {
+      TriggerId = created.Run.TriggerId,
+      TemplateId = created.Run.TemplateId,
+      TemplateVersion = created.Run.TemplateVersion,
+      Params = created.Run.Params,
+    };
 
-  private static async Task<RunHttpResponse?> LoadAsync(TaskFlowDbContext dbContext, Guid runId, CancellationToken ct)
+  internal static async Task<RunHttpResponse?> LoadAsync(TaskFlowDbContext dbContext, Guid runId, CancellationToken ct)
   {
     var run = await dbContext.Set<RunState>()
       .AsNoTracking()
       .Where(r => r.CorrelationId == runId)
-      .Select(r => new { r.Name, r.CurrentState, r.CreatedAt, r.FinishedAt, r.TriggerId })
+      .Select(r => new { r.Name, r.CurrentState, r.CreatedAt, r.FinishedAt, r.TriggerId, r.TemplateId, r.TemplateVersion, r.Params })
       .SingleOrDefaultAsync(ct);
     if (run is null)
     {
@@ -247,7 +252,12 @@ public static class RunEndpointRouteBuilderExtensions
 
     return Build(runId, run.Name, run.CurrentState, run.CreatedAt, run.FinishedAt, tasks,
       [.. edges.Select(edge => (edge.ParentId, edge.ChildId))], outputs) with
-    { TriggerId = run.TriggerId };
+    {
+      TriggerId = run.TriggerId,
+      TemplateId = run.TemplateId,
+      TemplateVersion = run.TemplateVersion,
+      Params = run.Params,
+    };
   }
 
   private static RunHttpResponse Build(

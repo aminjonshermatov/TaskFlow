@@ -463,6 +463,13 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<string>("Params")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("params")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
                     b.Property<int>("Reopens")
                         .HasColumnType("integer")
                         .HasColumnName("reopens");
@@ -679,9 +686,24 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<string>("Params")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("params")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
                     b.Property<byte[]>("RequestHash")
                         .HasColumnType("bytea")
                         .HasColumnName("request_hash");
+
+                    b.Property<Guid?>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.Property<int?>("TemplateVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("template_version");
 
                     b.Property<string>("TraceParent")
                         .HasColumnType("text")
@@ -709,6 +731,11 @@ namespace TaskFlow.Persistence.Migrations
                     b.HasIndex("CurrentState", "CorrelationId")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_runs_current_state_correlation_id");
+
+                    b.HasIndex("TemplateId", "CorrelationId")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_runs_template_id_correlation_id")
+                        .HasFilter("template_id is not null");
 
                     b.ToTable("runs", (string)null);
                 });
@@ -784,6 +811,96 @@ namespace TaskFlow.Persistence.Migrations
                     b.ToTable("run_task_outputs", (string)null);
                 });
 
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.Template", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description");
+
+                    b.Property<int>("LatestVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("latest_version");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_templates");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_templates_normalized_name");
+
+                    b.ToTable("templates", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.TemplateVersion", b =>
+                {
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Definition")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("definition");
+
+                    b.Property<string>("Layout")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("layout");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Params")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("params");
+
+                    b.Property<int>("TaskCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("task_count");
+
+                    b.HasKey("TemplateId", "Version")
+                        .HasName("pk_template_versions");
+
+                    b.ToTable("template_versions", (string)null);
+                });
+
             modelBuilder.Entity("TaskFlow.Persistence.Entities.Trigger", b =>
                 {
                     b.Property<Guid>("Id")
@@ -839,6 +956,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("paused");
 
+                    b.Property<Guid?>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
                     b.Property<string>("TimeZone")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -856,9 +977,12 @@ namespace TaskFlow.Persistence.Migrations
                         .HasDatabaseName("ix_triggers_next_fire_at")
                         .HasFilter("not paused");
 
+                    b.HasIndex("TemplateId")
+                        .HasDatabaseName("ix_triggers_template_id");
+
                     b.ToTable("triggers", null, t =>
                         {
-                            t.HasCheckConstraint("ck_triggers_kind", "kind in ('job', 'run')");
+                            t.HasCheckConstraint("ck_triggers_kind", "kind in ('job', 'run', 'template')");
 
                             t.HasCheckConstraint("ck_triggers_overlap", "overlap in ('skip', 'allow')");
                         });
@@ -1086,6 +1210,25 @@ namespace TaskFlow.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_run_task_outputs_run_tasks_run_id_job_id");
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.TemplateVersion", b =>
+                {
+                    b.HasOne("TaskFlow.Persistence.Entities.Template", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_template_versions_templates_template_id");
+                });
+
+            modelBuilder.Entity("TaskFlow.Persistence.Entities.Trigger", b =>
+                {
+                    b.HasOne("TaskFlow.Persistence.Entities.Template", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_triggers_templates_template_id");
                 });
 
             modelBuilder.Entity("TaskFlow.Persistence.Entities.TriggerFire", b =>

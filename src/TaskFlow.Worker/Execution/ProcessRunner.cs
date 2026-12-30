@@ -269,6 +269,13 @@ internal sealed partial class ProcessRunner(
     startInfo.Environment["HOME"] = workdir;
     startInfo.Environment["TASKFLOW_JOB_ID"] = request.JobId.ToString();
     startInfo.Environment["TASKFLOW_ATTEMPT"] = request.Attempt.ToString(CultureInfo.InvariantCulture);
+    foreach (var (name, value) in request.Params)
+    {
+      if (JobParams.IsValidName(name) && JobParams.IsValidValue(value))
+      {
+        startInfo.Environment[JobParams.EnvironmentPrefix + name] = value;
+      }
+    }
     if (request.HasInputs)
     {
       startInfo.Environment["TASKFLOW_INPUTS"] = Path.Combine(workdir, ResourceTransfers.InputsManifest);

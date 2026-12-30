@@ -185,7 +185,13 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
         .If(ctx => ctx.Saga.Outputs.Count > 0, expire => expire
           .ThenAsync(ctx => ResourcesOf(ctx).ExpireEarlierOutputsAsync(ctx.Saga, ctx.CancellationToken)))
         .Send(RunJobUri,
-          ctx => new RunJob(ctx.Saga.CorrelationId, ctx.Saga.CurrentAttempt, ctx.Saga.Command, ctx.Saga.TimeoutSeconds, HasResources(ctx.Saga)))
+          ctx => new RunJob(
+            ctx.Saga.CorrelationId,
+            ctx.Saga.CurrentAttempt,
+            ctx.Saga.Command,
+            ctx.Saga.TimeoutSeconds,
+            HasResources(ctx.Saga),
+            ctx.Saga.Params.Count == 0 ? null : ctx.Saga.Params))
         .TransitionTo(Queued)
     );
 

@@ -104,6 +104,7 @@ internal sealed partial class RunJobConsumer(
       Inputs = inputs,
       Outputs = decision?.Outputs ?? [],
       Missing = decision?.Missing ?? [],
+      Params = job.Params ?? ProcessRunRequest.NoParams,
       BeforeStart = inputs.Count > 0 ? StartedAsync : null,
     };
     using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.JobDeadline, running.Canceled);

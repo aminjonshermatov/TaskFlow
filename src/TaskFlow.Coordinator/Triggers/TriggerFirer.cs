@@ -9,6 +9,8 @@ using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Coordinator.Runs;
 using TaskFlow.Coordinator.Runs.Http;
+using TaskFlow.Coordinator.Templates;
+using TaskFlow.Coordinator.Triggers.Http;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
 
@@ -20,6 +22,7 @@ internal sealed partial class TriggerFirer(
   JobService jobs,
   RunService runs,
   TriggerMetrics metrics,
+  TemplateMetrics templateMetrics,
   TimeProvider timeProvider,
   ILogger<TriggerFirer> logger)
 {
@@ -50,7 +53,7 @@ internal sealed partial class TriggerFirer(
         dbContext.TriggerFires.Add(fire);
         await dbContext.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return fire;
+        return new Fired(fire.TriggerId, fire.ScheduledAt, fire.Outcome, fire.Missed, fire.Error, trigger.Kind == TriggerKind.Template);
       },
       cancellationToken);
 
@@ -59,6 +62,10 @@ internal sealed partial class TriggerFirer(
       return false;
     }
     metrics.Fired(fired.Outcome, fired.Missed);
+    if (fired.Outcome == TriggerFireOutcome.Created && fired.FromTemplate)
+    {
+      templateMetrics.RunCreated(TemplateMetrics.SourceTrigger);
+    }
     if (fired.Outcome == TriggerFireOutcome.Failed)
     {
       LogFireFailed(fired.TriggerId, fired.ScheduledAt, fired.Error);
@@ -98,9 +105,12 @@ internal sealed partial class TriggerFirer(
     }
 
     var key = IdempotencyKeyOf(trigger.Id, scheduledAt);
-    var (jobId, runId, error) = trigger.Kind == TriggerKind.Run
-      ? await CreateRunAsync(trigger, key, ct)
-      : await CreateJobAsync(trigger, key, ct);
+    var (jobId, runId, error) = trigger.Kind switch
+    {
+      TriggerKind.Run => await CreateRunAsync(trigger, key, ct),
+      TriggerKind.Template => await CreateTemplateRunAsync(trigger, key, ct),
+      _ => await CreateJobAsync(trigger, key, ct),
+    };
     if (error is not null)
     {
       fire.Error = error.Length > TriggerLimits.ErrorMaxLength ? error[..TriggerLimits.ErrorMaxLength] : error;
@@ -159,7 +169,40 @@ internal sealed partial class TriggerFirer(
     }
 
     var result = await runs.CreateInTransactionAsync(
-      dbContext, publishEndpoint, key, RunFingerprint.Compute(request), command, trigger.Id, ct);
+      dbContext, publishEndpoint, key, RunFingerprint.Compute(request), command, new RunOrigin(TriggerId: trigger.Id), ct);
+    return result switch
+    {
+      SubmitRunResult.Created created => (null, created.RunId, null),
+      SubmitRunResult.Replayed replayed => (null, replayed.RunId, null),
+      SubmitRunResult.InputsNotReady notReady => (null, null, notReady.Reason),
+      _ => (null, null, "The run of this fire already exists with another body."),
+    };
+  }
+
+  private async Task<(Guid? JobId, Guid? RunId, string? Error)> CreateTemplateRunAsync(Trigger trigger, IdempotencyKey key, CancellationToken ct)
+  {
+    TemplateTriggerHttpRequest request;
+    try
+    {
+      request = TriggerBodies.Read<TemplateTriggerHttpRequest>(trigger.Body);
+    }
+    catch (JsonException exception)
+    {
+      return (null, null, $"The stored template reference cannot be read: {exception.Message}");
+    }
+
+    var plan = await TemplateRuns.PlanAsync(
+      dbContext, request.TemplateId, request.Version, request.Params, name: trigger.Name, trigger.Id, errorPrefix: "", ct);
+    switch (plan)
+    {
+      case TemplateRunPlan.NotFound notFound:
+        return (null, null, notFound.Reason);
+      case TemplateRunPlan.Invalid invalid:
+        return (null, null, $"The template no longer accepts this trigger: {TemplateRuns.Describe(invalid.Errors)}");
+    }
+
+    var ready = (TemplateRunPlan.Ready)plan;
+    var result = await runs.CreateInTransactionAsync(dbContext, publishEndpoint, key, ready.Fingerprint, ready.Command, ready.Origin, ct);
     return result switch
     {
       SubmitRunResult.Created created => (null, created.RunId, null),
@@ -196,6 +239,8 @@ internal sealed partial class TriggerFirer(
 
   private static string Describe(Dictionary<string, string[]> errors) =>
     string.Join(" ", errors.Select(error => $"{error.Key}: {string.Join(" ", error.Value)}"));
+
+  private sealed record Fired(Guid TriggerId, DateTimeOffset ScheduledAt, string Outcome, int Missed, string? Error, bool FromTemplate);
 
   [LoggerMessage(1, LogLevel.Warning, "Trigger {TriggerId} could not create its launch for {ScheduledAt}: {Error}")]
   private partial void LogFireFailed(Guid triggerId, DateTimeOffset scheduledAt, string? error);
