@@ -563,6 +563,60 @@
         }
       }
     },
+    "/api/jobs/{jobId}/release-sandbox": {
+      "post": {
+        "tags": [
+          "Jobs"
+        ],
+        "operationId": "ReleaseJobSandbox",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/jobs/{jobId}/retry": {
       "post": {
         "tags": [
@@ -2553,7 +2607,10 @@
           "finishedAt",
           "memoryMiB",
           "cpuMillis",
-          "terminalOpenedAt"
+          "terminalOpenedAt",
+          "sandboxHeldUntil",
+          "sandboxReleasedAt",
+          "sandboxHoldRefused"
         ],
         "type": "object",
         "properties": {
@@ -2629,6 +2686,23 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "sandboxHeldUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "sandboxReleasedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "sandboxHoldRefused": {
+            "type": "boolean"
           }
         }
       },
@@ -2641,6 +2715,7 @@
           "timeoutSeconds",
           "memoryMiB",
           "cpuMillis",
+          "holdMinutes",
           "retry",
           "currentAttempt",
           "attemptLimit",
@@ -2693,6 +2768,13 @@
             "format": "int32"
           },
           "cpuMillis": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "holdMinutes": {
             "type": [
               "null",
               "integer"
@@ -3895,6 +3977,15 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "holdMinutes": {
+            "maximum": 60,
+            "minimum": 1,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -4063,6 +4154,15 @@
           "cpuMillis": {
             "maximum": 256000,
             "minimum": 100,
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "holdMinutes": {
+            "maximum": 60,
+            "minimum": 1,
             "type": [
               "null",
               "integer"

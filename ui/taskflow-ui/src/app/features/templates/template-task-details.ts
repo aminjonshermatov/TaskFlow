@@ -50,6 +50,10 @@ import { PARAM_ENV_PREFIX } from '@shared/params/param-env';
       } @else {
         <dd>{{ limitDefault }}</dd>
       }
+      @if (item.holdMinutes; as minutes) {
+        <dt i18n="@@hold.label">Песочница при ошибке</dt>
+        <dd i18n="@@hold.value">хранить {{ minutes | tfNumber }} мин</dd>
+      }
       <dt i18n="@@templateTask.retry">Попытки</dt>
       <dd>
         {{ retrySummary() }}

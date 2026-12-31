@@ -53,6 +53,7 @@ public sealed class JobState : SagaStateMachineInstance
   public int TimeoutSeconds { get; set; }
   public int? MemoryMiB { get; set; }
   public int? CpuMillis { get; set; }
+  public int? HoldMinutes { get; set; }
   public int MaxAttempts { get; set; } = 1;
   public RetryOn RetryOn { get; set; } = RetryOn.Lost;
   public int BackoffSeconds { get; set; }

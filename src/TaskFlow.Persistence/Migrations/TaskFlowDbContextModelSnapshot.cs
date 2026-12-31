@@ -276,6 +276,18 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("result");
 
+                    b.Property<DateTimeOffset?>("SandboxHeldUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sandbox_held_until");
+
+                    b.Property<bool>("SandboxHoldRefused")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sandbox_hold_refused");
+
+                    b.Property<DateTimeOffset?>("SandboxReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sandbox_released_at");
+
                     b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
@@ -513,6 +525,10 @@ namespace TaskFlow.Persistence.Migrations
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finished_at");
+
+                    b.Property<int?>("HoldMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("hold_minutes");
 
                     b.Property<string>("IdempotencyKey")
                         .HasColumnType("text")

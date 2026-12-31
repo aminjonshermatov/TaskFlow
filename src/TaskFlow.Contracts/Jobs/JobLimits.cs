@@ -11,6 +11,9 @@ public static class JobLimits
   public const int CpuMillisMin = 100;
   public const int CpuMillisMax = 256_000;
 
+  public const int HoldMinutesMin = 1;
+  public const int HoldMinutesMax = 60;
+
   public const int MaxAttemptsMin = 1;
   public const int MaxAttemptsMax = 10;
 

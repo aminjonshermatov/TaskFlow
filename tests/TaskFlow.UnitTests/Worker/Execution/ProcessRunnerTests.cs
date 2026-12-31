@@ -303,7 +303,8 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     var cgroups = new CgroupSubtree(options, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
-    var runner = new ProcessRunner(options, cgroups, Transfers, new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    var terminals = new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance);
+    var runner = new ProcessRunner(options, cgroups, Transfers, terminals, TestHolds.Create(terminals), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
     var request = NewRequest("sleep 60");
     var attemptCgroup = Path.Combine(CgroupRoot.Path, "jobs", $"{request.JobId}-{request.Attempt}");
 
@@ -778,7 +779,8 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
 
-    return new ProcessRunner(wrapped, cgroups, Transfers, new AttemptTerminals(wrapped, TimeProvider.System, NullLogger<AttemptTerminals>.Instance), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    var terminals = new AttemptTerminals(wrapped, TimeProvider.System, NullLogger<AttemptTerminals>.Instance);
+    return new ProcessRunner(wrapped, cgroups, Transfers, terminals, TestHolds.Create(terminals), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }
 
   private sealed class FakeTransfers : IResourceTransfers

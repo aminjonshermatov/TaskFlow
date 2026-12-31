@@ -38,10 +38,12 @@ public sealed record SubmitRunTaskHttpRequest(
   [property: Range(JobLimits.MemoryMiBMin, JobLimits.MemoryMiBMax)]
   int? MemoryMiB = null,
   [property: Range(JobLimits.CpuMillisMin, JobLimits.CpuMillisMax)]
-  int? CpuMillis = null)
+  int? CpuMillis = null,
+  [property: Range(JobLimits.HoldMinutesMin, JobLimits.HoldMinutesMax)]
+  int? HoldMinutes = null)
 {
   public SubmitJobHttpRequest ToJobRequest() =>
-    new(Command, TimeoutSeconds, StartAt, Retry, Name ?? Key, Description, Tags, Inputs, Outputs, Params, MemoryMiB, CpuMillis);
+    new(Command, TimeoutSeconds, StartAt, Retry, Name ?? Key, Description, Tags, Inputs, Outputs, Params, MemoryMiB, CpuMillis, HoldMinutes);
 }
 
 public sealed partial record SubmitRunHttpRequest(

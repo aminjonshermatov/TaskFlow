@@ -33,4 +33,10 @@ public sealed class JobAttempt
   public DateTimeOffset? StartedAt { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }
   public DateTimeOffset? TerminalOpenedAt { get; set; }
+
+  public DateTimeOffset? SandboxHeldUntil { get; set; }
+  public DateTimeOffset? SandboxReleasedAt { get; set; }
+  public bool SandboxHoldRefused { get; set; }
+
+  public bool IsSandboxHeld(DateTimeOffset now) => SandboxReleasedAt is null && SandboxHeldUntil > now;
 }

@@ -48,7 +48,7 @@ export type TerminalState = 'connecting' | 'open' | 'closed';
             <span i18n="@@attemptTerminal.connecting">Подключаемся к воркеру…</span>
           }
           @case ('open') {
-            <span i18n="@@attemptTerminal.open">Shell закроется вместе с попыткой</span>
+            <span i18n="@@attemptTerminal.open">Shell закроется вместе с песочницей</span>
           }
           @case ('closed') {
             <span
@@ -117,7 +117,7 @@ export class AttemptTerminal {
     this.screen?.focus();
   }
 
-  protected reopen(): void {
+  reopen(): void {
     const screen = this.screen;
     if (screen !== null) {
       screen.reset();

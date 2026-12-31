@@ -2,6 +2,7 @@ using MassTransit;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Worker.Cancellation;
+using TaskFlow.Worker.Execution.Holds;
 using TaskFlow.Worker.Protocol;
 
 namespace TaskFlow.Worker.Consumers;
@@ -9,11 +10,13 @@ namespace TaskFlow.Worker.Consumers;
 internal sealed partial class StopAttemptConsumer(
   JobCancellationRegistry cancellations,
   IAttemptKiller killer,
+  SandboxHolds holds,
   ILogger<StopAttemptConsumer> logger) : IConsumer<StopAttempt>
 {
   public async Task Consume(ConsumeContext<StopAttempt> ctx)
   {
     var (jobId, attempt) = (ctx.Message.JobId, ctx.Message.Attempt);
+    holds.Release(jobId, attempt);
     if (!await cancellations.StopAsync(jobId, attempt))
     {
       LogNotHere(jobId, attempt);

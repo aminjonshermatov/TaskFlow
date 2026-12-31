@@ -24,6 +24,7 @@ interface FakeSocket {
   readyState: number;
   onopen: (() => void) | null;
   onmessage: ((event: { data: ArrayBuffer }) => void) | null;
+  onclose: ((event: { reason: string }) => void) | null;
   readonly close: () => void;
 }
 
@@ -52,6 +53,7 @@ describe('TerminalWindowHost', () => {
               readyState: WebSocket.OPEN,
               onopen: null,
               onmessage: null,
+              onclose: null,
               close: vi.fn(),
             };
             sockets.push(socket);
@@ -209,6 +211,29 @@ describe('TerminalWindowHost', () => {
     expect(state(B).order).toBeGreaterThan(state(A).order);
     expect(focus).toHaveBeenCalledOnce();
     expect(sockets).toHaveLength(2);
+  });
+
+  it('offers a new session in a kept sandbox and starts it when opened again', async () => {
+    const { fixture, at } = await render(A);
+    const reopen = () => at(0).querySelector('.tf-attempt-terminal__reopen');
+    sockets[0]?.onclose?.({ reason: 'attempt-finished' });
+    TestBed.inject(JobsStore).upsert([jobFixture({ id: A, status: 'failed' })]);
+    await fixture.whenStable();
+    expect(reopen()).toBeNull();
+
+    const until = new Date(Date.now() + 60_000).toISOString();
+    windows.setHeldUntil(A, until);
+    await fixture.whenStable();
+    expect(reopen()).not.toBeNull();
+
+    windows.open(A, A, null, until);
+    await fixture.whenStable();
+    expect(sockets).toHaveLength(2);
+
+    sockets[1]?.onclose?.({ reason: 'attempt-finished' });
+    windows.setHeldUntil(A, null);
+    await fixture.whenStable();
+    expect(reopen()).toBeNull();
   });
 
   it('leaves the other window untouched while one is dragged', async () => {

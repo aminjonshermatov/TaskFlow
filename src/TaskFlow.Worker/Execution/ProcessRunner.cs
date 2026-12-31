@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Worker.Execution.Cgroups;
+using TaskFlow.Worker.Execution.Holds;
 using TaskFlow.Worker.Execution.Sandbox;
 using TaskFlow.Worker.Execution.Terminals;
 using TaskFlow.Worker.Resources;
@@ -17,10 +18,13 @@ internal sealed partial class ProcessRunner(
   CgroupSubtree cgroups,
   IResourceTransfers transfers,
   AttemptTerminals terminals,
+  SandboxHolds holds,
   TimeProvider timeProvider,
   ILogger<ProcessRunner> logger) : IProcessRunner
 {
   private const string WrapperScript = """echo $$ > "$1" && shift && exec "$@" """;
+
+  private const string KeeperCommand = "exec sleep infinity";
 
   private readonly ProcessRunnerOptions _options = options.Value;
 
@@ -47,12 +51,19 @@ internal sealed partial class ProcessRunner(
       request.JobId.ToString(),
       request.Attempt.ToString(CultureInfo.InvariantCulture));
 
+    var tmpdir = request.Hold is null ? null : workdir + ".tmp";
+    var held = false;
+
     JobCgroup? cgroup = null;
     try
     {
       try
       {
-        PrepareWorkdir(workdir);
+        PrepareDirectory(workdir);
+        if (tmpdir is not null)
+        {
+          PrepareDirectory(tmpdir);
+        }
       }
       catch (Exception e) when (e is IOException or UnauthorizedAccessException)
       {
@@ -92,32 +103,55 @@ internal sealed partial class ProcessRunner(
         await beforeStart();
       }
 
-      var result = await RunInCgroupAsync(request, workdir, cgroup, output, ct, kill);
-      if (request.Outputs.Count == 0 || kill.IsCancellationRequested || ct.IsCancellationRequested)
+      var result = await RunInCgroupAsync(request, workdir, tmpdir, cgroup, output, ct, kill);
+      if (kill.IsCancellationRequested || ct.IsCancellationRequested)
       {
         return result;
       }
 
-      await cgroup.KillAsync(CancellationToken.None);
-      await cgroup.WaitUntilEmptyAsync(_options.CgroupDrainTimeout, CancellationToken.None);
-      return result with { Outputs = await transfers.UploadOutputsAsync(request.Outputs, workdir, CancellationToken.None) };
+      if (request.Outputs.Count > 0)
+      {
+        await cgroup.KillAsync(CancellationToken.None);
+        await cgroup.WaitUntilEmptyAsync(_options.CgroupDrainTimeout, CancellationToken.None);
+        result = result with { Outputs = await transfers.UploadOutputsAsync(request.Outputs, workdir, CancellationToken.None) };
+      }
+
+      if (request.Hold is { } hold && hold.Results.Contains(result.Result))
+      {
+        var keeper = CreateStartInfo(request, workdir, tmpdir, cgroup, KeeperCommand);
+        var sandbox = await holds.TryHoldAsync(new SandboxToHold(
+          request.JobId,
+          request.Attempt,
+          TimeSpan.FromMinutes(hold.Minutes),
+          keeper,
+          new TerminalAttempt(request.JobId, request.Attempt, workdir, cgroup, EnvironmentOf(keeper)),
+          cgroup,
+          () => CleanupAsync(cgroup, workdir, tmpdir)));
+        held = sandbox is not null;
+        result = result with { Sandbox = sandbox, HoldRefused = !held };
+      }
+      return result;
     }
     finally
     {
-      await CleanupAsync(cgroup, workdir);
+      if (!held)
+      {
+        await CleanupAsync(cgroup, workdir, tmpdir);
+      }
     }
   }
 
   private async Task<ProcessRunResult> RunInCgroupAsync(
     ProcessRunRequest request,
     string workdir,
+    string? tmpdir,
     JobCgroup cgroup,
     IOutputSink output,
     CancellationToken ct,
     CancellationToken kill)
   {
     using var process = new Process();
-    process.StartInfo = CreateStartInfo(request, workdir, cgroup);
+    process.StartInfo = CreateStartInfo(request, workdir, tmpdir, cgroup, request.Command);
 
     try
     {
@@ -255,7 +289,8 @@ internal sealed partial class ProcessRunner(
     }
   }
 
-  private ProcessStartInfo CreateStartInfo(ProcessRunRequest request, string workdir, JobCgroup cgroup)
+  private ProcessStartInfo CreateStartInfo(
+    ProcessRunRequest request, string workdir, string? tmpdir, JobCgroup cgroup, string command)
   {
     var startInfo = new ProcessStartInfo(_options.Wrapper)
     {
@@ -270,13 +305,13 @@ internal sealed partial class ProcessRunner(
     startInfo.ArgumentList.Add(WrapperScript);
     startInfo.ArgumentList.Add("taskflow-wrapper"); // $0
     startInfo.ArgumentList.Add(cgroup.ProcsFile); // $1, then exec "$@"
-    foreach (string arg in BwrapArguments.For(_options, workdir, ReadOnlyPaths(request, workdir)))
+    foreach (string arg in BwrapArguments.For(_options, workdir, ReadOnlyPaths(request, workdir), tmpdir))
     {
       startInfo.ArgumentList.Add(arg);
     }
     startInfo.ArgumentList.Add(_options.Shell);
     startInfo.ArgumentList.Add("-c");
-    startInfo.ArgumentList.Add(request.Command);
+    startInfo.ArgumentList.Add(command);
 
     startInfo.Environment.Clear();
     startInfo.Environment["PATH"] = _options.JobPath;
@@ -311,14 +346,14 @@ internal sealed partial class ProcessRunner(
       : [.. request.Inputs.Select(input => Path.Combine(workdir, input.Path)).Distinct(StringComparer.Ordinal),
          Path.GetDirectoryName(Path.Combine(workdir, ResourceTransfers.InputsManifest))!];
 
-  private static void PrepareWorkdir(string workdir)
+  private static void PrepareDirectory(string path)
   {
-    if (Directory.Exists(workdir))
+    if (Directory.Exists(path))
     {
-      Directory.Delete(workdir, recursive: true);
+      Directory.Delete(path, recursive: true);
     }
 
-    Directory.CreateDirectory(workdir);
+    Directory.CreateDirectory(path);
   }
 
   private async Task PumpAsync(
@@ -345,7 +380,7 @@ internal sealed partial class ProcessRunner(
     }
   }
 
-  private async Task CleanupAsync(JobCgroup? cgroup, string workdir)
+  private async Task CleanupAsync(JobCgroup? cgroup, string workdir, string? tmpdir)
   {
     if (cgroup is not null)
     {
@@ -363,16 +398,19 @@ internal sealed partial class ProcessRunner(
       }
     }
 
-    try
+    foreach (var path in tmpdir is null ? (string[])[workdir] : [workdir, tmpdir])
     {
-      if (Directory.Exists(workdir))
+      try
       {
-        Directory.Delete(workdir, recursive: true);
+        if (Directory.Exists(path))
+        {
+          Directory.Delete(path, recursive: true);
+        }
       }
-    }
-    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-    {
-      LogCleanupFailed(e, workdir);
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+        LogCleanupFailed(e, path);
+      }
     }
   }
 

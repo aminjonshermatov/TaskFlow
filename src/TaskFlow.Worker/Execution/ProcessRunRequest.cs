@@ -1,3 +1,4 @@
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Resources;
 
 namespace TaskFlow.Worker.Execution;
@@ -20,6 +21,8 @@ internal sealed record ProcessRunRequest(
   public IReadOnlyDictionary<string, string> Params { get; init; } = NoParams;
 
   public bool HasInputs => Inputs.Count > 0 || Missing.Count > 0;
+
+  public SandboxHold? Hold { get; init; }
 
   public Func<Task>? BeforeStart { get; init; }
 }

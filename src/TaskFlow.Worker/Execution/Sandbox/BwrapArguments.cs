@@ -2,7 +2,7 @@ namespace TaskFlow.Worker.Execution.Sandbox;
 
 internal static class BwrapArguments
 {
-  public static IReadOnlyList<string> For(ProcessRunnerOptions options, string workdir, IReadOnlyList<string>? readOnly = null)
+  public static IReadOnlyList<string> For(ProcessRunnerOptions options, string workdir, IReadOnlyList<string>? readOnly = null, string? tmpdir = null)
   {
     string workRoot = Path.GetFullPath(options.WorkRoot);
     workdir = Path.GetFullPath(workdir);
@@ -13,7 +13,7 @@ internal static class BwrapArguments
       "--ro-bind", "/", "/",
       "--dev", "/dev",
       "--proc", "/proc",
-      "--tmpfs", "/tmp",
+      .. tmpdir is null ? (string[])["--tmpfs", "/tmp"] : ["--bind", Path.GetFullPath(tmpdir), "/tmp"],
       "--tmpfs", workRoot,
       "--bind", workdir, workdir,
       "--remount-ro", workRoot,

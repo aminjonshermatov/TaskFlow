@@ -18,6 +18,8 @@ using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
+using TaskFlow.Worker.Execution.Holds;
+using TaskFlow.Worker.Execution.Terminals;
 using TaskFlow.Worker.Hosting;
 using TaskFlow.Worker.Logs;
 using TaskFlow.Worker.Messaging;
@@ -831,6 +833,8 @@ public sealed class RunJobConsumerTests
       .AddOptions()
       .AddSingleton<TimeProvider>(time)
       .AddSingleton<JobCancellationRegistry>()
+      .AddSingleton<AttemptTerminals>()
+      .AddSingleton<SandboxHolds>()
       .BuildServiceProvider(validateScopes: true);
   }
 
