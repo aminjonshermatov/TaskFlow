@@ -38,6 +38,7 @@ import {
   Subject,
   asyncScheduler,
   catchError,
+  delay,
   filter,
   merge,
   mergeMap,
@@ -51,6 +52,7 @@ import { JobEvents } from '../../data/job-events';
 import { JobsStore } from '../../data/jobs.store';
 import { type Job, isAhead, isRetryable, isTerminal, progressOf } from '../../model/job';
 import { type JobAttempt, mergeAttempts, mismatchedAttempt } from '../../model/job-attempt';
+import { TerminalWindows } from '../attempt-terminal/terminal-windows';
 import type { RetryDownstream } from './retry-dialog';
 
 export const ATTEMPTS_REFRESH_MS = 1_000;
@@ -98,6 +100,7 @@ interface JobCardState {
   readonly params: readonly JobParamView[];
   readonly inputs: readonly JobInputView[];
   readonly outputs: readonly JobOutputView[];
+  readonly terminalEnabled: boolean;
   readonly notFound: boolean;
   readonly cancelState: CancelState;
   readonly cancelError: UserError | null;
@@ -114,6 +117,7 @@ const initialState: JobCardState = {
   params: [],
   inputs: [],
   outputs: [],
+  terminalEnabled: false,
   notFound: false,
   cancelState: 'idle',
   cancelError: null,
@@ -148,6 +152,12 @@ export const JobCardStore = signalStore(
         store.cancelState() === 'idle' &&
         store.switchingTo() === null,
     ),
+    terminalAvailable: computed(
+      () =>
+        store.terminalEnabled() &&
+        store.job()?.status === 'running' &&
+        store.switchingTo() === null,
+    ),
     cancelPending: computed(() => store.cancelState() === 'requested' && !store.isTerminal()),
     retryVisible: computed(() => {
       const job = store.job();
@@ -172,7 +182,11 @@ export const JobCardStore = signalStore(
       () => store.retryVisible() && !store.retryPending() && store.switchingTo() === null,
     ),
   })),
-  withProps(() => ({ _cancels: new Subject<void>(), _retries: new Subject<RetryRequest>() })),
+  withProps(() => ({
+    _cancels: new Subject<void>(),
+    _retries: new Subject<RetryRequest>(),
+    _terminals: inject(TerminalWindows),
+  })),
   withMethods((store, api = inject(Api), jobs = inject(JobsStore), events = inject(JobEvents)) => {
     const refreshes = new Subject<void>();
     const retries = new Subject<void>();
@@ -195,7 +209,7 @@ export const JobCardStore = signalStore(
       if (store.jobId() !== id) {
         return;
       }
-      const { attempts, description, inputs, outputs, params, ...job } = response;
+      const { attempts, description, inputs, outputs, params, terminalEnabled, ...job } = response;
       const paramViews = jobParamViews(params);
       jobs.upsert([job]);
       const inputViews = jobInputViews(inputs);
@@ -205,6 +219,7 @@ export const JobCardStore = signalStore(
         {
           attempts: mergeAttempts(store.attempts(), attempts ?? []),
           description: description ?? null,
+          terminalEnabled: terminalEnabled ?? false,
           ...(sameParams(store.params(), paramViews) ? {} : { params: paramViews }),
           ...(sameInputs(store.inputs(), inputViews) ? {} : { inputs: inputViews }),
           ...(sameOutputs(store.outputs(), outputViews) ? {} : { outputs: outputViews }),
@@ -249,6 +264,10 @@ export const JobCardStore = signalStore(
         events.updates$.pipe(filter((updates) => updates.some((update) => update.jobId === id))),
         events.opened$,
         refreshes,
+        store._terminals.started$.pipe(
+          filter((jobId) => jobId === id),
+          delay(ATTEMPTS_REFRESH_MS),
+        ),
       ).pipe(
         filter(() => store.jobId() === id && store.isLoaded() && !store.notFound()),
         throttleTime(ATTEMPTS_REFRESH_MS, asyncScheduler, { leading: true, trailing: true }),

@@ -124,3 +124,11 @@
     </main>
   </mat-sidenav-content>
 </mat-sidenav-container>
+
+@defer (when terminals.any()) {
+  <tf-terminal-window-host />
+} @error {
+  <p class="tf-terminal-error" role="alert" i18n="@@terminalWindow.loadFailed">
+    Не удалось загрузить терминал. Обновите страницу.
+  </p>
+}

@@ -8,7 +8,7 @@ internal sealed class TerminalOptions : IValidatableObject
 {
   public const string SectionName = "Terminal";
 
-  public bool Enabled { get; set; }
+  public bool Enabled { get; set; } = true;
 
   [Range(typeof(TimeSpan), "00:00:00.050", "00:05:00", ErrorMessage = "KeepAliveInterval must be in [50ms, 5m]")]
   public TimeSpan KeepAliveInterval { get; set; } = TimeSpan.FromSeconds(10);

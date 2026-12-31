@@ -1,27 +1,8 @@
 @use 'font';
+@use 'palette';
 
 :host {
-  --tf-log-background: #1b1d23;
-  --tf-log-stdout: #d4d7dd;
-  --tf-log-stderr: #ff8a80;
-  --tf-log-muted: #7d838f;
-  --tf-log-border: #30343c;
-  --tf-ansi-0: #1b1d23;
-  --tf-ansi-1: #e5534b;
-  --tf-ansi-2: #57ab5a;
-  --tf-ansi-3: #c69026;
-  --tf-ansi-4: #539bf5;
-  --tf-ansi-5: #b083f0;
-  --tf-ansi-6: #39c5cf;
-  --tf-ansi-7: #c5cad3;
-  --tf-ansi-8: #636e7b;
-  --tf-ansi-9: #ff938a;
-  --tf-ansi-10: #6bc46d;
-  --tf-ansi-11: #daaa3f;
-  --tf-ansi-12: #6cb6ff;
-  --tf-ansi-13: #dcbdfb;
-  --tf-ansi-14: #56d4dd;
-  --tf-ansi-15: #f0f3f6;
+  @include palette.terminal-colors;
 
   position: relative;
   display: flex;

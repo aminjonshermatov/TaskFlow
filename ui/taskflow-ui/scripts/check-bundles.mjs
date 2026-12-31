@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 const STATS = 'dist/taskflow-ui/browser-stats.json';
 const EDITOR_PACKAGES = /node_modules\/(@codemirror|@lezer|@replit|style-mod|w3c-keyname|crelt)\//;
+const TERMINAL_PACKAGES = /node_modules\/@xterm\//;
 const FEATURE_SOURCE = /^src\/app\/features\//;
 const INITIAL_ENTRY = /^(src\/main\.ts|angular:polyfills)/;
 const EDITOR_ENTRY = /code-editor\/code-mirror-view\.ts$/;
@@ -55,6 +56,16 @@ for (const [file, output] of scripts) {
   }
 }
 
+const terminalChunks = scripts
+  .filter(([, output]) => Object.keys(output.inputs).some((input) => TERMINAL_PACKAGES.test(input)))
+  .map(([file]) => file);
+if (terminalChunks.length === 0) {
+  failures.push('no chunk contains xterm.js; update TERMINAL_PACKAGES');
+}
+for (const file of terminalChunks.filter((chunk) => initial.has(chunk))) {
+  failures.push(`${file}: xterm.js is in the initial bundle`);
+}
+
 if (core.size === 0) {
   failures.push('no chunk contains the code editor; update EDITOR_ENTRY or EDITOR_PACKAGES');
 }
@@ -82,6 +93,7 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(`✔ code editor: lazy, core ${kB(coreBytes)} of ${kB(EDITOR_CORE_LIMIT_BYTES)}`);
+console.log(`✔ xterm.js: lazy, ${kB(bytes(terminalChunks))}`);
 for (const { name, size } of optional) {
   console.log(`✔ ${name}: lazy, ${kB(size)} of ${kB(OPTIONAL_LIMIT_BYTES)}`);
 }

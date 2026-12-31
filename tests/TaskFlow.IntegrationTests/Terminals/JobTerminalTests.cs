@@ -135,6 +135,20 @@ public sealed class JobTerminalTests(InfraFixture infra) : IAsyncLifetime
   }
 
   [Fact]
+  public async Task OutputWithoutAcknowledgements_StopsAtTheWindow()
+  {
+    var jobId = await RunJobAsync("exec sleep 300");
+    using var terminal = await ConnectAsync(jobId, acknowledges: false);
+
+    await terminal.TypeAsync("yes\r");
+    await terminal.ReadUntilSilentAsync(TimeSpan.FromSeconds(2));
+
+    Assert.InRange(
+      terminal.Received, TerminalLimits.OutputWindowBytes - TerminalLimits.MaxChunkBytes, TerminalLimits.OutputWindowBytes);
+    await CancelAsync(jobId);
+  }
+
+  [Fact]
   public async Task FifthSession_IsRefused_AndAFreedPlaceIsUsedAgain()
   {
     var jobId = await RunJobAsync("exec sleep 300");
@@ -163,6 +177,8 @@ public sealed class JobTerminalTests(InfraFixture infra) : IAsyncLifetime
   [InlineData("not json")]
   [InlineData("""{"type":"resize","columns":0,"rows":10}""")]
   [InlineData("""{"type":"unknown"}""")]
+  [InlineData("""{"type":"ack","offset":1000000}""")]
+  [InlineData("""{"type":"ack","offset":0}""")]
   public async Task InvalidControlMessage_ClosesTheSession(string message)
   {
     var jobId = await RunJobAsync("exec sleep 300");
@@ -277,11 +293,11 @@ public sealed class JobTerminalTests(InfraFixture infra) : IAsyncLifetime
     }
   }
 
-  private async Task<TerminalClient> ConnectAsync(Guid jobId, string query = "")
+  private async Task<TerminalClient> ConnectAsync(Guid jobId, string query = "", bool acknowledges = true)
   {
     var socket = CreateSocket(Origin);
     await socket.ConnectAsync(TerminalUri(Client, jobId, query), Ct);
-    return new TerminalClient(socket);
+    return new TerminalClient(socket) { Acknowledges = acknowledges };
   }
 
   private static async Task<HttpStatusCode> RefusalAsync(HttpClient client, Guid jobId, string? origin)
@@ -307,9 +323,26 @@ public sealed class JobTerminalTests(InfraFixture infra) : IAsyncLifetime
 
   private sealed class TerminalClient(ClientWebSocket socket) : IDisposable
   {
+    private const int AckEveryBytes = 64 * 1024;
+
     private readonly Decoder _decoder = Encoding.UTF8.GetDecoder();
     private readonly StringBuilder _text = new();
     private readonly byte[] _buffer = new byte[32 * 1024];
+    private long _received;
+    private long _acknowledged;
+
+    public bool Acknowledges { get; init; } = true;
+
+    public long Received => _received;
+
+    public async Task ReadUntilSilentAsync(TimeSpan silence)
+    {
+      Task<bool> reading;
+      while (await Task.WhenAny(reading = ReadAsync(Ct), Task.Delay(silence, Ct)) == reading)
+      {
+        Assert.True(await reading);
+      }
+    }
 
     public Task TypeAsync(string text) =>
       socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Binary, endOfMessage: true, Ct);
@@ -357,6 +390,12 @@ public sealed class JobTerminalTests(InfraFixture infra) : IAsyncLifetime
       var received = await socket.ReceiveAsync(_buffer, ct);
       var chars = new char[received.Count + 1];
       _text.Append(chars, 0, _decoder.GetChars(_buffer, 0, received.Count, chars, 0));
+      _received += received.Count;
+      if (Acknowledges && received.EndOfMessage && _received - _acknowledged >= AckEveryBytes)
+      {
+        _acknowledged = _received;
+        await SendTextAsync($$"""{"type":"ack","offset":{{_received}}}""");
+      }
       return received.MessageType != WebSocketMessageType.Close;
     }
   }

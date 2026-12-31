@@ -13,6 +13,7 @@ internal sealed class TerminalConnection(Guid sessionId, WebSocket socket, Termi
 {
   private const int MaxControlMessageBytes = 1024;
   private const string ResizeType = "resize";
+  private const string AckType = "ack";
 
   private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
   private static readonly JsonSerializerOptions ControlJson = new(JsonSerializerDefaults.Web);
@@ -22,6 +23,8 @@ internal sealed class TerminalConnection(Guid sessionId, WebSocket socket, Termi
   private readonly TaskCompletionSource<Uri> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
   private readonly TaskCompletionSource<TerminalCloseReason> _workerClosed = new(TaskCreationOptions.RunContinuationsAsynchronously);
   private readonly TaskCompletionSource<TerminalClose> _end = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+  private long _written;
 
   public void AddHandlers(IReceiveEndpointConfigurator endpoint)
   {
@@ -58,7 +61,7 @@ internal sealed class TerminalConnection(Guid sessionId, WebSocket socket, Termi
   {
     using var stop = new CancellationTokenSource();
     var receiving = EndOnFailureAsync(ReceiveAsync(input, stop.Token, aborted), stop.Token);
-    var sending = EndOnFailureAsync(SendOutputAsync(input, stop.Token, aborted), stop.Token);
+    var sending = EndOnFailureAsync(SendOutputAsync(stop.Token, aborted), stop.Token);
     Task[] watching =
     [
       EndOnFailureAsync(WatchWorkerAsync(stop.Token), stop.Token),
@@ -100,10 +103,9 @@ internal sealed class TerminalConnection(Guid sessionId, WebSocket socket, Termi
     return Task.CompletedTask;
   }
 
-  private async Task SendOutputAsync(ISendEndpoint input, CancellationToken stop, CancellationToken aborted)
+  private async Task SendOutputAsync(CancellationToken stop, CancellationToken aborted)
   {
     long written = 0;
-    long acknowledged = 0;
     await foreach (var output in _output.Reader.ReadAllAsync(stop))
     {
       if (output.Offset < written)
@@ -116,13 +118,9 @@ internal sealed class TerminalConnection(Guid sessionId, WebSocket socket, Termi
         return;
       }
 
-      await socket.SendAsync(output.Data.AsMemory(), WebSocketMessageType.Binary, endOfMessage: true, aborted);
       written += output.Data.Length;
-      if (written - acknowledged >= TerminalLimits.AckEveryBytes)
-      {
-        await input.Send(new TerminalAck(sessionId, written), stop);
-        acknowledged = written;
-      }
+      Volatile.Write(ref _written, written);
+      await socket.SendAsync(output.Data.AsMemory(), WebSocketMessageType.Binary, endOfMessage: true, aborted);
     }
     End(TerminalClose.Of(await _workerClosed.Task));
   }
@@ -131,6 +129,7 @@ internal sealed class TerminalConnection(Guid sessionId, WebSocket socket, Termi
   {
     var buffer = new byte[TerminalLimits.MaxChunkBytes];
     long offset = 0;
+    long acknowledged = 0;
     var filled = 0;
     while (true)
     {
@@ -176,13 +175,18 @@ internal sealed class TerminalConnection(Guid sessionId, WebSocket socket, Termi
         }
         else if (received.EndOfMessage)
         {
-          if (ParseResize(buffer.AsSpan(0, filled)) is { } resize)
+          switch (ParseControl(buffer.AsSpan(0, filled)))
           {
-            await input.Send(new TerminalResize(sessionId, resize.Columns, resize.Rows), stop);
-          }
-          else
-          {
-            End(TerminalClose.InvalidMessage);
+            case { Type: ResizeType } resize when TerminalLimits.IsSize(resize.Columns) && TerminalLimits.IsSize(resize.Rows):
+              await input.Send(new TerminalResize(sessionId, resize.Columns, resize.Rows), stop);
+              break;
+            case { Type: AckType } ack when ack.Offset > acknowledged && ack.Offset <= Volatile.Read(ref _written):
+              acknowledged = ack.Offset;
+              await input.Send(new TerminalAck(sessionId, acknowledged), stop);
+              break;
+            default:
+              End(TerminalClose.InvalidMessage);
+              break;
           }
           filled = 0;
         }
@@ -194,14 +198,11 @@ internal sealed class TerminalConnection(Guid sessionId, WebSocket socket, Termi
     }
   }
 
-  private static ControlMessage? ParseResize(ReadOnlySpan<byte> json)
+  private static ControlMessage? ParseControl(ReadOnlySpan<byte> json)
   {
     try
     {
-      return JsonSerializer.Deserialize<ControlMessage>(json, ControlJson) is { Type: ResizeType } message
-        && TerminalLimits.IsSize(message.Columns) && TerminalLimits.IsSize(message.Rows)
-          ? message
-          : null;
+      return JsonSerializer.Deserialize<ControlMessage>(json, ControlJson);
     }
     catch (JsonException)
     {
@@ -283,5 +284,5 @@ internal sealed class TerminalConnection(Guid sessionId, WebSocket socket, Termi
     }
   }
 
-  private sealed record ControlMessage(string? Type, int Columns, int Rows);
+  private sealed record ControlMessage(string? Type, int Columns, int Rows, long Offset);
 }

@@ -27,6 +27,12 @@ describe('job attempts', () => {
     expect(mergeAttempts([waiting], [{ ...waiting, memoryMiB: 512 }])[0]?.memoryMiB).toBe(512);
   });
 
+  it('notices a terminal opened in a running attempt', () => {
+    const opened = { ...attempt(), terminalOpenedAt: '2026-12-31T10:00:00Z' };
+
+    expect(mergeAttempts([attempt()], [opened])[0]).toBe(opened);
+  });
+
   it('keeps the same array when nothing changed', () => {
     const current = [attempt(), attempt({ attempt: 2 })];
 
