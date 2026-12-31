@@ -45,7 +45,10 @@ export const JOB_LIMITS = {
   maxAttempts: { min: 1, max: 10 },
   retryAttempts: { min: 2, max: 10 },
   backoffSeconds: { min: 0, max: 3_600 },
+  holdMinutes: { min: 1, max: 60 },
 } as const;
+
+const DEFAULT_HOLD_MINUTES = 15;
 
 const MILLIS_PER_CORE = 1000;
 
@@ -96,6 +99,7 @@ export interface JobSpec {
   readonly timeoutSeconds: number;
   readonly memoryMiB: number | null;
   readonly cpuMillis: number | null;
+  readonly holdMinutes: number | null;
   readonly retry: JobRetry;
   readonly inputs: readonly JobInputSpec[];
   readonly outputs: readonly JobOutputSpec[];
@@ -127,6 +131,8 @@ export interface JobSpecDraft {
   timeoutSeconds: number;
   memoryMiB: number | null;
   cpuCores: number | null;
+  hold: boolean;
+  holdMinutes: number;
   mode: DeliveryMode;
   maxAttempts: number;
   retryOn: Record<RetryReason, boolean>;
@@ -147,6 +153,8 @@ export function defaultJobSpecDraft(command = ''): JobSpecDraft {
     timeoutSeconds: 60,
     memoryMiB: null,
     cpuCores: null,
+    hold: false,
+    holdMinutes: DEFAULT_HOLD_MINUTES,
     mode: 'at-most-once',
     maxAttempts: 3,
     retryOn: { lost: true, failed: false, timed_out: false },
@@ -210,6 +218,7 @@ export function draftToSpec(draft: JobSpecDraft): JobSpec {
     timeoutSeconds: draft.timeoutSeconds,
     memoryMiB: draft.memoryMiB,
     cpuMillis: draft.cpuCores === null ? null : Math.round(draft.cpuCores * MILLIS_PER_CORE),
+    holdMinutes: draft.hold ? draft.holdMinutes : null,
     retry,
     inputs: draft.inputs.map((input) => {
       const path = input.path.trim();
@@ -238,6 +247,7 @@ export type ClonableJob = Pick<
   | 'timeoutSeconds'
   | 'memoryMiB'
   | 'cpuMillis'
+  | 'holdMinutes'
   | 'retry'
   | 'inputs'
   | 'outputs'
@@ -254,6 +264,7 @@ export function cloneSpec(job: ClonableJob, now: number): JobSpec {
     timeoutSeconds: job.timeoutSeconds,
     memoryMiB: job.memoryMiB,
     cpuMillis: job.cpuMillis,
+    holdMinutes: job.holdMinutes,
     retry: {
       maxAttempts: job.retry.maxAttempts,
       retryOn: [...job.retry.retryOn],
@@ -294,6 +305,7 @@ export function specFromRequest(request: SubmitJobHttpRequest): JobSpec {
     timeoutSeconds: request.timeoutSeconds,
     memoryMiB: request.memoryMiB ?? null,
     cpuMillis: request.cpuMillis ?? null,
+    holdMinutes: request.holdMinutes ?? null,
     retry: {
       maxAttempts: request.retry?.maxAttempts ?? 1,
       retryOn: [...(request.retry?.retryOn ?? [])],
@@ -323,6 +335,8 @@ export function specToDraft(spec: JobSpec): JobSpecDraft {
     timeoutSeconds: spec.timeoutSeconds,
     memoryMiB: spec.memoryMiB,
     cpuCores: spec.cpuMillis === null ? null : coresOf(spec.cpuMillis),
+    hold: spec.holdMinutes !== null,
+    holdMinutes: spec.holdMinutes ?? defaults.holdMinutes,
     mode: atMostOnce ? 'at-most-once' : 'at-least-once',
     maxAttempts: atMostOnce ? defaults.maxAttempts : spec.retry.maxAttempts,
     retryOn: atMostOnce
@@ -355,6 +369,7 @@ export function toSubmitRequest(spec: JobSpec): SubmitJobHttpRequest {
     timeoutSeconds: spec.timeoutSeconds,
     ...(spec.memoryMiB === null ? {} : { memoryMiB: spec.memoryMiB }),
     ...(spec.cpuMillis === null ? {} : { cpuMillis: spec.cpuMillis }),
+    ...(spec.holdMinutes === null ? {} : { holdMinutes: spec.holdMinutes }),
     retry: {
       maxAttempts: spec.retry.maxAttempts,
       retryOn: [...spec.retry.retryOn],
@@ -577,6 +592,24 @@ export const jobSpecSchema = schema<JobSpecDraft>((spec) => {
 
   applyWhen(
     spec,
+    ({ value }) => value().hold,
+    (when) => {
+      required(when.holdMinutes);
+      min(when.holdMinutes, JOB_LIMITS.holdMinutes.min);
+      max(when.holdMinutes, JOB_LIMITS.holdMinutes.max);
+      validate(when.holdMinutes, ({ value }) =>
+        Number.isInteger(value())
+          ? undefined
+          : {
+              kind: 'holdWhole',
+              message: $localize`:@@jobSpec.hold.whole:Укажите целое число минут.`,
+            },
+      );
+    },
+  );
+
+  applyWhen(
+    spec,
     ({ value }) => value().startMode === 'at',
     (when) => {
       const startAtMissing = $localize`:@@jobSpec.startAt.required:Укажите дату и время запуска.`;
@@ -621,6 +654,7 @@ type ServerErrorField = keyof Pick<
   | 'timeoutSeconds'
   | 'memoryMiB'
   | 'cpuCores'
+  | 'holdMinutes'
   | 'maxAttempts'
   | 'retryOn'
   | 'backoffSeconds'
@@ -635,6 +669,7 @@ const SERVER_ERROR_FIELDS: Readonly<Record<string, ServerErrorField>> = {
   timeoutseconds: 'timeoutSeconds',
   memorymib: 'memoryMiB',
   cpumillis: 'cpuCores',
+  holdminutes: 'holdMinutes',
   'retry.maxattempts': 'maxAttempts',
   'retry.retryon': 'retryOn',
   'retry.backoffseconds': 'backoffSeconds',
@@ -658,6 +693,8 @@ export function serverFieldMessage(field: ServerErrorField, format: FormatNumber
       return $localize`:@@jobSpec.server.memory:Сервер не принял лимит памяти. Допустимо от ${format(JOB_LIMITS.memoryMiB.min)}:min: до ${format(JOB_LIMITS.memoryMiB.max)}:max: MiB.`;
     case 'cpuCores':
       return $localize`:@@jobSpec.server.cpu:Сервер не принял лимит CPU. Допустимо от ${format(JOB_LIMITS.cpuCores.min)}:min: до ${format(JOB_LIMITS.cpuCores.max)}:max: ядер.`;
+    case 'holdMinutes':
+      return $localize`:@@jobSpec.server.hold:Сервер не принял время хранения песочницы. Допустимо от ${format(JOB_LIMITS.holdMinutes.min)}:min: до ${format(JOB_LIMITS.holdMinutes.max)}:max: мин.`;
     case 'maxAttempts':
       return $localize`:@@jobSpec.server.maxAttempts:Сервер не принял число попыток. Допустимо от ${format(JOB_LIMITS.retryAttempts.min)}:min: до ${format(JOB_LIMITS.retryAttempts.max)}:max:.`;
     case 'retryOn':

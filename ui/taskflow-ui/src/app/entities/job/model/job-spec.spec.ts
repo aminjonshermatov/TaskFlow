@@ -311,6 +311,7 @@ describe('job spec', () => {
       timeoutSeconds: 90,
       memoryMiB: 256,
       cpuMillis: 1500,
+      holdMinutes: 20,
       retry: { maxAttempts: 3, retryOn: ['lost' as const], backoffSeconds: 5 },
       params: { region: 'eu', env: 'prod' },
     };
@@ -344,6 +345,7 @@ describe('job spec', () => {
       timeoutSeconds: 60,
       memoryMiB: null,
       cpuMillis: null,
+      holdMinutes: null,
       retry: { maxAttempts: 1, retryOn: [], backoffSeconds: 0 },
       inputs: [
         {
@@ -391,6 +393,16 @@ describe('job spec', () => {
       inputs: [{ resourceId: 'r2', path: 'data/model.bin' }],
       outputs: [{ name: 'dist', path: 'dist' }],
     });
+  });
+
+  it('sends how long to keep the sandbox only when it is asked for', () => {
+    const kept = draftToSpec(draft({ hold: true, holdMinutes: 30 }));
+
+    expect(toSubmitRequest(kept)).toMatchObject({ holdMinutes: 30 });
+    expect(specToDraft(kept)).toMatchObject({ hold: true, holdMinutes: 30 });
+    expect(toSubmitRequest(draftToSpec(draft({ holdMinutes: 30 })))).not.toHaveProperty(
+      'holdMinutes',
+    );
   });
 
   it('sends an input without a path when it is left empty, and nothing without resources', () => {

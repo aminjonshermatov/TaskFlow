@@ -324,6 +324,54 @@ public sealed class JobStateMachineTests
     Assert.Equal((256, 1500), (sent.MemoryMiB, sent.CpuMillis));
   }
 
+  [Theory]
+  [InlineData(1, RetryOn.Lost, "OutOfMemory,Failed,TimedOut")]
+  [InlineData(2, RetryOn.Failed, "OutOfMemory,TimedOut")]
+  [InlineData(2, RetryOn.Failed | RetryOn.TimedOut, "OutOfMemory")]
+  public async Task RunJob_holds_the_sandbox_only_for_results_that_end_the_job(int maxAttempts, RetryOn retryOn, string expected)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var held = Seed(harness, m => m.Scheduled, attempt: 0, job =>
+    {
+      job.HoldMinutes = 15;
+      job.MaxAttempts = job.AttemptLimit = maxAttempts;
+      job.RetryOn = retryOn;
+    });
+    var plain = Seed(harness, m => m.Scheduled);
+
+    await PublishAndWaitAsync(harness, new JobDue(held));
+    await PublishAndWaitAsync(harness, new JobDue(plain));
+
+    var hold = Assert.Single(SentRunJobs(harness, held)).Hold;
+    Assert.NotNull(hold);
+    Assert.Equal(15, hold.Minutes);
+    Assert.Equal(expected, string.Join(',', hold.Results));
+    Assert.Null(Assert.Single(SentRunJobs(harness, plain)).Hold);
+  }
+
+  [Fact]
+  public async Task Held_sandbox_is_recorded_and_its_release_is_announced()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Running, attempt: 1);
+    var until = harness.Time.GetUtcNow().AddMinutes(15);
+
+    await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Failed) with { SandboxHeldUntil = until });
+
+    var attempt = Assert.Single(Instance(harness, jobId).Attempts);
+    Assert.Equal((until, null, false), (attempt.SandboxHeldUntil, attempt.SandboxReleasedAt, attempt.SandboxHoldRefused));
+    Assert.True(attempt.IsSandboxHeld(harness.Time.GetUtcNow()));
+    Assert.False(attempt.IsSandboxHeld(until));
+
+    var releasedAt = harness.Time.GetUtcNow().AddMinutes(1);
+    await PublishAndWaitAsync(harness, new AttemptSandboxReleased(jobId, 1, releasedAt));
+
+    Assert.Equal("failed", Instance(harness, jobId).CurrentState);
+    Assert.Equal(releasedAt, attempt.SandboxReleasedAt);
+    Assert.False(attempt.IsSandboxHeld(harness.Time.GetUtcNow()));
+    Assert.Equal(2, PublishedStatusChanges(harness, jobId).Count);
+  }
+
   public static TheoryData<string, RetryOn, bool, bool> RetryMatrix()
   {
     var data = new TheoryData<string, RetryOn, bool, bool>();

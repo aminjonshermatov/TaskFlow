@@ -65,6 +65,34 @@ public sealed class JobStateMachineManualRetryTests
     new(jobId, attempt, WorkerId, JobResult.Failed, 1, null, at);
 
   [Theory]
+  [InlineData(true, true, false)]
+  [InlineData(true, false, false)]
+  [InlineData(false, true, false)]
+  [InlineData(false, true, true)]
+  public async Task Reopening_a_job_releases_its_held_sandbox(bool expected, bool manualRetry, bool released)
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var now = harness.Time.GetUtcNow();
+    var jobId = Seed(harness, m => m.Failed, attempt: 1, job =>
+    {
+      job.Attempts[0].SandboxHeldUntil = expected || released ? now.AddMinutes(5) : null;
+      job.Attempts[0].SandboxReleasedAt = released ? now : null;
+    });
+
+    if (manualRetry)
+    {
+      await PublishAndWaitAsync(harness, new RetryJob(jobId, 1));
+    }
+    else
+    {
+      await PublishAndWaitAsync(harness, new ResetJob(jobId, Start: true));
+    }
+
+    var releases = harness.Harness.Published.Select<ReleaseSandbox>(x => x.Context.Message.JobId == jobId, Ct).Select(x => x.Context.Message);
+    Assert.Equal(expected ? [new ReleaseSandbox(jobId, 1)] : [], releases);
+  }
+
+  [Theory]
   [InlineData(JobStatus.Failed)]
   [InlineData(JobStatus.TimedOut)]
   [InlineData(JobStatus.OutOfMemory)]

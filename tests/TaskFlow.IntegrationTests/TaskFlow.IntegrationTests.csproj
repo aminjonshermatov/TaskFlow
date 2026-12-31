@@ -34,6 +34,7 @@
     <Compile Include="..\TaskFlow.UnitTests\Fixtures\CgroupEnvironment.cs" Link="Fixtures\Shared\CgroupEnvironment.cs" />
     <Compile Include="..\TaskFlow.UnitTests\Fixtures\CgroupTestRoot.cs" Link="Fixtures\Shared\CgroupTestRoot.cs" />
     <Compile Include="..\TaskFlow.UnitTests\Fixtures\SandboxEnvironment.cs" Link="Fixtures\Shared\SandboxEnvironment.cs" />
+    <Compile Include="..\TaskFlow.UnitTests\Fixtures\TestHolds.cs" Link="Fixtures\Shared\TestHolds.cs" />
     <Compile Include="..\TaskFlow.UnitTests\Fixtures\CollectedSpans.cs" Link="Fixtures\Shared\CollectedSpans.cs" />
     <Compile Include="..\TaskFlow.UnitTests\Fixtures\CollectingOutputSink.cs" Link="Fixtures\Shared\CollectingOutputSink.cs" />
   </ItemGroup>

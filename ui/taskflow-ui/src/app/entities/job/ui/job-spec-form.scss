@@ -57,6 +57,7 @@
 }
 
 .tf-spec__choice label,
+.tf-spec__check,
 .tf-spec__reasons label {
   display: flex;
   align-items: flex-start;
@@ -64,7 +65,8 @@
   cursor: pointer;
 }
 
-.tf-spec__choice label > span {
+.tf-spec__choice label > span,
+.tf-spec__check > span {
   display: flex;
   flex-direction: column;
 }

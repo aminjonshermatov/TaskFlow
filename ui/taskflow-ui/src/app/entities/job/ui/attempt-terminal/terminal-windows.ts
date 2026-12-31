@@ -31,6 +31,7 @@ export type TerminalWindowMode = 'normal' | 'minimized' | 'maximized';
 export interface TerminalWindowState {
   readonly jobId: string;
   readonly title: string;
+  readonly heldUntil: string | null;
   readonly rect: WindowRect;
   readonly mode: TerminalWindowMode;
   readonly order: number;
@@ -63,12 +64,18 @@ export class TerminalWindows {
     });
   }
 
-  open(jobId: string, title: string, opener: HTMLElement | null = null): void {
+  open(
+    jobId: string,
+    title: string,
+    opener: HTMLElement | null = null,
+    heldUntil: string | null = null,
+  ): void {
     if (opener !== null) {
       this.openers.set(jobId, opener);
     }
     const existing = this.find(jobId);
     if (existing !== undefined) {
+      this.setHeldUntil(jobId, heldUntil);
       if (existing.mode === 'minimized') {
         this.setMode(jobId, 'normal');
       }
@@ -84,8 +91,15 @@ export class TerminalWindows {
     );
     this.state.update((windows) => [
       ...windows,
-      { jobId, title, rect, mode: 'normal', order: ++this.lastOrder },
+      { jobId, title, heldUntil, rect, mode: 'normal', order: ++this.lastOrder },
     ]);
+  }
+
+  setHeldUntil(jobId: string, heldUntil: string | null): void {
+    const window = this.find(jobId);
+    if (window !== undefined && window.heldUntil !== heldUntil) {
+      this.change(jobId, { heldUntil });
+    }
   }
 
   close(jobId: string): void {

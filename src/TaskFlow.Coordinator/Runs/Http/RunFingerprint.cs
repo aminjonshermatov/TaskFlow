@@ -37,7 +37,8 @@ public static class RunFingerprint
           : null,
         Params: task.Params is null ? null : Jobs.Http.RequestFingerprint.ParamsV4(task.Params),
         MemoryMiB: task.MemoryMiB,
-        CpuMillis: task.CpuMillis))]);
+        CpuMillis: task.CpuMillis,
+        HoldMinutes: task.HoldMinutes))]);
 
     return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonical, RunFingerprintJsonContext.Default.RunFingerprintV1));
   }
@@ -69,7 +70,9 @@ internal sealed record RunTaskFingerprintV1(
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
   int? MemoryMiB = null,
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-  int? CpuMillis = null);
+  int? CpuMillis = null,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  int? HoldMinutes = null);
 
 internal sealed record RunInputFingerprintV1(Guid ResourceId, string? Path);
 

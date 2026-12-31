@@ -8,4 +8,5 @@ public sealed record RunJob(
   bool UsesResources = false,
   IReadOnlyDictionary<string, string>? Params = null,
   int? MemoryMiB = null,
-  int? CpuMillis = null);
+  int? CpuMillis = null,
+  SandboxHold? Hold = null);

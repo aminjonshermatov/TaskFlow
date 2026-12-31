@@ -219,6 +219,27 @@
         </label>
         <tf-field-errors [field]="spec().backoffSeconds" [id]="id + '-backoffSeconds-errors'" />
       }
+
+      <label class="tf-spec__check">
+        <input type="checkbox" [formField]="spec().hold" />
+        <span>
+          <span class="tf-spec__option" i18n="@@jobSpec.hold">Сохранить песочницу при ошибке</span>
+          <span class="tf-spec__hint" i18n="@@jobSpec.hold.hint"
+            >После последней неудачной попытки её файлы и /tmp можно посмотреть в терминале.</span
+          >
+        </span>
+      </label>
+      @if (holds()) {
+        <label class="tf-spec__field">
+          <span i18n="@@jobSpec.holdMinutes">Сколько хранить, мин</span>
+          <input
+            type="number"
+            [formField]="spec().holdMinutes"
+            [attr.aria-describedby]="id + '-holdMinutes-errors'"
+          />
+        </label>
+        <tf-field-errors [field]="spec().holdMinutes" [id]="id + '-holdMinutes-errors'" />
+      }
     </section>
 
     <ng-content />

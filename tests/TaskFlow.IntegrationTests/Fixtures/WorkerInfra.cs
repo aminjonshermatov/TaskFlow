@@ -148,6 +148,7 @@ internal static class WorkerInfra
         configureBus?.Invoke(c);
       });
       builder.Services.AddTerminals();
+      builder.Services.AddSandboxHolds();
       builder.Services.AddWorkerSlots();
       builder.Services.AddWorkerShutdown();
       builder.Services.AddJobCancellation();

@@ -27,10 +27,13 @@ internal sealed partial class RunJobConsumer(
   IAttemptStartCheck startCheck,
   IOptions<JobCancellationOptions> cancellationOptions,
   IOptions<AttemptLimitsOptions> limitsOptions,
+  IBus bus,
   ILogger<RunJobConsumer> logger) : IConsumer<RunJob>
 {
   public const string WorkerShutdownError = "worker_shutdown";
   public const string CanceledBeforeStartError = "Canceled before start.";
+
+  private static readonly TimeSpan ReleaseReportTimeout = TimeSpan.FromSeconds(5);
 
   public async Task Consume(ConsumeContext<RunJob> ctx)
   {
@@ -123,6 +126,7 @@ internal sealed partial class RunJobConsumer(
       Outputs = decision?.Outputs ?? [],
       Missing = decision?.Missing ?? [],
       Params = job.Params ?? ProcessRunRequest.NoParams,
+      Hold = job.Hold,
       BeforeStart = inputs.Count > 0 ? StartedAsync : null,
     };
     using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.JobDeadline, running.Canceled);
@@ -130,6 +134,7 @@ internal sealed partial class RunJobConsumer(
     await using var logs = logPumps.Start(job.JobId, job.Attempt);
     var runStartedAt = timeProvider.GetTimestamp();
     var result = await runner.RunAsync(request, logs, stopCts.Token, killCts.Token);
+    await using var sandbox = result.Sandbox;
     var runDuration = timeProvider.GetElapsedTime(runStartedAt);
 
     if (result is { InputsError: { } conflict, InputsConflict: true })
@@ -178,6 +183,7 @@ internal sealed partial class RunJobConsumer(
 
     metrics.Duration(runDuration, result.Result);
     await logs.FinishAsync();
+    var held = running.IsCanceled ? null : sandbox;
     await ctx.Publish(
       new JobFinished(
         job.JobId,
@@ -187,8 +193,11 @@ internal sealed partial class RunJobConsumer(
         result.ExitCode,
         result.Error,
         timeProvider.GetUtcNow(),
-        result.Outputs),
+        result.Outputs,
+        held?.Until,
+        result.HoldRefused),
       CancellationToken.None);
+    held?.Keep(connectionWatcher.Watch(ctx.ReceiveContext), () => ReportReleasedAsync(job));
     LogJobFinished(result.Result, result.ExitCode);
   }
 
@@ -222,6 +231,19 @@ internal sealed partial class RunJobConsumer(
     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
     {
       return (running.IsCanceled ? StartCheck.Canceled : StartCheck.ShuttingDown, null);
+    }
+  }
+
+  private async Task ReportReleasedAsync(RunJob job)
+  {
+    try
+    {
+      using var timeout = new CancellationTokenSource(ReleaseReportTimeout, timeProvider);
+      await bus.Publish(new AttemptSandboxReleased(job.JobId, job.Attempt, timeProvider.GetUtcNow()), timeout.Token);
+    }
+    catch (Exception exception)
+    {
+      LogReleaseNotReported(exception, job.JobId, job.Attempt);
     }
   }
 
@@ -290,6 +312,9 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(15, LogLevel.Warning, "RunJob is a duplicate: this attempt is already on this worker; nothing is executed or published.")]
   private partial void LogDuplicateAttempt();
+
+  [LoggerMessage(17, LogLevel.Warning, "Job {JobId} attempt {Attempt}: the held sandbox is removed, but the coordinator was not told.")]
+  private partial void LogReleaseNotReported(Exception exception, Guid jobId, int attempt);
 
   [LoggerMessage(5, LogLevel.Warning, "Connection to RabbitMQ lost during the attempt ({Result}); noticed by {Signal}, closed by {Initiator}: {CloseReason}. The attempt was killed, JobFinished is not published and RunJob is not acked.")]
   private partial void LogFenced(JobResult result, FenceSignal signal, ShutdownInitiator? initiator, string? closeReason);

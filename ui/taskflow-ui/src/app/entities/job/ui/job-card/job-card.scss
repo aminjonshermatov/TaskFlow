@@ -171,3 +171,19 @@
     overflow-wrap: anywhere;
   }
 }
+
+.tf-job-card__held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--mat-sys-corner-small);
+  background: var(--mat-sys-tertiary-container);
+  color: var(--mat-sys-on-tertiary-container);
+  font: var(--mat-sys-body-medium);
+
+  span {
+    flex: 1 1 16rem;
+  }
+}

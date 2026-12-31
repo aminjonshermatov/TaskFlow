@@ -1,5 +1,11 @@
 import { jobFixture } from '../testing/job-fixtures';
-import { type JobAttempt, appliedLimits, mergeAttempts, mismatchedAttempt } from './job-attempt';
+import {
+  type JobAttempt,
+  appliedLimits,
+  heldUntil,
+  mergeAttempts,
+  mismatchedAttempt,
+} from './job-attempt';
 
 function attempt(overrides: Partial<JobAttempt> = {}): JobAttempt {
   return {
@@ -13,6 +19,9 @@ function attempt(overrides: Partial<JobAttempt> = {}): JobAttempt {
     memoryMiB: null,
     cpuMillis: null,
     terminalOpenedAt: null,
+    sandboxHeldUntil: null,
+    sandboxReleasedAt: null,
+    sandboxHoldRefused: false,
     ...overrides,
   };
 }
@@ -31,6 +40,21 @@ describe('job attempts', () => {
     const opened = { ...attempt(), terminalOpenedAt: '2026-12-31T10:00:00Z' };
 
     expect(mergeAttempts([attempt()], [opened])[0]).toBe(opened);
+  });
+
+  it('knows how long the sandbox of the last attempt is kept', () => {
+    const until = '2026-12-31T10:15:00Z';
+    const now = Date.parse('2026-12-31T10:00:00Z');
+    const job = jobFixture({ status: 'failed' });
+    const held = attempt({ result: 'failed', sandboxHeldUntil: until });
+    const released = { ...held, sandboxReleasedAt: '2026-12-31T09:59:00Z' };
+
+    expect(heldUntil(job, [held], now)).toBe(until);
+    expect(heldUntil(job, [held], Date.parse(until))).toBeNull();
+    expect(heldUntil(job, [released], now)).toBeNull();
+    expect(heldUntil({ ...job, status: 'queued', currentAttempt: 2 }, [held], now)).toBeNull();
+    expect(heldUntil(job, [attempt()], now)).toBeNull();
+    expect(mergeAttempts([held], [released])[0]).toBe(released);
   });
 
   it('keeps the same array when nothing changed', () => {

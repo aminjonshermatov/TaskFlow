@@ -27,6 +27,8 @@ internal sealed class JobCgroup(string path, TimeProvider timeProvider)
     await WriteAsync("cpu.max", string.Create(CultureInfo.InvariantCulture, $"{cpuQuota} {CpuPeriodMicroseconds}"), ct);
   }
 
+  public Task KillSingleProcessOnOomAsync(CancellationToken ct) => WriteAsync("memory.oom.group", "0", ct);
+
   public async Task<bool> WasKilledByMemoryLimitAsync(CancellationToken ct)
   {
     foreach (string line in await File.ReadAllLinesAsync(FileOf("memory.events"), ct))

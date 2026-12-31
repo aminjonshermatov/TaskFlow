@@ -103,6 +103,41 @@ public sealed class JobTerminalTests(InfraFixture infra) : IAsyncLifetime
   }
 
   [Fact]
+  public async Task HeldSandbox_OpensInATerminal_UntilItIsReleased()
+  {
+    var jobId = await SubmitAsync("echo evidence > note.txt; exit 7", holdMinutes: 15);
+    await WaitForStatusAsync(jobId, "failed");
+    var attempt = (await GetJobAsync(Client, jobId)).GetProperty("attempts")[0];
+    Assert.Equal(7, attempt.GetProperty("exitCode").GetInt32());
+    Assert.InRange(attempt.GetProperty("sandboxHeldUntil").GetDateTimeOffset(), DateTimeOffset.UtcNow.AddMinutes(14), DateTimeOffset.UtcNow.AddMinutes(15));
+
+    using var terminal = await ConnectAsync(jobId);
+    await terminal.TypeAsync("cat note.txt; echo re''ady\r");
+    Assert.Contains("evidence", await terminal.UntilAsync("ready\r\n"));
+    Assert.Equal(HttpStatusCode.Accepted, await ReleaseAsync(jobId));
+
+    Assert.Equal((WebSocketCloseStatus.NormalClosure, "attempt-finished"), await terminal.UntilClosedAsync());
+    await WaitUntilAsync(() => IsReleasedAsync(jobId));
+    Assert.Equal(HttpStatusCode.Conflict, await ReleaseAsync(jobId));
+    Assert.Equal(HttpStatusCode.Conflict, await RefusalAsync(Client, jobId, Origin));
+    Assert.Equal(HttpStatusCode.NotFound, await ReleaseAsync(Guid.CreateVersion7()));
+  }
+
+  [Fact]
+  public async Task HeldSandbox_IsRemovedByAManualRetry()
+  {
+    var jobId = await SubmitAsync("exit 1", holdMinutes: 15);
+    await WaitForStatusAsync(jobId, "failed");
+
+    using var retry = await Client.PostAsJsonAsync($"/api/jobs/{jobId}/retry", new { attempt = 1 }, Ct);
+    Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
+
+    await WaitUntilAsync(() => IsReleasedAsync(jobId));
+    await WaitUntilAsync(async () => (await GetJobAsync(Client, jobId)).GetProperty("attempts") is var attempts
+      && attempts.GetArrayLength() == 2 && attempts[1].GetProperty("sandboxHeldUntil").ValueKind == JsonValueKind.String);
+  }
+
+  [Fact]
   public async Task ClosedBrowser_ClosesTheShell_WhetherItSaysGoodbyeOrNot()
   {
     var jobId = await RunJobAsync("exec sleep 300");
@@ -248,18 +283,32 @@ public sealed class JobTerminalTests(InfraFixture infra) : IAsyncLifetime
     return (coordinator, coordinator.CreateClient());
   }
 
+  private async Task<HttpStatusCode> ReleaseAsync(Guid jobId)
+  {
+    using var response = await Client.PostAsync($"/api/jobs/{jobId}/release-sandbox", content: null, Ct);
+    return response.StatusCode;
+  }
+
+  private async Task<bool> IsReleasedAsync(Guid jobId) =>
+    (await GetJobAsync(Client, jobId)).GetProperty("attempts")[0].GetProperty("sandboxReleasedAt").ValueKind == JsonValueKind.String;
+
   private async Task<Guid> RunJobAsync(string command)
+  {
+    var jobId = await SubmitAsync(command);
+    await WaitForStatusAsync(jobId, "running");
+    return jobId;
+  }
+
+  private async Task<Guid> SubmitAsync(string command, int? holdMinutes = null)
   {
     using var request = new HttpRequestMessage(HttpMethod.Post, "/api/jobs")
     {
-      Content = JsonContent.Create(new { command, timeoutSeconds = 120 }),
+      Content = JsonContent.Create(new { command, timeoutSeconds = 120, holdMinutes }),
     };
     request.Headers.Add("Idempotency-Key", Guid.CreateVersion7().ToString());
     using var response = await Client.SendAsync(request, Ct);
     response.EnsureSuccessStatusCode();
-    var jobId = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
-    await WaitForStatusAsync(jobId, "running");
-    return jobId;
+    return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
   }
 
   private async Task CancelAsync(Guid jobId)

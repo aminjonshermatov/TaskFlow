@@ -50,6 +50,21 @@ public sealed class SubmitJobHttpRequestTests
     Assert.Equal([field], errors.Keys);
   }
 
+  [Theory]
+  [InlineData(null, true)]
+  [InlineData(1, true)]
+  [InlineData(60, true)]
+  [InlineData(0, false)]
+  [InlineData(61, false)]
+  public void HoldIsFromOneToSixtyMinutes(int? minutes, bool accepted)
+  {
+    var valid = SubmitJobHttpRequest.TryToCommand(ValidRequest() with { HoldMinutes = minutes }, out var command, out var errors);
+
+    Assert.Equal(accepted, valid);
+    Assert.Equal(accepted ? minutes : null, command?.HoldMinutes);
+    Assert.Equal(accepted ? null : ["HoldMinutes"], errors?.Keys);
+  }
+
   [Fact]
   public void MissingRetryUsesAtMostOnceDefaults()
   {

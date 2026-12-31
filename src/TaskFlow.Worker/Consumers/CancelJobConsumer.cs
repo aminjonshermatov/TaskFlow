@@ -2,16 +2,19 @@ using MassTransit;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Worker.Cancellation;
+using TaskFlow.Worker.Execution.Holds;
 
 namespace TaskFlow.Worker.Consumers;
 
 internal sealed partial class CancelJobConsumer(
   JobCancellationRegistry cancellations,
+  SandboxHolds holds,
   ILogger<CancelJobConsumer> logger) : IConsumer<CancelJob>
 {
   public async Task Consume(ConsumeContext<CancelJob> ctx)
   {
     var jobId = ctx.Message.JobId;
+    holds.Release(jobId);
     if (await cancellations.CancelAsync(jobId))
     {
       LogStoppingRunningJob(jobId);

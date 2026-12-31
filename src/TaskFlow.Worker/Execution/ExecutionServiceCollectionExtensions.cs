@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 
 using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Execution.Cgroups;
+using TaskFlow.Worker.Execution.Holds;
 using TaskFlow.Worker.Execution.Sandbox;
 using TaskFlow.Worker.Execution.Terminals;
 using TaskFlow.Worker.Resources;
@@ -44,8 +45,22 @@ internal static class ExecutionServiceCollectionExtensions
       services.AddHttpClient(ResourceTransfers.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
       services.AddSingleton<IResourceTransfers, ResourceTransfers>();
       services.TryAddSingleton<AttemptTerminals>();
+      services.AddSandboxHolds();
       services.AddSingleton<IProcessRunner, ProcessRunner>();
       services.TryAddSingleton(TimeProvider.System);
+
+      return services;
+    }
+
+    public IServiceCollection AddSandboxHolds()
+    {
+      services
+        .AddOptions<SandboxHoldOptions>()
+        .BindConfiguration(SandboxHoldOptions.SectionName)
+        .ValidateOnStart();
+      services.AddSingleton<IValidateOptions<SandboxHoldOptions>, ValidateSandboxHoldOptions>();
+      services.AddSingleton<SandboxHolds>();
+      services.AddHostedService(provider => provider.GetRequiredService<SandboxHolds>());
 
       return services;
     }
