@@ -22,6 +22,7 @@ using TaskFlow.Worker.Hosting;
 using TaskFlow.Worker.Logs;
 using TaskFlow.Worker.Messaging;
 using TaskFlow.Worker.Protocol;
+using TaskFlow.Worker.Terminals;
 
 namespace TaskFlow.IntegrationTests.Fixtures;
 
@@ -146,6 +147,7 @@ internal static class WorkerInfra
         c.AddWorkerConsumers();
         configureBus?.Invoke(c);
       });
+      builder.Services.AddTerminals();
       builder.Services.AddWorkerSlots();
       builder.Services.AddWorkerShutdown();
       builder.Services.AddJobCancellation();

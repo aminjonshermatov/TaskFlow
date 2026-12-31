@@ -8,6 +8,7 @@ using OpenTelemetry;
 using OpenTelemetry.Trace;
 
 using TaskFlow.Contracts.Jobs;
+using TaskFlow.Contracts.Terminals;
 using TaskFlow.Contracts.Workers;
 using TaskFlow.ServiceDefaults.Tracing;
 using TaskFlow.UnitTests.Fixtures;
@@ -24,10 +25,11 @@ public sealed class UntracedPublishSamplerTests
   [InlineData("urn:message:TaskFlow.Contracts.Workers:WorkerHeartbeat send", SamplingDecision.Drop)]
   [InlineData("TaskFlow.Contracts.Workers:WorkerHeartbeat receive", SamplingDecision.RecordAndSample)]
   [InlineData("TaskFlow.Contracts.Jobs:JobDue send", SamplingDecision.RecordAndSample)]
+  [InlineData("terminal-0197-output send", SamplingDecision.Drop)]
   [InlineData("dispatch job", SamplingDecision.RecordAndSample)]
   public void Decision_DependsOnTheSendSpanName(string name, SamplingDecision expected)
   {
-    var sampler = new UntracedPublishSampler([typeof(WorkerHeartbeat)], new AlwaysOnSampler());
+    var sampler = new UntracedPublishSampler([typeof(WorkerHeartbeat)], [TerminalQueues.Prefix], new AlwaysOnSampler());
 
     Assert.Equal(expected, sampler.ShouldSample(Root(name)).Decision);
   }
@@ -35,7 +37,7 @@ public sealed class UntracedPublishSamplerTests
   [Fact]
   public void OtherSpans_AreDecidedByTheInnerSampler()
   {
-    var sampler = new UntracedPublishSampler([typeof(WorkerHeartbeat)], new AlwaysOffSampler());
+    var sampler = new UntracedPublishSampler([typeof(WorkerHeartbeat)], [TerminalQueues.Prefix], new AlwaysOffSampler());
 
     Assert.Equal(SamplingDecision.Drop, sampler.ShouldSample(Root("dispatch job")).Decision);
   }
@@ -49,7 +51,7 @@ public sealed class UntracedPublishSamplerTests
     var spans = new CollectedSpans();
     using var tracerProvider = Sdk.CreateTracerProviderBuilder()
       .AddSource("MassTransit")
-      .SetSampler(new ParentBasedSampler(new UntracedPublishSampler([typeof(WorkerHeartbeat)], new AlwaysOnSampler())))
+      .SetSampler(new ParentBasedSampler(new UntracedPublishSampler([typeof(WorkerHeartbeat)], [TerminalQueues.Prefix], new AlwaysOnSampler())))
       .AddProcessor(spans.CreateProcessor())
       .Build();
 

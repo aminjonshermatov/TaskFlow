@@ -32,4 +32,5 @@ public sealed class JobAttempt
 
   public DateTimeOffset? StartedAt { get; set; }
   public DateTimeOffset? FinishedAt { get; set; }
+  public DateTimeOffset? TerminalOpenedAt { get; set; }
 }
