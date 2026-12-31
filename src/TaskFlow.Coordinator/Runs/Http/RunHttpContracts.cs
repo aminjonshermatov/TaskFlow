@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Resources;
 using TaskFlow.Contracts.Runs;
+using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Coordinator.Resources;
 
@@ -40,17 +41,19 @@ public sealed record SubmitRunTaskHttpRequest(
   [property: Range(JobLimits.CpuMillisMin, JobLimits.CpuMillisMax)]
   int? CpuMillis = null,
   [property: Range(JobLimits.HoldMinutesMin, JobLimits.HoldMinutesMax)]
-  int? HoldMinutes = null)
+  int? HoldMinutes = null,
+  string? Priority = null)
 {
   public SubmitJobHttpRequest ToJobRequest() =>
-    new(Command, TimeoutSeconds, StartAt, Retry, Name ?? Key, Description, Tags, Inputs, Outputs, Params, MemoryMiB, CpuMillis, HoldMinutes);
+    new(Command, TimeoutSeconds, StartAt, Retry, Name ?? Key, Description, Tags, Inputs, Outputs, Params, MemoryMiB, CpuMillis, HoldMinutes, Priority);
 }
 
 public sealed partial record SubmitRunHttpRequest(
   [property: MaxLength(JobLimits.NameMaxLength)]
   string? Name,
   [property: MaxLength(RunLimits.MaxTasks)]
-  SubmitRunTaskHttpRequest[] Tasks)
+  SubmitRunTaskHttpRequest[] Tasks,
+  string? Priority = null)
 {
   public static bool TryToCommand(
     SubmitRunHttpRequest request,
@@ -63,6 +66,11 @@ public sealed partial record SubmitRunHttpRequest(
     if (SubmitJobHttpRequest.TextError("Name", request.Name, JobLimits.NameMaxLength, allowLineBreaks: false) is { } nameError)
     {
       errors["Name"] = [nameError];
+    }
+
+    if (JobPriorityNames.ErrorOf(request.Priority) is { } priorityError)
+    {
+      errors["Priority"] = [priorityError];
     }
 
     var tasks = request.Tasks ?? [];
@@ -168,7 +176,7 @@ public sealed partial record SubmitRunHttpRequest(
     }
 
     errors = null;
-    command = new SubmitRunCommand(request.Name, taskCommands);
+    command = new SubmitRunCommand(request.Name, taskCommands, JobPriorityNames.Parse(request.Priority));
     return true;
   }
 
@@ -296,7 +304,8 @@ public sealed record RunHttpResponse(
   Guid? TriggerId = null,
   Guid? TemplateId = null,
   int? TemplateVersion = null,
-  IReadOnlyDictionary<string, string>? Params = null);
+  IReadOnlyDictionary<string, string>? Params = null,
+  string Priority = JobPriorityNames.Normal);
 
 public sealed record RunSummaryHttpResponse(
   Guid Id,

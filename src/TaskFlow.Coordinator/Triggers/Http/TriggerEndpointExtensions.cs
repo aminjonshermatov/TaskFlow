@@ -240,7 +240,7 @@ public static class TriggerEndpointRouteBuilderExtensions
       return null;
     }
     var plan = await TemplateRuns.PlanAsync(
-      dbContext, template.TemplateId, template.Version, template.Params, name: null, triggerId: null, errorPrefix: "Template.", ct);
+      dbContext, template.TemplateId, template.Version, template.Params, name: null, template.Priority, triggerId: null, errorPrefix: "Template.", ct);
     return plan switch
     {
       TemplateRunPlan.NotFound notFound => new Dictionary<string, string[]> { ["Template.TemplateId"] = [notFound.Reason] },

@@ -176,7 +176,8 @@ public sealed record TriggerFireHttpResponse(
 public sealed record TemplateTriggerHttpRequest(
   Guid TemplateId,
   int? Version = null,
-  Dictionary<string, string>? Params = null);
+  Dictionary<string, string>? Params = null,
+  string? Priority = null);
 
 public sealed record TriggerPreviewHttpRequest(string Cron, string? TimeZone = null);
 

@@ -570,6 +570,12 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnName("params")
                         .HasDefaultValueSql("'{}'::jsonb");
 
+                    b.Property<int>("Priority")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(4)
+                        .HasColumnName("priority");
+
                     b.Property<int>("Reopens")
                         .HasColumnType("integer")
                         .HasColumnName("reopens");
@@ -792,6 +798,12 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("params")
                         .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<int>("Priority")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(4)
+                        .HasColumnName("priority");
 
                     b.Property<byte[]>("RequestHash")
                         .HasColumnType("bytea")

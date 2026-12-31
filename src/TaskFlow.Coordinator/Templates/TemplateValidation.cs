@@ -65,7 +65,7 @@ internal static class TemplateValidation
       errors["Definition.Tasks"] = ["A template run starts when it is launched; startAt is not allowed in its tasks."];
       return false;
     }
-    if (!SubmitRunHttpRequest.TryToCommand(new SubmitRunHttpRequest(null, tasks), out var command, out var runErrors))
+    if (!SubmitRunHttpRequest.TryToCommand(new SubmitRunHttpRequest(null, tasks, definition.Priority), out var command, out var runErrors))
     {
       foreach (var (field, messages) in runErrors)
       {

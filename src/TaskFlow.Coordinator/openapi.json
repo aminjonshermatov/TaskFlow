@@ -2840,6 +2840,7 @@
           "memoryMiB",
           "cpuMillis",
           "holdMinutes",
+          "priority",
           "retry",
           "currentAttempt",
           "attemptLimit",
@@ -2904,6 +2905,9 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "priority": {
+            "type": "string"
           },
           "retry": {
             "$ref": "#/components/schemas/RetryHttpResponse"
@@ -3779,6 +3783,10 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "priority": {
+            "type": "string",
+            "default": "normal"
           }
         }
       },
@@ -3970,6 +3978,12 @@
               "null",
               "string"
             ]
+          },
+          "priority": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -4110,6 +4124,12 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "priority": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -4133,6 +4153,12 @@
             "items": {
               "$ref": "#/components/schemas/SubmitRunTaskHttpRequest"
             }
+          },
+          "priority": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -4292,6 +4318,12 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "priority": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -4307,6 +4339,12 @@
             "items": {
               "$ref": "#/components/schemas/SubmitRunTaskHttpRequest"
             }
+          },
+          "priority": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -4478,6 +4516,12 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "priority": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

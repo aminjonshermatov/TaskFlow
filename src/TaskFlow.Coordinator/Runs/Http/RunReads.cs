@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 
 using TaskFlow.Contracts.Runs;
+using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
 using TaskFlow.ServiceDefaults;
@@ -24,6 +25,7 @@ internal static class RunReads
       TemplateId = created.Run.TemplateId,
       TemplateVersion = created.Run.TemplateVersion,
       Params = created.Run.Params,
+      Priority = JobPriorityNames.ToName(created.Run.Priority),
     };
 
   public static async Task<RunHttpResponse?> LoadAsync(TaskFlowDbContext dbContext, Guid runId, CancellationToken ct)
@@ -31,7 +33,7 @@ internal static class RunReads
     var run = await dbContext.Set<RunState>()
       .AsNoTracking()
       .Where(r => r.CorrelationId == runId)
-      .Select(r => new { r.Name, r.CurrentState, r.CreatedAt, r.FinishedAt, r.TriggerId, r.TemplateId, r.TemplateVersion, r.Params })
+      .Select(r => new { r.Name, r.CurrentState, r.CreatedAt, r.FinishedAt, r.TriggerId, r.TemplateId, r.TemplateVersion, r.Params, r.Priority })
       .SingleOrDefaultAsync(ct);
     if (run is null)
     {
@@ -62,6 +64,7 @@ internal static class RunReads
       TemplateId = run.TemplateId,
       TemplateVersion = run.TemplateVersion,
       Params = run.Params,
+      Priority = JobPriorityNames.ToName(run.Priority),
     };
   }
 

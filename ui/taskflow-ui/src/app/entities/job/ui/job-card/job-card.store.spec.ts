@@ -47,7 +47,7 @@ describe('JobCardStore', () => {
 
   beforeEach(() => {
     notify = vi.fn();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date('2026-12-31T10:00:00Z') });
     events = { updates$: new Subject(), opened$: new Subject() };
     TestBed.configureTestingModule({
       providers: [
@@ -354,10 +354,6 @@ describe('JobCardStore', () => {
   describe('kept sandbox', () => {
     const until = '2026-12-31T10:15:00Z';
     const held = attempt({ result: 'failed', sandboxHeldUntil: until });
-
-    beforeEach(() => {
-      vi.setSystemTime(new Date('2026-12-31T10:00:00Z'));
-    });
 
     function showHeld(): void {
       store.show(A);
