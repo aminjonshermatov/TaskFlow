@@ -12,6 +12,7 @@ function attempt(overrides: Partial<JobAttempt> = {}): JobAttempt {
     finishedAt: null,
     memoryMiB: null,
     cpuMillis: null,
+    terminalOpenedAt: null,
     ...overrides,
   };
 }

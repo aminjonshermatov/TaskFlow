@@ -27,6 +27,8 @@ internal sealed class WorkerMetrics
   public const string CacheMiss = "miss";
   public const string CacheBypass = "bypass";
 
+  public const string TerminalsName = "taskflow.worker.terminals";
+
   public const string ResultTag = "result";
   public const string ReasonTag = "reason";
   public const string VerdictTag = "verdict";
@@ -44,6 +46,7 @@ internal sealed class WorkerMetrics
   private readonly Counter<long> _transferBytes;
   private readonly Counter<long> _cacheLookups;
   private readonly UpDownCounter<long> _cacheSize;
+  private readonly UpDownCounter<long> _terminals;
 
   public WorkerMetrics(IMeterFactory meterFactory)
   {
@@ -85,6 +88,10 @@ internal sealed class WorkerMetrics
       CacheSizeName,
       unit: "By",
       description: "Bytes of the worker's resource cache, downloads in progress included.");
+    _terminals = meter.CreateUpDownCounter<long>(
+      TerminalsName,
+      unit: "{session}",
+      description: "Terminal sessions open on this worker right now.");
   }
 
   public void AttemptLost() => _attemptsLost.Add(1);
@@ -120,6 +127,12 @@ internal sealed class WorkerMetrics
   {
     _busy.Add(1);
     return new BusyScope(_busy);
+  }
+
+  public BusyScope Terminal()
+  {
+    _terminals.Add(1);
+    return new BusyScope(_terminals);
   }
 
   public void LogLinesDropped(long lines, LogDropReason reason)

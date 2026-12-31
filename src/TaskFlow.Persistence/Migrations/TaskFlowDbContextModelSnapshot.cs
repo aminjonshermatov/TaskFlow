@@ -280,6 +280,10 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
 
+                    b.Property<DateTimeOffset?>("TerminalOpenedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("terminal_opened_at");
+
                     b.Property<string>("WorkerId")
                         .HasColumnType("text")
                         .HasColumnName("worker_id");

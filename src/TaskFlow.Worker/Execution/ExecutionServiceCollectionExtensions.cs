@@ -43,7 +43,7 @@ internal static class ExecutionServiceCollectionExtensions
       services.AddSingleton<IValidateOptions<ResourceTransferOptions>, ValidateResourceTransferOptions>();
       services.AddHttpClient(ResourceTransfers.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
       services.AddSingleton<IResourceTransfers, ResourceTransfers>();
-      services.AddSingleton<AttemptTerminals>();
+      services.TryAddSingleton<AttemptTerminals>();
       services.AddSingleton<IProcessRunner, ProcessRunner>();
       services.TryAddSingleton(TimeProvider.System);
 

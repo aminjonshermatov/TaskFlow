@@ -24,13 +24,14 @@ internal sealed class TerminalSession : IAsyncDisposable
   private readonly Lazy<Task> _closing;
 
   private TerminalSession(
-    Process process, PseudoTerminal terminal, SandboxEntrance entrance, JobCgroup cgroup, TimeProvider timeProvider)
+    Process process, PseudoTerminal terminal, SandboxEntrance entrance, JobCgroup cgroup, TimeProvider timeProvider, CancellationToken attemptEnded)
   {
     _process = process;
     _terminal = terminal;
     _entrance = entrance;
     _cgroup = cgroup;
     _timeProvider = timeProvider;
+    AttemptEnded = attemptEnded;
     _closing = new Lazy<Task>(CloseAsync);
     Exited = WaitForExitAsync();
   }
@@ -39,10 +40,12 @@ internal sealed class TerminalSession : IAsyncDisposable
 
   public Task<int> Exited { get; }
 
+  public CancellationToken AttemptEnded { get; }
+
   public bool IsClosed => _closing is { IsValueCreated: true, Value.IsCompleted: true };
 
   public static async Task<TerminalSession> StartAsync(
-    TerminalAttempt attempt, SandboxEntrance entrance, ProcessRunnerOptions options, TerminalSize size, TimeProvider timeProvider, CancellationToken ct)
+    TerminalAttempt attempt, SandboxEntrance entrance, ProcessRunnerOptions options, TerminalSize size, TimeProvider timeProvider, CancellationToken attemptEnded, CancellationToken ct)
   {
     var terminal = PseudoTerminal.Open(size);
     var process = new Process { StartInfo = CreateStartInfo(attempt, entrance, options, terminal.SlavePath) };
@@ -55,7 +58,7 @@ internal sealed class TerminalSession : IAsyncDisposable
         throw new TerminalUnavailableException($"The terminal shell did not start: {(await process.StandardError.ReadToEndAsync(ct)).Trim()}");
       }
       terminal.StartReading();
-      return new TerminalSession(process, terminal, entrance, attempt.Cgroup, timeProvider);
+      return new TerminalSession(process, terminal, entrance, attempt.Cgroup, timeProvider, attemptEnded);
     }
     catch (Exception exception)
     {

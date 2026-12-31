@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Resources;
 using TaskFlow.Contracts.Runs;
+using TaskFlow.Contracts.Terminals;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Monitoring;
 using TaskFlow.Coordinator.Resources;
@@ -35,6 +36,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   public Event<AttemptLost> AttemptLost { get; private set; } = null!;
   public Event<AttemptOverdue> AttemptOverdue { get; private set; } = null!;
   public Event<AttemptStarting> AttemptStarting { get; private set; } = null!;
+  public Event<AttemptTerminalOpened> AttemptTerminalOpened { get; private set; } = null!;
   public Event<CancelJobRequested> CancelJobRequested { get; private set; } = null!;
   public Event<UnblockJob> UnblockJob { get; private set; } = null!;
   public Event<SkipJob> SkipJob { get; private set; } = null!;
@@ -90,6 +92,11 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       e.CorrelateById(m => m.Message.JobId);
       e.OnMissingInstance(m => m.ExecuteAsync(ctx =>
         ctx.RespondAsync(new AttemptStartDecision(ctx.Message.JobId, ctx.Message.Attempt, AttemptStartVerdict.Stale))));
+    });
+    Event(() => AttemptTerminalOpened, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.Discard());
     });
     Event(() => CancelJobRequested, e =>
     {
@@ -215,6 +222,10 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
             resources.Outputs.Count > 0 ? resources.Outputs : null,
             resources.Missing.Count > 0 ? resources.Missing : null));
         }));
+
+    DuringAny(
+      When(AttemptTerminalOpened)
+        .Then(ctx => RecordTerminal(ctx.Saga, ctx.Message)));
 
     During(Scheduled, Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue));
 
@@ -372,6 +383,14 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       }
     }
     job.UpdatedAt = now;
+  }
+
+  private static void RecordTerminal(JobState job, AttemptTerminalOpened opened)
+  {
+    if (job.Attempts.Find(attempt => attempt.Attempt == opened.Attempt) is { } attempt)
+    {
+      attempt.TerminalOpenedAt ??= opened.OpenedAt;
+    }
   }
 
   private static void RecordFinish(JobAttempt attempt, JobFinished finished)
