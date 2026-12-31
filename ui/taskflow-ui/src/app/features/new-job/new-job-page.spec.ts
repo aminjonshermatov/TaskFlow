@@ -156,6 +156,7 @@ describe('NewJobPage', () => {
       command: 'echo hi',
       startAt: null,
       timeoutSeconds: 60,
+      priority: 'normal',
       retry: { maxAttempts: 1, retryOn: [], backoffSeconds: 0 },
     });
     request.flush(jobFixture({ id: JOB_ID, command: 'echo hi' }), {
@@ -682,6 +683,7 @@ describe('NewJobPage', () => {
         command: 'echo again',
         startAt: null,
         timeoutSeconds: 120,
+        priority: 'normal',
         retry: { maxAttempts: 4, retryOn: ['lost', 'failed'], backoffSeconds: 30 },
       });
       request.flush(jobFixture({ id: JOB_ID }));

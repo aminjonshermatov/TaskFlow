@@ -3,6 +3,7 @@ import { Component, DestroyRef, computed, inject, input, signal } from '@angular
 import { RouterLink } from '@angular/router';
 import { JobsStore } from '@entities/job/data/jobs.store';
 import { type JobStatus, shortJobId } from '@entities/job/model/job';
+import { JobPriorityBadge } from '@entities/job/ui/job-priority-badge';
 import { JobStatusChip } from '@entities/job/ui/job-status-chip';
 import { DateTimePipe } from '@shared/format/date-time.pipe';
 import { TimeTitlePipe } from '@shared/format/time-title.pipe';
@@ -13,7 +14,15 @@ import { NumberPipe } from '@shared/format/number.pipe';
 
 @Component({
   selector: 'tf-job-row',
-  imports: [CdkCopyToClipboard, DateTimePipe, JobStatusChip, NumberPipe, RouterLink, TimeTitlePipe],
+  imports: [
+    CdkCopyToClipboard,
+    DateTimePipe,
+    JobPriorityBadge,
+    JobStatusChip,
+    NumberPipe,
+    RouterLink,
+    TimeTitlePipe,
+  ],
   host: {
     role: 'row',
     class: 'tf-job-row',
@@ -45,6 +54,9 @@ import { NumberPipe } from '@shared/format/number.pipe';
           <a class="tf-job-row__name" [routerLink]="['/jobs', job.id]" [title]="job.name">{{
             job.name
           }}</a>
+        }
+        @if (job.priority !== 'normal') {
+          <tf-job-priority-badge [priority]="job.priority" />
         }
         @if (job.runId; as runId) {
           <a

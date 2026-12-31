@@ -150,11 +150,12 @@ export default class ScheduleFormPage {
   protected readonly templateChoice = linkedSignal<TemplateChoice>(() => {
     const stored = this.trigger()?.template;
     return stored == null
-      ? { templateId: this.template() ?? '', version: null, params: {} }
+      ? { templateId: this.template() ?? '', version: null, params: {}, priority: null }
       : {
           templateId: stored.templateId,
           version: stored.version ?? null,
           params: stored.params ?? {},
+          priority: stored.priority ?? null,
         };
   });
   protected readonly runJson = linkedSignal(() => {
@@ -294,7 +295,12 @@ export default class ScheduleFormPage {
       );
       return {
         ...base,
-        template: { templateId: choice.templateId, version: choice.version, params },
+        template: {
+          templateId: choice.templateId,
+          version: choice.version,
+          params,
+          ...(choice.priority === null ? {} : { priority: choice.priority }),
+        },
       };
     }
     try {

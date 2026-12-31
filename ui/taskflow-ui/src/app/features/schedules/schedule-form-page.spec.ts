@@ -284,13 +284,20 @@ describe('ScheduleFormPage', () => {
       env.value = 'prod';
       env.dispatchEvent(new Event('input'));
     }
+    const priority = root().querySelector<HTMLSelectElement>(
+      '.tf-schedule-template__priority select',
+    );
+    if (priority !== null) {
+      priority.value = 'low';
+      priority.dispatchEvent(new Event('change'));
+    }
     await settle();
 
     query('.tf-schedule-form__save').click();
     await settle();
     const create = backend.expectOne({ method: 'POST', url: '/api/triggers' });
     expect(create.request.body).toMatchObject({
-      template: { templateId: 'tpl-1', version: null, params: { env: 'prod' } },
+      template: { templateId: 'tpl-1', version: null, params: { env: 'prod' }, priority: 'low' },
     });
     expect((create.request.body as Record<string, unknown>)['job']).toBeUndefined();
     create.flush(

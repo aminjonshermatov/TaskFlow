@@ -9,6 +9,7 @@ import {
   specToDraft,
   toSubmitRequest,
 } from '@entities/job/model/job-spec';
+import type { JobPriority } from '@entities/job/model/job-priority';
 import type { TriggerRule } from '@entities/run/model/run';
 import { NODE_HEIGHT, NODE_WIDTH } from '@entities/run/model/run-layout';
 import type {
@@ -74,7 +75,12 @@ export function newTask(
     readonly draft?: JobSpecDraft;
   },
 ): EditorTask {
-  const draft = signal<JobSpecDraft>(init.draft ?? { ...defaultJobSpecDraft('true'), name: '' });
+  const draft = signal<JobSpecDraft>(
+    init.draft ?? {
+      ...defaultJobSpecDraft('true'),
+      priority: null,
+    },
+  );
   return {
     id: localId('task'),
     key: signal(init.key),
@@ -169,6 +175,7 @@ function draftOf(task: TemplateTask): JobSpecDraft {
     memoryMiB: task.memoryMiB ?? null,
     cpuMillis: task.cpuMillis ?? null,
     holdMinutes: task.holdMinutes ?? null,
+    priority: task.priority ?? null,
     retry: task.retry ?? null,
     name: task.name ?? null,
     description: task.description ?? null,
@@ -177,12 +184,16 @@ function draftOf(task: TemplateTask): JobSpecDraft {
     outputs: task.outputs ?? null,
     params: task.params ?? null,
   });
-  return specToDraft(spec);
+  return { ...specToDraft(spec), priority: spec.priority };
 }
 
-export function toDefinition(graph: EditorGraph): { readonly tasks: TemplateTask[] } {
+export function toDefinition(
+  graph: EditorGraph,
+  priority: JobPriority = 'normal',
+): TemplateVersion['definition'] {
   const keyById = new Map(graph.tasks.map((task) => [task.id, task.key().trim()]));
   return {
+    ...(priority === 'normal' ? {} : { priority }),
     tasks: graph.tasks.map((task) => {
       const job = withoutStartAt(toSubmitRequest(draftToSpec(task.draft())));
       const dependsOn = graph.edges

@@ -26,6 +26,7 @@ import {
   pathsOverlap,
   under,
 } from '@entities/resource/model/resource-paths';
+import type { JobPriority } from './job-priority';
 import { DESCRIPTION_MAX_LENGTH, MAX_TAGS, NAME_MAX_LENGTH } from './job-tags';
 
 export type RetryReason = NonNullable<RetryHttpRequest['retryOn']>[number];
@@ -100,6 +101,7 @@ export interface JobSpec {
   readonly memoryMiB: number | null;
   readonly cpuMillis: number | null;
   readonly holdMinutes: number | null;
+  readonly priority: JobPriority | null;
   readonly retry: JobRetry;
   readonly inputs: readonly JobInputSpec[];
   readonly outputs: readonly JobOutputSpec[];
@@ -131,6 +133,7 @@ export interface JobSpecDraft {
   timeoutSeconds: number;
   memoryMiB: number | null;
   cpuCores: number | null;
+  priority: JobPriority | null;
   hold: boolean;
   holdMinutes: number;
   mode: DeliveryMode;
@@ -153,6 +156,7 @@ export function defaultJobSpecDraft(command = ''): JobSpecDraft {
     timeoutSeconds: 60,
     memoryMiB: null,
     cpuCores: null,
+    priority: 'normal',
     hold: false,
     holdMinutes: DEFAULT_HOLD_MINUTES,
     mode: 'at-most-once',
@@ -219,6 +223,7 @@ export function draftToSpec(draft: JobSpecDraft): JobSpec {
     memoryMiB: draft.memoryMiB,
     cpuMillis: draft.cpuCores === null ? null : Math.round(draft.cpuCores * MILLIS_PER_CORE),
     holdMinutes: draft.hold ? draft.holdMinutes : null,
+    priority: draft.priority,
     retry,
     inputs: draft.inputs.map((input) => {
       const path = input.path.trim();
@@ -248,6 +253,7 @@ export type ClonableJob = Pick<
   | 'memoryMiB'
   | 'cpuMillis'
   | 'holdMinutes'
+  | 'priority'
   | 'retry'
   | 'inputs'
   | 'outputs'
@@ -265,6 +271,7 @@ export function cloneSpec(job: ClonableJob, now: number): JobSpec {
     memoryMiB: job.memoryMiB,
     cpuMillis: job.cpuMillis,
     holdMinutes: job.holdMinutes,
+    priority: job.priority,
     retry: {
       maxAttempts: job.retry.maxAttempts,
       retryOn: [...job.retry.retryOn],
@@ -306,6 +313,7 @@ export function specFromRequest(request: SubmitJobHttpRequest): JobSpec {
     memoryMiB: request.memoryMiB ?? null,
     cpuMillis: request.cpuMillis ?? null,
     holdMinutes: request.holdMinutes ?? null,
+    priority: request.priority ?? null,
     retry: {
       maxAttempts: request.retry?.maxAttempts ?? 1,
       retryOn: [...(request.retry?.retryOn ?? [])],
@@ -335,6 +343,7 @@ export function specToDraft(spec: JobSpec): JobSpecDraft {
     timeoutSeconds: spec.timeoutSeconds,
     memoryMiB: spec.memoryMiB,
     cpuCores: spec.cpuMillis === null ? null : coresOf(spec.cpuMillis),
+    priority: spec.priority ?? defaults.priority,
     hold: spec.holdMinutes !== null,
     holdMinutes: spec.holdMinutes ?? defaults.holdMinutes,
     mode: atMostOnce ? 'at-most-once' : 'at-least-once',
@@ -370,6 +379,7 @@ export function toSubmitRequest(spec: JobSpec): SubmitJobHttpRequest {
     ...(spec.memoryMiB === null ? {} : { memoryMiB: spec.memoryMiB }),
     ...(spec.cpuMillis === null ? {} : { cpuMillis: spec.cpuMillis }),
     ...(spec.holdMinutes === null ? {} : { holdMinutes: spec.holdMinutes }),
+    ...(spec.priority === null ? {} : { priority: spec.priority }),
     retry: {
       maxAttempts: spec.retry.maxAttempts,
       retryOn: [...spec.retry.retryOn],
@@ -655,6 +665,7 @@ type ServerErrorField = keyof Pick<
   | 'memoryMiB'
   | 'cpuCores'
   | 'holdMinutes'
+  | 'priority'
   | 'maxAttempts'
   | 'retryOn'
   | 'backoffSeconds'
@@ -670,6 +681,7 @@ const SERVER_ERROR_FIELDS: Readonly<Record<string, ServerErrorField>> = {
   memorymib: 'memoryMiB',
   cpumillis: 'cpuCores',
   holdminutes: 'holdMinutes',
+  priority: 'priority',
   'retry.maxattempts': 'maxAttempts',
   'retry.retryon': 'retryOn',
   'retry.backoffseconds': 'backoffSeconds',
@@ -695,6 +707,8 @@ export function serverFieldMessage(field: ServerErrorField, format: FormatNumber
       return $localize`:@@jobSpec.server.cpu:Сервер не принял лимит CPU. Допустимо от ${format(JOB_LIMITS.cpuCores.min)}:min: до ${format(JOB_LIMITS.cpuCores.max)}:max: ядер.`;
     case 'holdMinutes':
       return $localize`:@@jobSpec.server.hold:Сервер не принял время хранения песочницы. Допустимо от ${format(JOB_LIMITS.holdMinutes.min)}:min: до ${format(JOB_LIMITS.holdMinutes.max)}:max: мин.`;
+    case 'priority':
+      return $localize`:@@jobSpec.server.priority:Сервер не принял приоритет.`;
     case 'maxAttempts':
       return $localize`:@@jobSpec.server.maxAttempts:Сервер не принял число попыток. Допустимо от ${format(JOB_LIMITS.retryAttempts.min)}:min: до ${format(JOB_LIMITS.retryAttempts.max)}:max:.`;
     case 'retryOn':

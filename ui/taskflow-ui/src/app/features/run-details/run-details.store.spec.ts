@@ -24,6 +24,7 @@ function run(overrides: Partial<Run> = {}): Run {
     status: 'running',
     createdAt: '2026-12-28T10:00:00Z',
     finishedAt: null,
+    priority: 'normal',
     tasks: [
       {
         jobId: 'a',

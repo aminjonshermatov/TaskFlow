@@ -671,6 +671,22 @@
     "limits.default": "default",
     "templateTask.memory": "Memory",
     "templateTask.memoryValue": "{$INTERPOLATION} MiB",
-    "templateTask.cpu": "CPU, cores"
+    "templateTask.cpu": "CPU, cores",
+    "priority.low": "low",
+    "priority.normal": "normal",
+    "priority.high": "high",
+    "priority.badge": "{$INTERPOLATION} priority",
+    "jobSpec.server.priority": "The server rejected the priority.",
+    "jobSpec.priority": "Priority",
+    "jobSpec.priority.fromRun": "same as the run ({$priority})",
+    "jobSpec.priority.hint": "When all slots are busy, the higher priority starts first. Jobs that are already running are not interrupted.",
+    "jobCard.priority": "Priority",
+    "editor.priority": "Run priority",
+    "templateTask.priority": "Priority",
+    "templateTask.priorityFromRun": "{$INTERPOLATION} (same as the run)",
+    "template.priorityDefault": "as in the template ({$priority})",
+    "runTemplate.priority": "Priority",
+    "runTemplate.ownPriority": "Tasks with their own priority ({$INTERPOLATION}) keep it.",
+    "scheduleTemplate.priority": "Priority"
   }
 }
