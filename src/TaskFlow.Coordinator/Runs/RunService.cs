@@ -6,6 +6,7 @@ using MassTransit;
 
 using Microsoft.EntityFrameworkCore;
 
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Tracing;
@@ -91,6 +92,7 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       CorrelationId = Guid.CreateVersion7(now),
       CurrentState = RunStatus.Running,
       Name = command.Name,
+      Priority = command.Priority ?? JobPriority.Normal,
       IdempotencyKey = idempotencyKey?.Value,
       RequestHash = requestHash,
       TraceParent = traceParent,
@@ -158,6 +160,7 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       MemoryMiB = task.Job.MemoryMiB,
       CpuMillis = task.Job.CpuMillis,
       HoldMinutes = task.Job.HoldMinutes,
+      Priority = task.Job.Priority ?? run.Priority,
       BackoffSeconds = task.Job.BackoffSeconds,
       MaxAttempts = task.Job.MaxAttempts,
       AttemptLimit = task.Job.MaxAttempts,
@@ -200,11 +203,11 @@ public sealed class RunService(TaskFlowDbContext dbContext, IServiceScopeFactory
       .SqlQuery<Guid>($"""
         insert into runs (
           correlation_id, current_state, name, idempotency_key, request_hash, trace_parent, created_at, updated_at, trigger_id,
-          template_id, template_version, params)
+          template_id, template_version, params, priority)
         values (
           {run.CorrelationId}, {run.CurrentState}, {run.Name}, {run.IdempotencyKey}, {run.RequestHash},
           {run.TraceParent}, {run.CreatedAt}, {run.UpdatedAt}, {run.TriggerId},
-          {run.TemplateId}, {run.TemplateVersion}, {JsonSerializer.Serialize(run.Params)}::jsonb)
+          {run.TemplateId}, {run.TemplateVersion}, {JsonSerializer.Serialize(run.Params)}::jsonb, {(int)run.Priority})
         on conflict do nothing
         returning correlation_id as "Value"
         """)

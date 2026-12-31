@@ -26,6 +26,7 @@ export type JobCardFieldsView = Omit<
   | 'runId'
   | 'taskKey'
   | 'triggerId'
+  | 'priority'
 > & {
   readonly firstStartedAt: string | null;
   readonly appliedMemoryMiB: number | null;

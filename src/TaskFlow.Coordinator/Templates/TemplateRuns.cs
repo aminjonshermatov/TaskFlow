@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 
 using Microsoft.EntityFrameworkCore;
 
+using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Coordinator.Runs;
 using TaskFlow.Coordinator.Runs.Http;
@@ -28,6 +29,7 @@ public static class TemplateRuns
     int? version,
     IReadOnlyDictionary<string, string>? parameters,
     string? name,
+    string? priority,
     Guid? triggerId,
     string errorPrefix,
     CancellationToken ct)
@@ -58,11 +60,16 @@ public static class TemplateRuns
       errors[$"{errorPrefix}Name"] = [nameError];
     }
 
+    if (JobPriorityNames.ErrorOf(priority) is { } priorityError)
+    {
+      errors[$"{errorPrefix}Priority"] = [priorityError];
+    }
+
     var declared = TemplateJson.Read<TemplateParamHttpRequest[]>(stored.Params);
     var resolved = TemplateParameters.Resolve(declared, parameters, $"{errorPrefix}Params", errors);
     var definition = TemplateJson.Read<TemplateDefinitionHttpRequest>(stored.Definition);
     var runName = string.IsNullOrWhiteSpace(name) ? template.Name : name;
-    if (!SubmitRunHttpRequest.TryToCommand(new SubmitRunHttpRequest(runName, definition.Tasks), out var command, out var runErrors))
+    if (!SubmitRunHttpRequest.TryToCommand(new SubmitRunHttpRequest(runName, definition.Tasks, definition.Priority), out var command, out var runErrors))
     {
       foreach (var (field, messages) in runErrors)
       {
@@ -75,25 +82,34 @@ public static class TemplateRuns
     }
 
     var origin = new RunOrigin(triggerId, templateId, number, resolved);
-    return new TemplateRunPlan.Ready(command, origin, Fingerprint(templateId, version, name, parameters));
+    var prioritized = command with { Priority = JobPriorityNames.Parse(priority) ?? command.Priority };
+    return new TemplateRunPlan.Ready(prioritized, origin, Fingerprint(templateId, version, name, parameters, priority));
   }
 
   public static string Describe(Dictionary<string, string[]> errors) =>
     string.Join(" ", errors.Select(error => $"{error.Key}: {string.Join(" ", error.Value)}"));
 
-  private static byte[] Fingerprint(Guid templateId, int? version, string? name, IReadOnlyDictionary<string, string>? parameters)
+  private static byte[] Fingerprint(Guid templateId, int? version, string? name, IReadOnlyDictionary<string, string>? parameters, string? priority)
   {
     var canonical = new TemplateRunFingerprintV1(
       1,
       templateId,
       version,
       name,
-      [.. (parameters ?? new Dictionary<string, string>()).OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new[] { pair.Key, pair.Value })]);
+      [.. (parameters ?? new Dictionary<string, string>()).OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new[] { pair.Key, pair.Value })],
+      priority);
     return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonical, TemplateRunFingerprintJsonContext.Default.TemplateRunFingerprintV1));
   }
 }
 
-internal sealed record TemplateRunFingerprintV1(int Version, Guid TemplateId, int? TemplateVersion, string? Name, string[][] Params);
+internal sealed record TemplateRunFingerprintV1(
+  int Version,
+  Guid TemplateId,
+  int? TemplateVersion,
+  string? Name,
+  string[][] Params,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  string? Priority = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(TemplateRunFingerprintV1))]

@@ -387,7 +387,7 @@ public static class TemplateEndpointRouteBuilderExtensions
     }
 
     var plan = await TemplateRuns.PlanAsync(
-      dbContext, templateId, request.Version, request.Params, request.Name, triggerId: null, errorPrefix: "", ct);
+      dbContext, templateId, request.Version, request.Params, request.Name, request.Priority, triggerId: null, errorPrefix: "", ct);
     switch (plan)
     {
       case TemplateRunPlan.NotFound notFound:
