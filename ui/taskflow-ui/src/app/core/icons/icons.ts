@@ -37,6 +37,7 @@ import lockClock from '@material-symbols/svg-400/outlined/lock_clock.svg';
 import menu from '@material-symbols/svg-400/outlined/menu.svg';
 import minimize from '@material-symbols/svg-400/outlined/minimize.svg';
 import openInFull from '@material-symbols/svg-400/outlined/open_in_full.svg';
+import pause from '@material-symbols/svg-400/outlined/pause.svg';
 import playCircle from '@material-symbols/svg-400/outlined/play_circle.svg';
 import schedule from '@material-symbols/svg-400/outlined/schedule.svg';
 import schema from '@material-symbols/svg-400/outlined/schema.svg';
@@ -80,6 +81,7 @@ const ICONS: Readonly<Record<string, string>> = {
   menu,
   minimize,
   open_in_full: openInFull,
+  pause,
   play_circle: playCircle,
   schedule,
   schema,

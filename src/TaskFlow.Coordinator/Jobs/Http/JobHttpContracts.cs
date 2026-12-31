@@ -393,6 +393,8 @@ public sealed record JobAttemptHttpResponse(
   DateTimeOffset? TerminalOpenedAt,
   DateTimeOffset? SandboxHeldUntil,
   DateTimeOffset? SandboxReleasedAt,
+  DateTimeOffset? PausedAt,
+  DateTimeOffset? PausedUntil,
   bool SandboxHoldRefused)
 {
   public static JobAttemptHttpResponse FromDomain(JobAttempt attempt) => new(
@@ -408,6 +410,8 @@ public sealed record JobAttemptHttpResponse(
     TerminalOpenedAt: attempt.TerminalOpenedAt,
     SandboxHeldUntil: attempt.SandboxHeldUntil,
     SandboxReleasedAt: attempt.SandboxReleasedAt,
+    PausedAt: attempt.PausedAt,
+    PausedUntil: attempt.PausedUntil,
     SandboxHoldRefused: attempt.SandboxHoldRefused);
 
   private static string ResultName(JobResult result) => result switch

@@ -183,7 +183,8 @@
   color: var(--mat-sys-on-tertiary-container);
   font: var(--mat-sys-body-medium);
 
-  span {
+  span,
+  tf-job-pause-note {
     flex: 1 1 16rem;
   }
 }

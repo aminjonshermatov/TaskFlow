@@ -98,9 +98,9 @@ public sealed class JobHttpResponseTests
     Assert.NotNull(response.Attempts);
     Assert.Equal([1, 2], response.Attempts.Select(attempt => attempt.Attempt));
     Assert.Equal(
-      new JobAttemptHttpResponse(1, "worker-1", "timed_out", 7, "timeout", Now.AddSeconds(1), Now.AddSeconds(2), 1024, 1500, Now.AddSeconds(4), null, null, false),
+      new JobAttemptHttpResponse(1, "worker-1", "timed_out", 7, "timeout", Now.AddSeconds(1), Now.AddSeconds(2), 1024, 1500, Now.AddSeconds(4), null, null, null, null, false),
       response.Attempts[0]);
-    Assert.Equal(new JobAttemptHttpResponse(2, null, null, null, null, null, null, null, null, null, null, null, false), response.Attempts[1]);
+    Assert.Equal(new JobAttemptHttpResponse(2, null, null, null, null, null, null, null, null, null, null, null, null, null, false), response.Attempts[1]);
   }
 
   [Fact]

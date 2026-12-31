@@ -18,6 +18,7 @@ using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Consumers;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
+using TaskFlow.Worker.Execution.Pauses;
 using TaskFlow.Worker.Hosting;
 using TaskFlow.Worker.Logs;
 using TaskFlow.Worker.Messaging;
@@ -156,6 +157,7 @@ internal static class WorkerInfra
       builder.Services.AddJobLogs();
       builder.Services
         .AddSingleton(runner)
+        .AddSingleton<AttemptPauses>()
         .AddSingleton(new WorkerIdentity(WorkerId))
         .AddSingleton<WorkerMetrics>()
         .AddSingleton<IConnectionWatcher, ConnectionWatcher>()

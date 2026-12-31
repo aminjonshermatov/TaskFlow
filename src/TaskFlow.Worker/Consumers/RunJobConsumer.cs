@@ -33,7 +33,7 @@ internal sealed partial class RunJobConsumer(
   public const string WorkerShutdownError = "worker_shutdown";
   public const string CanceledBeforeStartError = "Canceled before start.";
 
-  private static readonly TimeSpan ReleaseReportTimeout = TimeSpan.FromSeconds(5);
+  private static readonly TimeSpan ReportTimeout = TimeSpan.FromSeconds(5);
 
   public async Task Consume(ConsumeContext<RunJob> ctx)
   {
@@ -127,6 +127,7 @@ internal sealed partial class RunJobConsumer(
       Missing = decision?.Missing ?? [],
       Params = job.Params ?? ProcessRunRequest.NoParams,
       Hold = job.Hold,
+      PauseChanged = ReportPauseAsync,
       BeforeStart = inputs.Count > 0 ? StartedAsync : null,
     };
     using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(shutdown.JobDeadline, running.Canceled);
@@ -238,12 +239,25 @@ internal sealed partial class RunJobConsumer(
   {
     try
     {
-      using var timeout = new CancellationTokenSource(ReleaseReportTimeout, timeProvider);
+      using var timeout = new CancellationTokenSource(ReportTimeout, timeProvider);
       await bus.Publish(new AttemptSandboxReleased(job.JobId, job.Attempt, timeProvider.GetUtcNow()), timeout.Token);
     }
     catch (Exception exception)
     {
       LogReleaseNotReported(exception, job.JobId, job.Attempt);
+    }
+  }
+
+  private async Task ReportPauseAsync(AttemptPauseChanged change)
+  {
+    try
+    {
+      using var timeout = new CancellationTokenSource(ReportTimeout, timeProvider);
+      await bus.Publish(change, timeout.Token);
+    }
+    catch (Exception exception)
+    {
+      LogPauseNotReported(exception, change.JobId, change.Attempt, change.Revision);
     }
   }
 
@@ -312,6 +326,9 @@ internal sealed partial class RunJobConsumer(
 
   [LoggerMessage(15, LogLevel.Warning, "RunJob is a duplicate: this attempt is already on this worker; nothing is executed or published.")]
   private partial void LogDuplicateAttempt();
+
+  [LoggerMessage(18, LogLevel.Warning, "Job {JobId} attempt {Attempt}: the coordinator was not told about pause change {Revision}.")]
+  private partial void LogPauseNotReported(Exception exception, Guid jobId, int attempt, int revision);
 
   [LoggerMessage(17, LogLevel.Warning, "Job {JobId} attempt {Attempt}: the held sandbox is removed, but the coordinator was not told.")]
   private partial void LogReleaseNotReported(Exception exception, Guid jobId, int attempt);

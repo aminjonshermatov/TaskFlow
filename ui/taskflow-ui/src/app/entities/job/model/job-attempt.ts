@@ -16,6 +16,7 @@ function sameAttempt(a: JobAttempt, b: JobAttempt): boolean {
     a.memoryMiB === b.memoryMiB &&
     a.cpuMillis === b.cpuMillis &&
     a.terminalOpenedAt === b.terminalOpenedAt &&
+    a.pausedUntil === b.pausedUntil &&
     a.sandboxHeldUntil === b.sandboxHeldUntil &&
     a.sandboxReleasedAt === b.sandboxReleasedAt &&
     a.sandboxHoldRefused === b.sandboxHoldRefused
@@ -73,5 +74,12 @@ export function heldUntil(
     sandboxReleasedAt === null &&
     Date.parse(sandboxHeldUntil) > now
     ? sandboxHeldUntil
+    : null;
+}
+
+export function pausedUntil(job: Job | undefined, attempts: readonly JobAttempt[]): string | null {
+  const last = attempts.at(-1);
+  return job?.status === 'running' && last?.attempt === job.currentAttempt
+    ? last.pausedUntil
     : null;
 }

@@ -5,10 +5,15 @@ using System.Text;
 using System.Text.Json;
 
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Terminals;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.IntegrationTests.Fixtures;
+using TaskFlow.Persistence;
+using TaskFlow.Persistence.Entities;
 
 namespace TaskFlow.IntegrationTests.Terminals;
 
@@ -121,6 +126,44 @@ public sealed class JobTerminalTests(InfraFixture infra) : IAsyncLifetime
     Assert.Equal(HttpStatusCode.Conflict, await ReleaseAsync(jobId));
     Assert.Equal(HttpStatusCode.Conflict, await RefusalAsync(Client, jobId, Origin));
     Assert.Equal(HttpStatusCode.NotFound, await ReleaseAsync(Guid.CreateVersion7()));
+  }
+
+  [Fact]
+  public async Task PausedJob_StaysRunning_OpensInATerminal_AndGoesOn()
+  {
+    var jobId = await RunJobAsync("until [ -e stop ]; do sleep 0.05; done; echo gone > note.txt");
+    using var terminal = await ConnectAsync(jobId);
+    await terminal.TypeAsync("echo re''ady\r");
+    await terminal.UntilAsync("ready\r\n");
+
+    Assert.Equal(HttpStatusCode.Accepted, await PostAsync(jobId, "pause"));
+    await WaitUntilAsync(() => IsPausedAsync(jobId));
+    Assert.Equal(HttpStatusCode.Accepted, await PostAsync(jobId, "pause"));
+    await terminal.TypeAsync("touch stop; sleep 0.5; ls no* || echo st''ill\r");
+    await terminal.UntilAsync("still\r\n");
+    Assert.Equal("running", (await GetJobAsync(Client, jobId)).GetProperty("status").GetString());
+
+    Assert.Equal(HttpStatusCode.Accepted, await PostAsync(jobId, "resume"));
+    await WaitForStatusAsync(jobId, "succeeded");
+    Assert.False(await IsPausedAsync(jobId));
+    Assert.Equal(HttpStatusCode.Conflict, await PostAsync(jobId, "pause"));
+    Assert.Equal(HttpStatusCode.Conflict, await PostAsync(jobId, "resume"));
+    Assert.Equal(HttpStatusCode.NotFound, await PostAsync(Guid.CreateVersion7(), "pause"));
+  }
+
+  [Fact]
+  public async Task PauseThatUsedUpTheLimit_IsRefused()
+  {
+    var jobId = await RunJobAsync("exec sleep 300");
+    await using (var scope = _coordinator!.Services.CreateAsyncScope())
+    {
+      await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Set<JobAttempt>()
+        .Where(attempt => attempt.JobId == jobId)
+        .ExecuteUpdateAsync(set => set.SetProperty(attempt => attempt.PausedSeconds, JobLimits.PauseSecondsMax), Ct);
+    }
+
+    Assert.Equal(HttpStatusCode.Conflict, await PostAsync(jobId, "pause"));
+    await CancelAsync(jobId);
   }
 
   [Fact]
@@ -282,6 +325,15 @@ public sealed class JobTerminalTests(InfraFixture infra) : IAsyncLifetime
     coordinator.StartServer();
     return (coordinator, coordinator.CreateClient());
   }
+
+  private async Task<HttpStatusCode> PostAsync(Guid jobId, string action)
+  {
+    using var response = await Client.PostAsync($"/api/jobs/{jobId}/{action}", content: null, Ct);
+    return response.StatusCode;
+  }
+
+  private async Task<bool> IsPausedAsync(Guid jobId) =>
+    (await GetJobAsync(Client, jobId)).GetProperty("attempts")[0].GetProperty("pausedUntil").ValueKind == JsonValueKind.String;
 
   private async Task<HttpStatusCode> ReleaseAsync(Guid jobId)
   {

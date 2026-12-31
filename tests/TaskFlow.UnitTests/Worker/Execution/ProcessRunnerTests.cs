@@ -181,7 +181,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
   [Fact]
   public async Task Cpu_limit_throttles_the_attempt()
   {
-    var request = NewRequest("timeout 2 bash -c 'while :; do :; done'; cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/cpu.stat") with
+    var request = NewRequest("timeout 2 bash -c 'while :; do :; done'; cat /sys/fs/cgroup$(dirname $(cut -d: -f3 /proc/self/cgroup))/cpu.stat") with
     {
       Limits = DefaultLimits with { CpuMillis = 200 },
     };
@@ -304,12 +304,12 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
     var terminals = new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance);
-    var runner = new ProcessRunner(options, cgroups, Transfers, terminals, TestHolds.Create(terminals), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    var runner = new ProcessRunner(options, cgroups, Transfers, terminals, TestHolds.Create(terminals), TestPauses.Create(), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
     var request = NewRequest("sleep 60");
     var attemptCgroup = Path.Combine(CgroupRoot.Path, "jobs", $"{request.JobId}-{request.Attempt}");
 
     var run = runner.RunAsync(request, new CollectingOutputSink(), Ct);
-    while (!File.Exists(Path.Combine(attemptCgroup, "cgroup.procs")) || (await File.ReadAllTextAsync(Path.Combine(attemptCgroup, "cgroup.procs"), Ct)).Trim() == "")
+    while (!File.Exists(Path.Combine(attemptCgroup, "command", "cgroup.procs")) || (await File.ReadAllTextAsync(Path.Combine(attemptCgroup, "command", "cgroup.procs"), Ct)).Trim() == "")
     {
       await Task.Delay(20, Ct);
     }
@@ -330,7 +330,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
 
     await CreateRunner().RunAsync(request, sink, Ct);
 
-    string expected = $"/jobs/{request.JobId}-{request.Attempt}";
+    string expected = $"/jobs/{request.JobId}-{request.Attempt}/command";
     Assert.Single(sink.Stdout, line => line.EndsWith(expected, StringComparison.Ordinal));
   }
 
@@ -780,7 +780,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     cgroups.EnableControllers();
 
     var terminals = new AttemptTerminals(wrapped, TimeProvider.System, NullLogger<AttemptTerminals>.Instance);
-    return new ProcessRunner(wrapped, cgroups, Transfers, terminals, TestHolds.Create(terminals), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    return new ProcessRunner(wrapped, cgroups, Transfers, terminals, TestHolds.Create(terminals), TestPauses.Create(), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }
 
   private sealed class FakeTransfers : IResourceTransfers

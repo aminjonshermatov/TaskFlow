@@ -38,6 +38,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   public Event<AttemptStarting> AttemptStarting { get; private set; } = null!;
   public Event<AttemptTerminalOpened> AttemptTerminalOpened { get; private set; } = null!;
   public Event<AttemptSandboxReleased> AttemptSandboxReleased { get; private set; } = null!;
+  public Event<AttemptPauseChanged> AttemptPauseChanged { get; private set; } = null!;
   public Event<CancelJobRequested> CancelJobRequested { get; private set; } = null!;
   public Event<UnblockJob> UnblockJob { get; private set; } = null!;
   public Event<SkipJob> SkipJob { get; private set; } = null!;
@@ -100,6 +101,11 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
       e.OnMissingInstance(m => m.Discard());
     });
     Event(() => AttemptSandboxReleased, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.Discard());
+    });
+    Event(() => AttemptPauseChanged, e =>
     {
       e.CorrelateById(m => m.Message.JobId);
       e.OnMissingInstance(m => m.Discard());
@@ -237,8 +243,10 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     DuringAny(
       When(AttemptSandboxReleased)
         .Then(ctx => RecordRelease(ctx.Saga, ctx.Message))
-        .Publish(ctx => new JobStatusChanged(
-          ctx.Saga.CorrelationId, ctx.Saga.CurrentState, ctx.Saga.CurrentAttempt, ctx.Saga.RunId, ctx.Saga.Reopens)));
+        .Publish(ctx => StatusOf(ctx.Saga)),
+      When(AttemptPauseChanged)
+        .Then(ctx => RecordPause(ctx.Saga, ctx.Message))
+        .Publish(ctx => StatusOf(ctx.Saga)));
 
     During(Scheduled, Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue));
 
@@ -371,10 +379,13 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     return AttemptStartVerdict.Start;
   }
 
+  private static JobStatusChanged StatusOf(JobState job) =>
+    new(job.CorrelationId, job.CurrentState, job.CurrentAttempt, job.RunId, job.Reopens);
+
   private static bool IsOverdue(JobAttempt attempt, int timeoutSeconds, DateTimeOffset now, TimeSpan grace) =>
     attempt.Result is null
     && attempt.StartedAt is { } startedAt
-    && startedAt + TimeSpan.FromSeconds(timeoutSeconds) + grace < now;
+    && startedAt + TimeSpan.FromSeconds(timeoutSeconds + (attempt.PauseRevision > 0 ? JobLimits.PauseSecondsMax : 0)) + grace < now;
 
   private static bool CanRetry(JobState job, RetryOn reason) =>
     job.RetryOn.HasFlag(reason) && job.CurrentAttempt < job.AttemptLimit;
@@ -437,6 +448,18 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     }
   }
 
+  private static void RecordPause(JobState job, AttemptPauseChanged change)
+  {
+    if (job.Attempts.Find(attempt => attempt.Attempt == change.Attempt) is { } attempt && change.Revision > attempt.PauseRevision)
+    {
+      attempt.PauseRevision = change.Revision;
+      attempt.PausedSeconds = change.PausedSeconds;
+      (attempt.PausedAt, attempt.PausedUntil) = attempt.Result is null ? (change.PausedAt, change.PausedUntil) : (null, null);
+    }
+  }
+
+  private static void ClearPause(JobAttempt attempt) => (attempt.PausedAt, attempt.PausedUntil) = (null, null);
+
   private static void RecordFinish(JobAttempt attempt, JobFinished finished)
   {
     attempt.WorkerId = finished.WorkerId;
@@ -446,18 +469,21 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     attempt.FinishedAt = finished.FinishedAt;
     attempt.SandboxHeldUntil = finished.SandboxHeldUntil;
     attempt.SandboxHoldRefused = finished.SandboxHoldRefused;
+    ClearPause(attempt);
   }
 
   private static void RecordLost(JobAttempt attempt, AttemptLost lost)
   {
     attempt.Result = JobResult.Lost;
     attempt.Error = $"attempt lost: redelivered to worker '{lost.ReportedBy}'";
+    ClearPause(attempt);
   }
 
   private static void RecordOverdue(JobAttempt attempt)
   {
     attempt.Result = JobResult.Lost;
     attempt.Error = "attempt overdue: no result within timeout + grace";
+    ClearPause(attempt);
   }
 
   private static void ReplaceParentInputs(JobState job, IReadOnlyList<ParentInput>? inputs)
