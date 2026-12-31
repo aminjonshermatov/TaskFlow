@@ -10,6 +10,7 @@ using TaskFlow.Contracts.Resources;
 using TaskFlow.UnitTests.Fixtures;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Execution.Cgroups;
+using TaskFlow.Worker.Execution.Terminals;
 using TaskFlow.Worker.Resources;
 
 using MsOptions = Microsoft.Extensions.Options.Options;
@@ -302,7 +303,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     var cgroups = new CgroupSubtree(options, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
-    var runner = new ProcessRunner(options, cgroups, Transfers, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    var runner = new ProcessRunner(options, cgroups, Transfers, new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
     var request = NewRequest("sleep 60");
     var attemptCgroup = Path.Combine(CgroupRoot.Path, "jobs", $"{request.JobId}-{request.Attempt}");
 
@@ -777,7 +778,7 @@ public sealed class ProcessRunnerTests : IAsyncLifetime
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
 
-    return new ProcessRunner(wrapped, cgroups, Transfers, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    return new ProcessRunner(wrapped, cgroups, Transfers, new AttemptTerminals(wrapped, TimeProvider.System, NullLogger<AttemptTerminals>.Instance), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }
 
   private sealed class FakeTransfers : IResourceTransfers

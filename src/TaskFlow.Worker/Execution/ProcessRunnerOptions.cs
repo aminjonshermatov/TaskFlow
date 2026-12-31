@@ -20,6 +20,15 @@ internal sealed class ProcessRunnerOptions
   [Required]
   public string Bwrap { get; set; } = "/usr/bin/bwrap";
 
+  [Required]
+  public string Nsenter { get; set; } = "/usr/bin/nsenter";
+
+  [Required]
+  public string Setpriv { get; set; } = "/usr/bin/setpriv";
+
+  [Required]
+  public string Setsid { get; set; } = "/usr/bin/setsid";
+
   public string[] SandboxHiddenPaths { get; set; } = ["/var/run/secrets"];
 
   [Required]
