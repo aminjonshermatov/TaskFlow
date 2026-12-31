@@ -85,6 +85,7 @@ export class JobCard {
         memoryMiB: job.memoryMiB,
         cpuMillis: job.cpuMillis,
         holdMinutes: job.holdMinutes,
+        priority: job.priority,
         appliedMemoryMiB: applied.memoryMiB,
         appliedCpuMillis: applied.cpuMillis,
         retry: job.retry,

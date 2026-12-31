@@ -14,11 +14,14 @@ import { runTemplate } from '@core/api/generated/fn/templates/run-template';
 import { ApiError, toUserError } from '@core/http/api-error';
 import { IdempotencyKeys } from '@core/http/idempotency-keys';
 import { SHOWS_OWN_ERRORS } from '@core/http/request-options';
+import type { JobPriority } from '@entities/job/model/job-priority';
+import { JobPrioritySelect } from '@entities/job/ui/job-priority-select';
 import {
   PARAM_ENV_PREFIX,
   PARAM_VALUE_MAX,
   type TemplateVersion,
   overriddenIn,
+  templatePriorityText,
 } from '@entities/template/model/template';
 import { ErrorText, type UserError } from '@shared/ui/error-text';
 import { type Observable, firstValueFrom } from 'rxjs';
@@ -37,6 +40,7 @@ export const RUN_TEMPLATE_MESSAGES = {
   selector: 'tf-run-template-dialog',
   imports: [
     ErrorText,
+    JobPrioritySelect,
     MatButton,
     MatDialogActions,
     MatDialogClose,
@@ -62,6 +66,15 @@ export const RUN_TEMPLATE_MESSAGES = {
           [value]="name()"
           (input)="name.set(text($event))"
         />
+      </label>
+      <label class="tf-run-template__field tf-run-template__priority">
+        <span i18n="@@runTemplate.priority">Приоритет</span>
+        <tf-job-priority-select [(value)]="priority" [unset]="templatePriority" />
+        @if (ownPriorityTasks.length > 0) {
+          <span class="tf-run-template__hint" i18n="@@runTemplate.ownPriority"
+            >Задачи со своим приоритетом ({{ ownPriorityTasks.join(', ') }}) его сохранят.</span
+          >
+        }
       </label>
       @for (param of data.version.params; track param.name) {
         <label
@@ -182,6 +195,11 @@ export class RunTemplateDialog {
   protected readonly envPrefix = PARAM_ENV_PREFIX;
   protected readonly valueMax = PARAM_VALUE_MAX;
   protected readonly name = signal('');
+  protected readonly priority = signal<JobPriority | null>(null);
+  protected readonly templatePriority = templatePriorityText(this.data.version.definition.priority);
+  protected readonly ownPriorityTasks = this.data.version.definition.tasks
+    .filter((task) => task.priority != null)
+    .map((task) => task.key);
   protected readonly values = signal<Record<string, string>>({});
   protected readonly errors = signal<Record<string, string>>({});
   protected readonly failure = signal<UserError | null>(null);
@@ -225,7 +243,13 @@ export class RunTemplateDialog {
       return;
     }
     const name = this.name().trim();
-    const body = { version: this.data.version.version, params, ...(name === '' ? {} : { name }) };
+    const priority = this.priority();
+    const body = {
+      version: this.data.version.version,
+      params,
+      ...(name === '' ? {} : { name }),
+      ...(priority === null ? {} : { priority }),
+    };
     this.running.set(true);
     this.failure.set(null);
     try {

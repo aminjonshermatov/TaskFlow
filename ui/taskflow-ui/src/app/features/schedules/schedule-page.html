@@ -78,6 +78,7 @@
         } @else {
           <code class="tf-mono tf-schedule__command">{{ launch.command }}</code>
         }
+        <tf-job-priority-badge [priority]="priority()" />
       </dd>
     }
     <dt i18n="@@schedule.next">Ближайшие запуски</dt>

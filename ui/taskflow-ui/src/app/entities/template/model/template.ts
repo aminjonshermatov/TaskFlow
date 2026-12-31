@@ -5,6 +5,7 @@ import type { TemplateParamHttpRequest } from '@core/api/generated/models/templa
 import type { TemplateSummaryHttpResponse } from '@core/api/generated/models/template-summary-http-response';
 import type { TemplateVersionHttpResponse } from '@core/api/generated/models/template-version-http-response';
 import type { TemplateVersionSummaryHttpResponse } from '@core/api/generated/models/template-version-summary-http-response';
+import { type JobPriority, PRIORITY_TEXT } from '@entities/job/model/job-priority';
 import { type RunLayout, layoutFromPositions } from '@entities/run/model/run-layout';
 
 export type Template = TemplateHttpResponse;
@@ -19,6 +20,10 @@ export { PARAM_ENV_PREFIX } from '@shared/params/param-env';
 export const PARAM_NAME_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 export const PARAM_VALUE_MAX = 1000;
 export const TEMPLATE_NAME_MAX = 100;
+
+export function templatePriorityText(priority: JobPriority | null | undefined): string {
+  return $localize`:@@template.priorityDefault:как в шаблоне (${PRIORITY_TEXT[priority ?? 'normal']}:priority:)`;
+}
 
 export function templateEdges(
   tasks: readonly TemplateTask[],

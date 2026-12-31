@@ -2,6 +2,7 @@ using System.Diagnostics;
 
 using Microsoft.EntityFrameworkCore;
 
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Persistence;
@@ -16,7 +17,8 @@ internal static class RunReads
 
   public static RunHttpResponse FromSnapshot(CreatedRun created) =>
     Build(
-      created.Run.CorrelationId, created.Run.Name, created.Run.CurrentState, created.Run.CreatedAt, created.Run.FinishedAt,
+      created.Run.CorrelationId, created.Run.Name, created.Run.CurrentState, created.Run.CreatedAt,
+      created.Run.FinishedAt, created.Run.Priority,
       [.. created.Tasks.Select(job => new TaskRow(job.CorrelationId, job.TaskKey, job.Name, job.CurrentState, job.TriggerRule, job.CurrentAttempt, job.Reopens))],
       [.. created.Edges.Select(edge => (edge.ParentId, edge.ChildId))],
       created.Outputs) with
@@ -25,7 +27,6 @@ internal static class RunReads
       TemplateId = created.Run.TemplateId,
       TemplateVersion = created.Run.TemplateVersion,
       Params = created.Run.Params,
-      Priority = JobPriorityNames.ToName(created.Run.Priority),
     };
 
   public static async Task<RunHttpResponse?> LoadAsync(TaskFlowDbContext dbContext, Guid runId, CancellationToken ct)
@@ -57,14 +58,13 @@ internal static class RunReads
       .Where(output => output.RunId == runId)
       .ToListAsync(ct);
 
-    return Build(runId, run.Name, run.CurrentState, run.CreatedAt, run.FinishedAt, tasks,
+    return Build(runId, run.Name, run.CurrentState, run.CreatedAt, run.FinishedAt, run.Priority, tasks,
       [.. edges.Select(edge => (edge.ParentId, edge.ChildId))], outputs) with
     {
       TriggerId = run.TriggerId,
       TemplateId = run.TemplateId,
       TemplateVersion = run.TemplateVersion,
       Params = run.Params,
-      Priority = JobPriorityNames.ToName(run.Priority),
     };
   }
 
@@ -74,6 +74,7 @@ internal static class RunReads
     string status,
     DateTimeOffset createdAt,
     DateTimeOffset? finishedAt,
+    JobPriority priority,
     IReadOnlyList<TaskRow> tasks,
     IReadOnlyList<(Guid ParentId, Guid ChildId)> edges,
     IReadOnlyList<RunTaskOutput> outputs)
@@ -86,6 +87,7 @@ internal static class RunReads
       status,
       createdAt,
       finishedAt,
+      JobPriorityNames.ToName(priority),
       [.. tasks
         .OrderBy(task => task.Key, StringComparer.Ordinal)
         .Select(task => new RunTaskHttpResponse(

@@ -30,6 +30,8 @@ import folder from '@material-symbols/svg-400/outlined/folder.svg';
 import hourglassTop from '@material-symbols/svg-400/outlined/hourglass_top.svg';
 import info from '@material-symbols/svg-400/outlined/info.svg';
 import inventory2 from '@material-symbols/svg-400/outlined/inventory_2.svg';
+import keyboardArrowDown from '@material-symbols/svg-400/outlined/keyboard_arrow_down.svg';
+import keyboardArrowUp from '@material-symbols/svg-400/outlined/keyboard_arrow_up.svg';
 import lightMode from '@material-symbols/svg-400/outlined/light_mode.svg';
 import linkOff from '@material-symbols/svg-400/outlined/link_off.svg';
 import list from '@material-symbols/svg-400/outlined/list.svg';
@@ -74,6 +76,8 @@ const ICONS: Readonly<Record<string, string>> = {
   hourglass_top: hourglassTop,
   info,
   inventory_2: inventory2,
+  keyboard_arrow_down: keyboardArrowDown,
+  keyboard_arrow_up: keyboardArrowUp,
   light_mode: lightMode,
   link_off: linkOff,
   list,

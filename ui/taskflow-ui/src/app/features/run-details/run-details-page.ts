@@ -8,6 +8,7 @@ import { titleFromPage } from '@core/routing/app-title-strategy';
 import { shortJobId } from '@entities/job/model/job';
 import { JobCard } from '@entities/job/ui/job-card/job-card';
 import { jobParamViews, sameParams } from '@entities/job/ui/job-card/job-card.store';
+import { JobPriorityBadge } from '@entities/job/ui/job-priority-badge';
 import { JobStatusChip } from '@entities/job/ui/job-status-chip';
 import { taskLinks } from '@entities/run/model/run';
 import { RunGraph } from '@entities/run/ui/run-graph';
@@ -24,6 +25,7 @@ const EXPANDED_CLASS = 'tf-run-expanded';
   imports: [
     ErrorText,
     JobCard,
+    JobPriorityBadge,
     JobStatusChip,
     MatButton,
     MatIcon,
@@ -53,6 +55,7 @@ const EXPANDED_CLASS = 'tf-run-expanded';
           {{ run.name ?? shortId(run.id) }}
         </h1>
         <tf-job-status-chip [status]="run.status" />
+        <tf-job-priority-badge [priority]="run.priority" />
         @if (run.templateId; as templateId) {
           <a
             class="tf-run-details__template"

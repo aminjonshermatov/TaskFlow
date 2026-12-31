@@ -54,6 +54,13 @@
           (input)="note.set(text($event))"
         />
       </label>
+      <label class="tf-editor__field tf-editor__priority">
+        <span i18n="@@editor.priority">Приоритет run-а</span>
+        <tf-job-priority-select
+          [value]="priority()"
+          (valueChange)="priority.set($event ?? 'normal')"
+        />
+      </label>
     </div>
     @for (entry of ['Name', 'Description', 'Note', 'Definition']; track entry) {
       @for (message of fieldErrors()[entry] ?? []; track $index) {
@@ -216,7 +223,12 @@
             }
           </div>
         }
-        <tf-job-spec-form [spec]="task.spec" [withStartTime]="false" (submitShortcut)="save()" />
+        <tf-job-spec-form
+          [spec]="task.spec"
+          [withStartTime]="false"
+          [runPriority]="priority()"
+          (submitShortcut)="save()"
+        />
       } @else if (selectedCount() > 0) {
         <h2 class="tf-editor__title" i18n="@@editor.manyTitle">
           Выбрано задач: {{ selectedCount() }}
