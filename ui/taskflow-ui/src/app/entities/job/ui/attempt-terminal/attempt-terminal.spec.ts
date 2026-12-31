@@ -70,7 +70,6 @@ describe('AttemptTerminal', () => {
       focus: vi.fn(),
       dispose: vi.fn(),
     };
-    Element.prototype.scrollIntoView = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         provideIcons(),
@@ -273,17 +272,14 @@ describe('AttemptTerminal', () => {
     },
   );
 
-  it('moves the focus to the close button when the keyboard leaves the terminal', async () => {
-    const { fixture, element } = await render();
-    document.body.append(element);
-    let dismissed = 0;
-    fixture.componentInstance.dismissed.subscribe(() => dismissed++);
+  it('says when the keyboard leaves the terminal', async () => {
+    const { fixture } = await render();
+    let left = 0;
+    fixture.componentInstance.leave.subscribe(() => left++);
 
     events.leave();
 
-    expect(document.activeElement?.classList).toContain('tf-attempt-terminal__dismiss');
-    (document.activeElement as HTMLElement).click();
-    expect(dismissed).toBe(1);
+    expect(left).toBe(1);
   });
 
   it('closes the socket and the screen when it is destroyed', async () => {

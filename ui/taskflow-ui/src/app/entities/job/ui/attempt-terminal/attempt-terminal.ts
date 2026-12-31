@@ -13,8 +13,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { MatButton, MatIconButton } from '@angular/material/button';
-import { MatIcon } from '@angular/material/icon';
+import { MatButton } from '@angular/material/button';
 import { APP_CONFIG } from '@core/config/app-config';
 import { TERMINAL_END_MESSAGES, type TerminalEnd, isProblem, terminalEnd } from './terminal-end';
 import { OPEN_TERMINAL_SCREEN, type TerminalScreen, type TerminalSize } from './terminal-screen';
@@ -28,40 +27,17 @@ export const ACK_EVERY_BYTES = 64 * 1024;
 
 export type TerminalState = 'connecting' | 'open' | 'closed';
 
-let nextId = 0;
-
 @Component({
   selector: 'tf-attempt-terminal',
-  imports: [MatButton, MatIcon, MatIconButton],
+  imports: [MatButton],
   encapsulation: ViewEncapsulation.None,
   host: {
     class: 'tf-attempt-terminal',
-    role: 'region',
     '[class.tf-attempt-terminal--connecting]': "state() === 'connecting'",
     '[class.tf-attempt-terminal--open]': "state() === 'open'",
     '[class.tf-attempt-terminal--closed]': "state() === 'closed'",
-    '[attr.aria-labelledby]': "id + '-title'",
   },
   template: `
-    <header class="tf-attempt-terminal__header">
-      <h2 class="tf-attempt-terminal__title" [id]="id + '-title'" i18n="@@attemptTerminal.title">
-        Терминал
-      </h2>
-      <span class="tf-attempt-terminal__hint" i18n="@@attemptTerminal.leaveHint"
-        >Ctrl+Shift+↑ — выйти из терминала с клавиатуры</span
-      >
-      <button
-        #dismiss
-        matIconButton
-        type="button"
-        class="tf-attempt-terminal__dismiss"
-        i18n-aria-label="@@attemptTerminal.dismiss"
-        aria-label="Закрыть терминал"
-        (click)="dismissed.emit()"
-      >
-        <mat-icon svgIcon="tf:close" />
-      </button>
-    </header>
     <div class="tf-attempt-terminal__frame">
       <div #screen class="tf-attempt-terminal__screen"></div>
     </div>
@@ -72,9 +48,7 @@ let nextId = 0;
             <span i18n="@@attemptTerminal.connecting">Подключаемся к воркеру…</span>
           }
           @case ('open') {
-            <span i18n="@@attemptTerminal.open"
-              >Shell работает в песочнице попытки и закроется вместе с ней.</span
-            >
+            <span i18n="@@attemptTerminal.open">Shell закроется вместе с попыткой</span>
           }
           @case ('closed') {
             <span
@@ -85,6 +59,9 @@ let nextId = 0;
           }
         }
       </span>
+      @if (state() === 'open') {
+        <span i18n="@@attemptTerminal.leaveHint">Ctrl+Shift+↑ — выйти из терминала</span>
+      }
       @if (state() === 'closed' && available()) {
         <button
           matButton="tonal"
@@ -104,10 +81,9 @@ export class AttemptTerminal {
   readonly jobId = input.required<string>();
   readonly available = input(false);
   readonly started = output();
-  readonly dismissed = output();
+  readonly leave = output();
 
-  protected readonly id = `tf-attempt-terminal-${String(nextId++)}`;
-  protected readonly state = signal<TerminalState>('connecting');
+  readonly state = signal<TerminalState>('connecting');
   private readonly end = signal<TerminalEnd | null>(null);
   protected readonly endMessage = computed(() => {
     const end = this.end();
@@ -119,7 +95,6 @@ export class AttemptTerminal {
   });
 
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('screen');
-  private readonly dismissButton = viewChild.required('dismiss', { read: MatIconButton });
   private readonly openScreen = inject(OPEN_TERMINAL_SCREEN);
   private readonly createSocket = inject(TERMINAL_SOCKET);
   private readonly apiBaseUrl = inject(APP_CONFIG).apiBaseUrl;
@@ -136,6 +111,10 @@ export class AttemptTerminal {
       this.disconnect();
       this.screen?.dispose();
     });
+  }
+
+  focus(): void {
+    this.screen?.focus();
   }
 
   protected reopen(): void {
@@ -155,7 +134,7 @@ export class AttemptTerminal {
         this.sendSize(size);
       },
       leave: () => {
-        this.dismissButton().focus();
+        this.leave.emit();
       },
     });
     if (destroyRef.destroyed) {
@@ -163,7 +142,6 @@ export class AttemptTerminal {
       return;
     }
     this.screen = screen;
-    this.host().nativeElement.scrollIntoView({ block: 'nearest' });
     this.connect(screen);
   }
 

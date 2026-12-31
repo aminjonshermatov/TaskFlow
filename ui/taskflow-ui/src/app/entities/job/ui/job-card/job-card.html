@@ -54,13 +54,12 @@
         >Повторить сейчас нельзя: статус изменился или run ещё не учёл результат.</span
       >
     }
-    @if (store.terminalAvailable() && !terminalOpen()) {
+    @if (store.terminalAvailable()) {
       <button
-        #terminalButton
         matButton="outlined"
         class="tf-job-card__terminal"
         type="button"
-        (click)="terminalOpen.set(true)"
+        (click)="openTerminal($event)"
       >
         <mat-icon svgIcon="tf:terminal" />
         <span i18n="@@jobCard.terminal">Терминал</span>
@@ -187,27 +186,6 @@
       </p>
     }
   </section>
-
-  @if (terminalOpen()) {
-    @defer (on immediate) {
-      <tf-attempt-terminal
-        [jobId]="fields.id"
-        [available]="store.terminalAvailable()"
-        (started)="store.refreshSoon(fields.id)"
-        (dismissed)="closeTerminal()"
-      />
-    } @placeholder {
-      <div class="tf-job-card__terminal-placeholder"></div>
-    } @error {
-      <p
-        class="tf-job-card__problem tf-job-card__problem--terminal"
-        role="alert"
-        i18n="@@jobCard.terminalLoadFailed"
-      >
-        Не удалось загрузить терминал. Обновите страницу.
-      </p>
-    }
-  }
 
   <section class="tf-job-card__logs" [attr.aria-labelledby]="id + '-logs'">
     <h2 [id]="id + '-logs'" class="tf-job-card__title" i18n="@@jobCard.logs">Логи</h2>

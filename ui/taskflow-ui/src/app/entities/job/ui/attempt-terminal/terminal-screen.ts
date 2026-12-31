@@ -133,7 +133,9 @@ async function openXterm(host: HTMLElement, events: TerminalScreenEvents): Promi
   const observer = new ResizeObserver(() => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
-      fit.fit();
+      if (host.clientHeight > 0) {
+        fit.fit();
+      }
     });
   });
   observer.observe(host);

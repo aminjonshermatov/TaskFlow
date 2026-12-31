@@ -38,6 +38,7 @@ import {
   Subject,
   asyncScheduler,
   catchError,
+  delay,
   filter,
   merge,
   mergeMap,
@@ -46,12 +47,12 @@ import {
   switchMap,
   tap,
   throttleTime,
-  timer,
 } from 'rxjs';
 import { JobEvents } from '../../data/job-events';
 import { JobsStore } from '../../data/jobs.store';
 import { type Job, isAhead, isRetryable, isTerminal, progressOf } from '../../model/job';
 import { type JobAttempt, mergeAttempts, mismatchedAttempt } from '../../model/job-attempt';
+import { TerminalWindows } from '../attempt-terminal/terminal-windows';
 import type { RetryDownstream } from './retry-dialog';
 
 export const ATTEMPTS_REFRESH_MS = 1_000;
@@ -181,7 +182,11 @@ export const JobCardStore = signalStore(
       () => store.retryVisible() && !store.retryPending() && store.switchingTo() === null,
     ),
   })),
-  withProps(() => ({ _cancels: new Subject<void>(), _retries: new Subject<RetryRequest>() })),
+  withProps(() => ({
+    _cancels: new Subject<void>(),
+    _retries: new Subject<RetryRequest>(),
+    _terminals: inject(TerminalWindows),
+  })),
   withMethods((store, api = inject(Api), jobs = inject(JobsStore), events = inject(JobEvents)) => {
     const refreshes = new Subject<void>();
     const retries = new Subject<void>();
@@ -259,6 +264,10 @@ export const JobCardStore = signalStore(
         events.updates$.pipe(filter((updates) => updates.some((update) => update.jobId === id))),
         events.opened$,
         refreshes,
+        store._terminals.started$.pipe(
+          filter((jobId) => jobId === id),
+          delay(ATTEMPTS_REFRESH_MS),
+        ),
       ).pipe(
         filter(() => store.jobId() === id && store.isLoaded() && !store.notFound()),
         throttleTime(ATTEMPTS_REFRESH_MS, asyncScheduler, { leading: true, trailing: true }),
@@ -300,16 +309,6 @@ export const JobCardStore = signalStore(
       retry(): void {
         retries.next();
       },
-      refreshSoon: rxMethod<string>(
-        switchMap((id) =>
-          timer(ATTEMPTS_REFRESH_MS).pipe(
-            filter(() => store.jobId() === id),
-            tap(() => {
-              refreshes.next();
-            }),
-          ),
-        ),
-      ),
       cancel(): void {
         store._cancels.next();
       },

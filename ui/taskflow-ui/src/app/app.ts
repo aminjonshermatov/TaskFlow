@@ -16,6 +16,8 @@ import { LoadingBar } from '@core/layout/loading-bar';
 import { PreloadOnIntent } from '@core/routing/intent-preloading';
 import { LocaleSwitch } from '@core/i18n/locale-switch';
 import { ThemeToggle } from '@core/theme/theme-toggle';
+import { TerminalWindowHost } from '@entities/job/ui/attempt-terminal/terminal-window-host';
+import { TerminalWindows } from '@entities/job/ui/attempt-terminal/terminal-windows';
 import { map } from 'rxjs';
 
 export const COMPACT_LAYOUT_QUERY = '(max-width: 959.98px)';
@@ -48,12 +50,14 @@ const PATH_EXACT: IsActiveMatchOptions = { ...PATH_PREFIX, paths: 'exact' };
     RouterLink,
     RouterLinkActive,
     RouterOutlet,
+    TerminalWindowHost,
     ThemeToggle,
   ],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
 export class App {
+  protected readonly terminals = inject(TerminalWindows);
   protected readonly compact = toSignal(
     inject(BreakpointObserver)
       .observe(COMPACT_LAYOUT_QUERY)

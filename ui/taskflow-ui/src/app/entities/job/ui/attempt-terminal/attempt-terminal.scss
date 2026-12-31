@@ -6,55 +6,33 @@
 
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-}
-
-.tf-attempt-terminal__header,
-.tf-attempt-terminal__footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 2.5rem;
-}
-
-.tf-attempt-terminal__title {
-  margin: 0;
-  font: var(--mat-sys-title-medium);
-}
-
-.tf-attempt-terminal__hint {
-  flex: 1;
-  color: var(--mat-sys-on-surface-variant);
-  font: var(--mat-sys-body-small);
-  text-align: end;
 }
 
 .tf-attempt-terminal__frame {
+  flex: 1;
   box-sizing: border-box;
-  height: 28rem;
-  min-height: 8rem;
-  padding: 0.5rem 0.25rem 0.5rem 0.75rem;
+  min-height: 0;
+  padding: 0.5rem 0.25rem 0.25rem 0.75rem;
   overflow: hidden;
-  border: 1px solid var(--tf-log-border);
-  border-radius: var(--mat-sys-corner-small);
   background: var(--tf-log-background);
   color-scheme: dark;
-  resize: vertical;
-}
-
-.tf-attempt-terminal__frame:focus-within {
-  outline: 2px solid var(--mat-sys-primary);
-  outline-offset: 2px;
 }
 
 .tf-attempt-terminal__screen {
   height: 100%;
 }
 
-.tf-attempt-terminal__status {
+.tf-attempt-terminal__footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  min-height: 2rem;
+  padding: 0.125rem 1rem;
   color: var(--mat-sys-on-surface-variant);
-  font: var(--mat-sys-body-medium);
+  font: var(--mat-sys-body-small);
 }
 
 .tf-attempt-terminal__end--problem {

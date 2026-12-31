@@ -1,0 +1,140 @@
+:host {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: var(--mat-sys-corner-medium);
+  background: var(--mat-sys-surface-container);
+  box-shadow: var(--mat-sys-level4);
+  pointer-events: auto;
+}
+
+:host(:focus-within) {
+  border-color: var(--mat-sys-primary);
+}
+
+:host(.tf-terminal-window--maximized) {
+  border-radius: 0;
+}
+
+.tf-terminal-window__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 46px;
+  padding-inline-start: 1rem;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+:host(.tf-terminal-window--fixed) .tf-terminal-window__bar {
+  cursor: default;
+  touch-action: auto;
+}
+
+.tf-terminal-window__state {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-inline-end: 0.75rem;
+  border-radius: 50%;
+  background: var(--mat-sys-outline);
+}
+
+.tf-terminal-window__state--open {
+  background: var(--tf-status-succeeded);
+}
+
+.tf-terminal-window__state--closed {
+  background: var(--mat-sys-error);
+}
+
+.tf-terminal-window__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: var(--mat-sys-title-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tf-terminal-window__title:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: 2px;
+}
+
+.tf-terminal-window__body {
+  flex: 1;
+  min-height: 0;
+}
+
+:host(.tf-terminal-window--minimized) .tf-terminal-window__body {
+  display: none;
+}
+
+.tf-terminal-window__edge {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+}
+
+.tf-terminal-window__edge--n,
+.tf-terminal-window__edge--s {
+  right: 18px;
+  left: 18px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.tf-terminal-window__edge--e,
+.tf-terminal-window__edge--w {
+  top: 18px;
+  bottom: 18px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.tf-terminal-window__edge--ne,
+.tf-terminal-window__edge--nw,
+.tf-terminal-window__edge--se,
+.tf-terminal-window__edge--sw {
+  width: 18px;
+  height: 18px;
+}
+
+.tf-terminal-window__edge--ne,
+.tf-terminal-window__edge--sw {
+  cursor: nesw-resize;
+}
+
+.tf-terminal-window__edge--nw,
+.tf-terminal-window__edge--se {
+  cursor: nwse-resize;
+}
+
+.tf-terminal-window__edge--n,
+.tf-terminal-window__edge--ne,
+.tf-terminal-window__edge--nw {
+  top: 0;
+}
+
+.tf-terminal-window__edge--s,
+.tf-terminal-window__edge--se,
+.tf-terminal-window__edge--sw {
+  bottom: 0;
+}
+
+.tf-terminal-window__edge--e,
+.tf-terminal-window__edge--ne,
+.tf-terminal-window__edge--se {
+  right: 0;
+}
+
+.tf-terminal-window__edge--w,
+.tf-terminal-window__edge--nw,
+.tf-terminal-window__edge--sw {
+  left: 0;
+}

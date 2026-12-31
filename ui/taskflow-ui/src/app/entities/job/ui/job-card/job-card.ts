@@ -1,13 +1,4 @@
-import {
-  Component,
-  Injector,
-  afterNextRender,
-  computed,
-  inject,
-  input,
-  linkedSignal,
-  viewChild,
-} from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
@@ -16,7 +7,7 @@ import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dial
 import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
 import { appliedLimits } from '../../model/job-attempt';
-import { AttemptTerminal } from '../attempt-terminal/attempt-terminal';
+import { TerminalWindows } from '../attempt-terminal/terminal-windows';
 import { JobStatusChip } from '../job-status-chip';
 import { LogTerminal } from '../log-terminal/log-terminal';
 import { JobAttemptRow } from './job-attempt-row';
@@ -27,12 +18,13 @@ import { askToRetry } from './retry-dialog';
 import { toUserError } from '@core/http/api-error';
 import { PARAM_ENV_PREFIX } from '@shared/params/param-env';
 
+const SHORT_ID_LENGTH = 8;
+
 let nextId = 0;
 
 @Component({
   selector: 'tf-job-card',
   imports: [
-    AttemptTerminal,
     ErrorText,
     JobAttemptRow,
     JobCardFields,
@@ -55,13 +47,7 @@ export class JobCard {
   protected readonly id = `tf-job-card-${String(nextId++)}`;
   protected readonly store = inject(JobCardStore);
   private readonly dialog = inject(MatDialog);
-
-  protected readonly terminalOpen = linkedSignal({
-    source: this.store.jobId,
-    computation: () => false,
-  });
-  private readonly terminalButton = viewChild('terminalButton', { read: MatButton });
-  private readonly injector = inject(Injector);
+  private readonly terminals = inject(TerminalWindows);
 
   protected readonly loadError = computed(() => {
     const error = this.store.error();
@@ -111,14 +97,15 @@ export class JobCard {
     this.store.show(this.jobId);
   }
 
-  protected closeTerminal(): void {
-    this.terminalOpen.set(false);
-    afterNextRender(
-      () => {
-        this.terminalButton()?.focus();
-      },
-      { injector: this.injector },
-    );
+  protected openTerminal(event: Event): void {
+    const job = this.store.job();
+    if (job !== undefined) {
+      this.terminals.open(
+        job.id,
+        job.name ?? job.taskKey ?? job.id.slice(0, SHORT_ID_LENGTH),
+        event.currentTarget as HTMLElement,
+      );
+    }
   }
 
   protected askToCancel(): void {
