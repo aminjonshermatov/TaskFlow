@@ -46,6 +46,7 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
     a.timeoutSeconds === b.timeoutSeconds &&
     a.memoryMiB === b.memoryMiB &&
     a.cpuMillis === b.cpuMillis &&
+    a.holdMinutes === b.holdMinutes &&
     a.appliedMemoryMiB === b.appliedMemoryMiB &&
     a.appliedCpuMillis === b.appliedCpuMillis &&
     a.firstStartedAt === b.firstStartedAt &&
@@ -136,6 +137,12 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
           <dd>{{ limitDefault }}</dd>
         }
       </div>
+      @if (fields().holdMinutes; as minutes) {
+        <div class="tf-job-card-fields__hold">
+          <dt i18n="@@hold.label">Песочница при ошибке</dt>
+          <dd i18n="@@hold.value">хранить {{ minutes | tfNumber }} мин</dd>
+        </div>
+      }
       <div class="tf-job-card-fields__wide">
         <dt i18n="@@jobCard.retries">Ретраи</dt>
         <dd><tf-job-retry-policy [retry]="fields().retry" /></dd>

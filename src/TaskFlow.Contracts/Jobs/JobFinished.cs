@@ -10,4 +10,6 @@ public sealed record JobFinished(
   int? ExitCode,
   string? Error,
   DateTimeOffset FinishedAt,
-  IReadOnlyList<UploadedOutput>? Outputs = null);
+  IReadOnlyList<UploadedOutput>? Outputs = null,
+  DateTimeOffset? SandboxHeldUntil = null,
+  bool SandboxHoldRefused = false);

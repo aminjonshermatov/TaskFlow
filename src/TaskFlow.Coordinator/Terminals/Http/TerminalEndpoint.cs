@@ -28,6 +28,7 @@ internal static class TerminalEndpoint
     TaskFlowDbContext dbContext,
     TerminalGateway gateway,
     IOptions<TerminalOptions> options,
+    TimeProvider timeProvider,
     HttpContext httpContext,
     CancellationToken ct)
   {
@@ -56,19 +57,24 @@ internal static class TerminalEndpoint
     var job = await dbContext.Jobs
       .AsNoTracking()
       .Where(job => job.CorrelationId == jobId)
-      .Select(job => new { job.CurrentState, job.CurrentAttempt })
+      .Select(job => new
+      {
+        job.CurrentState,
+        job.CurrentAttempt,
+        Current = job.Attempts.FirstOrDefault(attempt => attempt.Attempt == job.CurrentAttempt),
+      })
       .SingleOrDefaultAsync(ct);
     if (job is null)
     {
       return TypedResults.NotFound();
     }
 
-    if (job.CurrentState != JobStatus.Running)
+    if (job.CurrentState != JobStatus.Running && job.Current?.IsSandboxHeld(timeProvider.GetUtcNow()) is not true)
     {
       return TypedResults.Problem(
         statusCode: StatusCodes.Status409Conflict,
         title: "Job is not running.",
-        detail: $"Job {jobId} is '{job.CurrentState}'; a terminal opens only next to a running command.");
+        detail: $"Job {jobId} is '{job.CurrentState}'; a terminal opens next to a running command or in a held sandbox.");
     }
 
     using var socket = await httpContext.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext

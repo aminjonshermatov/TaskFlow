@@ -38,7 +38,9 @@ public sealed record SubmitJobHttpRequest(
   [property: Range(JobLimits.MemoryMiBMin, JobLimits.MemoryMiBMax)]
   int? MemoryMiB = null,
   [property: Range(JobLimits.CpuMillisMin, JobLimits.CpuMillisMax)]
-  int? CpuMillis = null)
+  int? CpuMillis = null,
+  [property: Range(JobLimits.HoldMinutesMin, JobLimits.HoldMinutesMax)]
+  int? HoldMinutes = null)
 {
   public static void ValidateParams(IReadOnlyDictionary<string, string>? parameters, Dictionary<string, string[]> errors)
   {
@@ -88,6 +90,11 @@ public sealed record SubmitJobHttpRequest(
     if (request.CpuMillis is < JobLimits.CpuMillisMin or > JobLimits.CpuMillisMax)
     {
       errors["CpuMillis"] = [OutOfRange("CPU limit", JobLimits.CpuMillisMin, JobLimits.CpuMillisMax)];
+    }
+
+    if (request.HoldMinutes is < JobLimits.HoldMinutesMin or > JobLimits.HoldMinutesMax)
+    {
+      errors["HoldMinutes"] = [OutOfRange("Sandbox hold", JobLimits.HoldMinutesMin, JobLimits.HoldMinutesMax)];
     }
 
     if (TextError("Name", request.Name, JobLimits.NameMaxLength, allowLineBreaks: false) is { } nameError)
@@ -162,7 +169,8 @@ public sealed record SubmitJobHttpRequest(
       Outputs: request.Outputs is null ? null : [.. request.Outputs.Select(output => new SubmitJobOutput(output.Name, output.Path))],
       Params: request.Params is null ? null : new Dictionary<string, string>(request.Params, StringComparer.Ordinal),
       MemoryMiB: request.MemoryMiB,
-      CpuMillis: request.CpuMillis);
+      CpuMillis: request.CpuMillis,
+      HoldMinutes: request.HoldMinutes);
     return true;
   }
 
@@ -285,6 +293,7 @@ public sealed record JobHttpResponse(
     int TimeoutSeconds,
     int? MemoryMiB,
     int? CpuMillis,
+    int? HoldMinutes,
     RetryHttpResponse Retry,
     int CurrentAttempt,
     int AttemptLimit,
@@ -318,6 +327,7 @@ public sealed record JobHttpResponse(
       TimeoutSeconds: job.TimeoutSeconds,
       MemoryMiB: job.MemoryMiB,
       CpuMillis: job.CpuMillis,
+      HoldMinutes: job.HoldMinutes,
       Retry: new RetryHttpResponse(
         MaxAttempts: job.MaxAttempts,
         RetryOn: RetryOnNames.ToNames(job.RetryOn),
@@ -380,7 +390,10 @@ public sealed record JobAttemptHttpResponse(
   DateTimeOffset? FinishedAt,
   int? MemoryMiB,
   int? CpuMillis,
-  DateTimeOffset? TerminalOpenedAt)
+  DateTimeOffset? TerminalOpenedAt,
+  DateTimeOffset? SandboxHeldUntil,
+  DateTimeOffset? SandboxReleasedAt,
+  bool SandboxHoldRefused)
 {
   public static JobAttemptHttpResponse FromDomain(JobAttempt attempt) => new(
     Attempt: attempt.Attempt,
@@ -392,7 +405,10 @@ public sealed record JobAttemptHttpResponse(
     FinishedAt: attempt.FinishedAt,
     MemoryMiB: attempt.MemoryMiB,
     CpuMillis: attempt.CpuMillis,
-    TerminalOpenedAt: attempt.TerminalOpenedAt);
+    TerminalOpenedAt: attempt.TerminalOpenedAt,
+    SandboxHeldUntil: attempt.SandboxHeldUntil,
+    SandboxReleasedAt: attempt.SandboxReleasedAt,
+    SandboxHoldRefused: attempt.SandboxHoldRefused);
 
   private static string ResultName(JobResult result) => result switch
   {

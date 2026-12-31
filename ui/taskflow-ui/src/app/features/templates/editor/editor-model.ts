@@ -168,6 +168,7 @@ function draftOf(task: TemplateTask): JobSpecDraft {
     timeoutSeconds: task.timeoutSeconds,
     memoryMiB: task.memoryMiB ?? null,
     cpuMillis: task.cpuMillis ?? null,
+    holdMinutes: task.holdMinutes ?? null,
     retry: task.retry ?? null,
     name: task.name ?? null,
     description: task.description ?? null,

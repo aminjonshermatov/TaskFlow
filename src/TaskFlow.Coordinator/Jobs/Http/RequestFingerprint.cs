@@ -15,7 +15,7 @@ public static class RequestFingerprint
     var hasParams = request.Params is not null;
     var hasLimits = request.MemoryMiB is not null || request.CpuMillis is not null;
     var canonical = new Fingerprint(
-        Version: hasLimits ? 5 : hasParams ? 4 : hasResources ? 3 : hasMetadata ? 2 : 1,
+        Version: request.HoldMinutes is not null ? 6 : hasLimits ? 5 : hasParams ? 4 : hasResources ? 3 : hasMetadata ? 2 : 1,
         Command: request.Command,
         StartAt: request.StartAt?.ToUniversalTime(),
         TimeoutSeconds: request.TimeoutSeconds,
@@ -34,7 +34,8 @@ public static class RequestFingerprint
         Outputs: request.Outputs is null ? null : [.. request.Outputs.Select(output => new OutputV3(output.Name, output.Path))],
         Params: request.Params is null ? null : ParamsV4(request.Params),
         MemoryMiB: request.MemoryMiB,
-        CpuMillis: request.CpuMillis);
+        CpuMillis: request.CpuMillis,
+        HoldMinutes: request.HoldMinutes);
 
     var json = JsonSerializer.SerializeToUtf8Bytes(canonical, FingerprintJsonContext.Default.Fingerprint);
     return SHA256.HashData(json);
@@ -65,7 +66,9 @@ internal sealed record Fingerprint(
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
   int? MemoryMiB = null,
   [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-  int? CpuMillis = null);
+  int? CpuMillis = null,
+  [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+  int? HoldMinutes = null);
 
 internal sealed record InputV3(Guid ResourceId, string? Path);
 

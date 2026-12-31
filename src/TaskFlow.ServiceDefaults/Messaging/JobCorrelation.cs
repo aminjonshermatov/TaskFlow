@@ -29,6 +29,8 @@ internal static class JobCorrelation
     topology.UseCorrelationId<ResetJob>(m => m.JobId);
     topology.UseCorrelationId<OpenTerminal>(m => m.JobId);
     topology.UseCorrelationId<AttemptTerminalOpened>(m => m.JobId);
+    topology.UseCorrelationId<ReleaseSandbox>(m => m.JobId);
+    topology.UseCorrelationId<AttemptSandboxReleased>(m => m.JobId);
     topology.UseCorrelationId<JobCompleted>(m => m.RunId);
     topology.UseCorrelationId<CancelRunRequested>(m => m.RunId);
     topology.UseCorrelationId<RetryRunTask>(m => m.RunId);

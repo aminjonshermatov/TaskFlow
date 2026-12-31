@@ -72,6 +72,11 @@ public static class JobEndpointRouteBuilderExtensions
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict);
 
+    group.MapPost("/{jobId:guid}/release-sandbox", ReleaseSandboxAsync)
+        .WithName("ReleaseJobSandbox")
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
     return endpoints;
   }
 
@@ -353,6 +358,37 @@ public static class JobEndpointRouteBuilderExtensions
     await publishEndpoint.Publish(new CancelJobRequested(jobId), CancellationToken.None);
     await dbContext.SaveChangesAsync(CancellationToken.None);
 
+    return TypedResults.AcceptedAtRoute(GetJobRouteName, new { jobId });
+  }
+
+  private static async Task<Results<AcceptedAtRoute, NotFound, ProblemHttpResult>> ReleaseSandboxAsync(
+      Guid jobId,
+      TaskFlowDbContext dbContext,
+      IPublishEndpoint publishEndpoint,
+      TimeProvider timeProvider,
+      CancellationToken ct)
+  {
+    TagJob(jobId);
+    var job = await dbContext.Jobs
+      .AsNoTracking()
+      .Where(job => job.CorrelationId == jobId)
+      .Select(job => new { Current = job.Attempts.FirstOrDefault(attempt => attempt.Attempt == job.CurrentAttempt) })
+      .SingleOrDefaultAsync(ct);
+    if (job is null)
+    {
+      return TypedResults.NotFound();
+    }
+
+    if (job.Current?.IsSandboxHeld(timeProvider.GetUtcNow()) is not true)
+    {
+      return TypedResults.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "No sandbox is held.",
+        detail: $"The sandbox of job {jobId} was not held or is already removed.");
+    }
+
+    await publishEndpoint.Publish(new ReleaseSandbox(jobId, job.Current.Attempt), CancellationToken.None);
+    await dbContext.SaveChangesAsync(CancellationToken.None);
     return TypedResults.AcceptedAtRoute(GetJobRouteName, new { jobId });
   }
 

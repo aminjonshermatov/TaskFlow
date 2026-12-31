@@ -28,6 +28,9 @@ function attempt(overrides: Partial<JobAttempt> = {}): JobAttempt {
     memoryMiB: null,
     cpuMillis: null,
     terminalOpenedAt: null,
+    sandboxHeldUntil: null,
+    sandboxReleasedAt: null,
+    sandboxHoldRefused: false,
     ...overrides,
   };
 }
@@ -38,7 +41,10 @@ describe('JobCardStore', () => {
   let store: InstanceType<typeof JobCardStore>;
   let jobs: InstanceType<typeof JobsStore>;
 
+  let notify: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
+    notify = vi.fn();
     vi.useFakeTimers();
     events = { updates$: new Subject(), opened$: new Subject() };
     TestBed.configureTestingModule({
@@ -51,7 +57,7 @@ describe('JobCardStore', () => {
           useValue: { apiBaseUrl: '', httpRetryDelaysMs: [], workersPollIntervalMs: 5_000 },
         },
         { provide: JobEvents, useValue: events },
-        { provide: Notifier, useValue: { error: vi.fn() } },
+        { provide: Notifier, useValue: { error: notify } },
         JobCardStore,
       ],
     });
@@ -269,6 +275,86 @@ describe('JobCardStore', () => {
     backend
       .expectOne({ method: 'POST', url: `/api/jobs/${A}/cancel` })
       .flush(null, { status: 202, statusText: 'Accepted' });
+  });
+
+  describe('kept sandbox', () => {
+    const until = '2026-12-31T10:15:00Z';
+    const held = attempt({ result: 'failed', sandboxHeldUntil: until });
+
+    beforeEach(() => {
+      vi.setSystemTime(new Date('2026-12-31T10:00:00Z'));
+    });
+
+    function showHeld(): void {
+      store.show(A);
+      jobRequest(A).flush({
+        ...jobFixture({ id: A, status: 'failed' }),
+        terminalEnabled: true,
+        attempts: [held],
+      });
+    }
+
+    it('offers the terminal of a finished job until the sandbox expires', () => {
+      showHeld();
+      expect(store.heldUntil()).toBe(until);
+      expect(store.terminalAvailable()).toBe(true);
+
+      vi.advanceTimersByTime(15 * 60_000 + 1_000);
+
+      expect(store.heldUntil()).toBeNull();
+      expect(store.terminalAvailable()).toBe(false);
+    });
+
+    it('releases once on a double click and follows the event', () => {
+      showHeld();
+
+      store.releaseSandbox();
+      store.releaseSandbox();
+      backend.expectOne(`/api/jobs/${A}/release-sandbox`).flush(null, {
+        status: 202,
+        statusText: 'Accepted',
+      });
+      expect(store.releasePending()).toBe(true);
+
+      events.updates$.next([updateFixture(A, 'failed', 1)]);
+      jobRequest(A).flush({
+        ...jobFixture({ id: A, status: 'failed' }),
+        terminalEnabled: true,
+        attempts: [{ ...held, sandboxReleasedAt: '2026-12-31T10:00:01Z' }],
+      });
+
+      expect(store.heldUntil()).toBeNull();
+      expect(store.terminalAvailable()).toBe(false);
+    });
+
+    it('refetches when the sandbox is already gone and shows its own error otherwise', () => {
+      showHeld();
+
+      store.releaseSandbox();
+      backend
+        .expectOne(`/api/jobs/${A}/release-sandbox`)
+        .flush(null, { status: 500, statusText: 'Server Error' });
+      expect(store.releaseError()).not.toBeNull();
+      expect(notify).not.toHaveBeenCalled();
+
+      store.releaseSandbox();
+      backend
+        .expectOne(`/api/jobs/${A}/release-sandbox`)
+        .flush(null, { status: 409, statusText: 'Conflict' });
+      expect(store.releaseError()).toBeNull();
+      jobRequest(A).flush({ ...jobFixture({ id: A, status: 'failed' }), attempts: [held] });
+    });
+
+    it('says when the worker could not keep the sandbox', () => {
+      store.show(A);
+      jobRequest(A).flush({
+        ...jobFixture({ id: A, status: 'failed' }),
+        attempts: [attempt({ result: 'failed', sandboxHoldRefused: true })],
+      });
+
+      expect(store.holdRefused()).toBe(true);
+      expect(store.heldUntil()).toBeNull();
+    });
   });
 
   describe('retry', () => {

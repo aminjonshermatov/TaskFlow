@@ -10,9 +10,10 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
+import { Clock } from '@core/time/clock';
 import { filter } from 'rxjs';
 import { JobEvents } from '../../data/job-events';
 import { JobsStore } from '../../data/jobs.store';
@@ -172,8 +173,14 @@ export class TerminalWindow {
   protected readonly terminal = viewChild(AttemptTerminal);
   protected readonly closeButton = viewChild.required('close', { read: MatIconButton });
 
+  private readonly now = toSignal(inject(Clock).now$, { initialValue: Date.now() });
   private readonly job = computed(() => this.jobs.entityMap()[this.window().jobId]);
-  protected readonly available = computed(() => this.job()?.status === 'running');
+  protected readonly available = computed(() => {
+    const { heldUntil } = this.window();
+    return (
+      this.job()?.status === 'running' || (heldUntil !== null && Date.parse(heldUntil) > this.now())
+    );
+  });
   protected readonly attempt = linkedSignal({
     source: () => this.window().jobId,
     computation: () => this.currentAttempt(),
@@ -215,7 +222,7 @@ export class TerminalWindow {
         takeUntilDestroyed(),
       )
       .subscribe(() => {
-        this.focusTerminal();
+        this.focusTerminal(true);
       });
     queueMicrotask(() => {
       if (!destroyRef.destroyed) {
@@ -309,10 +316,15 @@ export class TerminalWindow {
     );
   }
 
-  private focusTerminal(): void {
+  private focusTerminal(reopen = false): void {
     afterNextRender(
       () => {
-        this.terminal()?.focus();
+        const terminal = this.terminal();
+        if (reopen && this.available() && terminal?.state() === 'closed') {
+          terminal.reopen();
+        } else {
+          terminal?.focus();
+        }
       },
       { injector: this.injector },
     );

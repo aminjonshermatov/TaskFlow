@@ -8,12 +8,15 @@ import {
 } from '../../model/job-resources';
 import { HttpStatusCode } from '@angular/common/http';
 import { computed, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { Api } from '@core/api/generated/api';
 import { cancelJob } from '@core/api/generated/fn/jobs/cancel-job';
 import { getJob } from '@core/api/generated/fn/jobs/get-job';
+import { releaseJobSandbox } from '@core/api/generated/fn/jobs/release-job-sandbox';
 import { retryJob } from '@core/api/generated/fn/jobs/retry-job';
 import type { JobHttpResponse } from '@core/api/generated/models/job-http-response';
 import { ApiError, toUserError } from '@core/http/api-error';
+import { Clock } from '@core/time/clock';
 import { BACKGROUND_REQUEST, SHOWS_OWN_ERRORS } from '@core/http/request-options';
 import type { UserError } from '@shared/ui/error-text';
 import {
@@ -51,7 +54,12 @@ import {
 import { JobEvents } from '../../data/job-events';
 import { JobsStore } from '../../data/jobs.store';
 import { type Job, isAhead, isRetryable, isTerminal, progressOf } from '../../model/job';
-import { type JobAttempt, mergeAttempts, mismatchedAttempt } from '../../model/job-attempt';
+import {
+  type JobAttempt,
+  heldUntil,
+  mergeAttempts,
+  mismatchedAttempt,
+} from '../../model/job-attempt';
 import { TerminalWindows } from '../attempt-terminal/terminal-windows';
 import type { RetryDownstream } from './retry-dialog';
 
@@ -107,6 +115,8 @@ interface JobCardState {
   readonly retryState: RetryState;
   readonly retryReopens: number;
   readonly retryError: UserError | null;
+  readonly releasingAttempt: number | null;
+  readonly releaseError: UserError | null;
 }
 
 const initialState: JobCardState = {
@@ -124,12 +134,15 @@ const initialState: JobCardState = {
   retryState: 'idle',
   retryReopens: 0,
   retryError: null,
+  releasingAttempt: null,
+  releaseError: null,
 };
 
 export const JobCardStore = signalStore(
   withState(initialState),
   withRequestStatus(),
-  withComputed((store, jobs = inject(JobsStore)) => {
+  withComputed((store, jobs = inject(JobsStore), clock = inject(Clock)) => {
+    const now = toSignal(clock.now$, { initialValue: clock.now() });
     const job = computed((): Job | undefined => {
       const id = store.jobId();
       return id === null ? undefined : jobs.entityMap()[id];
@@ -141,6 +154,7 @@ export const JobCardStore = signalStore(
         return current !== undefined && isTerminal(current.status);
       }),
       mismatch: computed(() => mismatchedAttempt(job(), store.attempts())),
+      heldUntil: computed(() => heldUntil(job(), store.attempts(), now())),
     };
   }),
   withComputed((store) => ({
@@ -155,8 +169,21 @@ export const JobCardStore = signalStore(
     terminalAvailable: computed(
       () =>
         store.terminalEnabled() &&
-        store.job()?.status === 'running' &&
+        (store.job()?.status === 'running' || store.heldUntil() !== null) &&
         store.switchingTo() === null,
+    ),
+    holdRefused: computed(() => {
+      const last = store.attempts().at(-1);
+      return (
+        store.isTerminal() &&
+        last?.attempt === store.job()?.currentAttempt &&
+        last?.sandboxHoldRefused === true
+      );
+    }),
+    releasePending: computed(
+      () =>
+        store.releasingAttempt() !== null &&
+        store.releasingAttempt() === store.job()?.currentAttempt,
     ),
     cancelPending: computed(() => store.cancelState() === 'requested' && !store.isTerminal()),
     retryVisible: computed(() => {
@@ -185,6 +212,7 @@ export const JobCardStore = signalStore(
   withProps(() => ({
     _cancels: new Subject<void>(),
     _retries: new Subject<RetryRequest>(),
+    _releases: new Subject<void>(),
     _terminals: inject(TerminalWindows),
   })),
   withMethods((store, api = inject(Api), jobs = inject(JobsStore), events = inject(JobEvents)) => {
@@ -343,6 +371,35 @@ export const JobCardStore = signalStore(
           );
         }),
       ),
+      releaseSandbox(): void {
+        store._releases.next();
+      },
+      _handleReleases: rxMethod<unknown>(
+        mergeMap(() => {
+          const job = store.job();
+          if (job === undefined || store.heldUntil() === null || store.releasePending()) {
+            return EMPTY;
+          }
+          const id = job.id;
+          patchState(store, { releasingAttempt: job.currentAttempt, releaseError: null });
+          return api.invoke(releaseJobSandbox, { jobId: id }, SHOWS_OWN_ERRORS).pipe(
+            catchError((error: unknown) => {
+              if (store.jobId() !== id) {
+                return EMPTY;
+              }
+              const gone = error instanceof ApiError && error.status === CONFLICT;
+              patchState(store, {
+                releasingAttempt: null,
+                releaseError: gone ? null : toUserError(error),
+              });
+              if (gone) {
+                refreshes.next();
+              }
+              return EMPTY;
+            }),
+          );
+        }),
+      ),
       retryJob(downstream: RetryDownstream | null): void {
         store._retries.next({ downstream });
       },
@@ -396,6 +453,7 @@ export const JobCardStore = signalStore(
   withHooks({
     onInit(store) {
       store._handleCancels(store._cancels);
+      store._handleReleases(store._releases);
       store._handleRetries(store._retries);
     },
     onDestroy(store) {

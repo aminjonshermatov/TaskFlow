@@ -14,6 +14,7 @@ internal static class WorkerConsumerRegistration
       configurator.AddConsumer<CancelJobConsumer, CancelJobConsumerDefinition>();
       configurator.AddConsumer<StopAttemptConsumer, StopAttemptConsumerDefinition>();
       configurator.AddConsumer<OpenTerminalConsumer, OpenTerminalConsumerDefinition>();
+      configurator.AddConsumer<ReleaseSandboxConsumer, ReleaseSandboxConsumerDefinition>();
       configurator.AddRequestClient<AttemptStarting>();
 
       return configurator;

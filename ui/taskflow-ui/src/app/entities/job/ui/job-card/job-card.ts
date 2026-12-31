@@ -1,9 +1,10 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, effect, inject, input, untracked } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIcon } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dialog';
+import { DateTimePipe } from '@shared/format/date-time.pipe';
 import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
 import { appliedLimits } from '../../model/job-attempt';
@@ -25,6 +26,7 @@ let nextId = 0;
 @Component({
   selector: 'tf-job-card',
   imports: [
+    DateTimePipe,
     ErrorText,
     JobAttemptRow,
     JobCardFields,
@@ -80,6 +82,7 @@ export class JobCard {
         timeoutSeconds: job.timeoutSeconds,
         memoryMiB: job.memoryMiB,
         cpuMillis: job.cpuMillis,
+        holdMinutes: job.holdMinutes,
         appliedMemoryMiB: applied.memoryMiB,
         appliedCpuMillis: applied.cpuMillis,
         retry: job.retry,
@@ -95,6 +98,15 @@ export class JobCard {
 
   constructor() {
     this.store.show(this.jobId);
+    effect(() => {
+      const jobId = this.store.jobId();
+      const heldUntil = this.store.heldUntil();
+      if (jobId !== null && this.store.isLoaded()) {
+        untracked(() => {
+          this.terminals.setHeldUntil(jobId, heldUntil);
+        });
+      }
+    });
   }
 
   protected openTerminal(event: Event): void {
@@ -104,6 +116,7 @@ export class JobCard {
         job.id,
         job.name ?? job.taskKey ?? job.id.slice(0, SHORT_ID_LENGTH),
         event.currentTarget as HTMLElement,
+        this.store.heldUntil(),
       );
     }
   }

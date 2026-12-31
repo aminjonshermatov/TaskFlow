@@ -15,7 +15,10 @@ function sameAttempt(a: JobAttempt, b: JobAttempt): boolean {
     a.finishedAt === b.finishedAt &&
     a.memoryMiB === b.memoryMiB &&
     a.cpuMillis === b.cpuMillis &&
-    a.terminalOpenedAt === b.terminalOpenedAt
+    a.terminalOpenedAt === b.terminalOpenedAt &&
+    a.sandboxHeldUntil === b.sandboxHeldUntil &&
+    a.sandboxReleasedAt === b.sandboxReleasedAt &&
+    a.sandboxHoldRefused === b.sandboxHoldRefused
   );
 }
 
@@ -53,5 +56,22 @@ export function mismatchedAttempt(
   const last = attempts.at(-1);
   return last?.attempt === job.currentAttempt && last.result !== null && last.result !== job.status
     ? last
+    : null;
+}
+
+export function heldUntil(
+  job: Job | undefined,
+  attempts: readonly JobAttempt[],
+  now: number,
+): string | null {
+  const last = attempts.at(-1);
+  if (job === undefined || !isTerminal(job.status) || last?.attempt !== job.currentAttempt) {
+    return null;
+  }
+  const { sandboxHeldUntil, sandboxReleasedAt } = last;
+  return sandboxHeldUntil !== null &&
+    sandboxReleasedAt === null &&
+    Date.parse(sandboxHeldUntil) > now
+    ? sandboxHeldUntil
     : null;
 }

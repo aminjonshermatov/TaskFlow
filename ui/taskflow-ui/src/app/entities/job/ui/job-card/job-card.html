@@ -91,6 +91,34 @@
     }
   </header>
 
+  @if (store.heldUntil(); as heldUntil) {
+    <div class="tf-job-card__held" role="status">
+      <mat-icon svgIcon="tf:inventory_2" />
+      <span i18n="@@jobCard.held"
+        >Песочница попытки хранится до {{ heldUntil | dateTime }}: файлы можно посмотреть в
+        терминале.</span
+      >
+      <button
+        matButton
+        type="button"
+        class="tf-job-card__release"
+        [disabled]="store.releasePending()"
+        (click)="store.releaseSandbox()"
+        i18n="@@jobCard.release"
+      >
+        Удалить сейчас
+      </button>
+    </div>
+  } @else if (store.holdRefused()) {
+    <p class="tf-job-card__hint tf-job-card__hint--not-held" i18n="@@jobCard.notHeld">
+      Песочница не сохранилась: на воркере нет свободного места для неё или он останавливался.
+    </p>
+  }
+  @if (store.releaseError(); as error) {
+    <p class="tf-job-card__problem tf-job-card__problem--release" role="alert">
+      <tf-error-text [error]="error" />
+    </p>
+  }
   @if (store.cancelError(); as error) {
     <p class="tf-job-card__problem" role="alert"><tf-error-text [error]="error" /></p>
   }

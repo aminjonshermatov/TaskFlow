@@ -37,6 +37,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   public Event<AttemptOverdue> AttemptOverdue { get; private set; } = null!;
   public Event<AttemptStarting> AttemptStarting { get; private set; } = null!;
   public Event<AttemptTerminalOpened> AttemptTerminalOpened { get; private set; } = null!;
+  public Event<AttemptSandboxReleased> AttemptSandboxReleased { get; private set; } = null!;
   public Event<CancelJobRequested> CancelJobRequested { get; private set; } = null!;
   public Event<UnblockJob> UnblockJob { get; private set; } = null!;
   public Event<SkipJob> SkipJob { get; private set; } = null!;
@@ -94,6 +95,11 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
         ctx.RespondAsync(new AttemptStartDecision(ctx.Message.JobId, ctx.Message.Attempt, AttemptStartVerdict.Stale))));
     });
     Event(() => AttemptTerminalOpened, e =>
+    {
+      e.CorrelateById(m => m.Message.JobId);
+      e.OnMissingInstance(m => m.Discard());
+    });
+    Event(() => AttemptSandboxReleased, e =>
     {
       e.CorrelateById(m => m.Message.JobId);
       e.OnMissingInstance(m => m.Discard());
@@ -167,7 +173,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     During([Scheduled, Queued, Running, Retrying, .. terminal], Ignore(UnblockJob), Ignore(SkipJob));
 
     During(retryable,
-      When(RetryJob, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
+      ReleaseHeld(When(RetryJob, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt)))
         .Then(ctx =>
         {
           metrics.ManualRetry(ctx.Saga.CurrentState);
@@ -177,7 +183,7 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     During(notRetryable, Ignore(RetryJob));
 
     During(terminal,
-      When(ResetJob)
+      ReleaseHeld(When(ResetJob))
         .Then(ctx =>
         {
           ReplaceParentInputs(ctx.Saga, ctx.Message.Start ? ctx.Message.Inputs : null);
@@ -202,7 +208,8 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
             HasResources(ctx.Saga),
             ctx.Saga.Params.Count == 0 ? null : ctx.Saga.Params,
             ctx.Saga.MemoryMiB,
-            ctx.Saga.CpuMillis))
+            ctx.Saga.CpuMillis,
+            HoldOf(ctx.Saga)))
         .TransitionTo(Queued)
     );
 
@@ -226,6 +233,12 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     DuringAny(
       When(AttemptTerminalOpened)
         .Then(ctx => RecordTerminal(ctx.Saga, ctx.Message)));
+
+    DuringAny(
+      When(AttemptSandboxReleased)
+        .Then(ctx => RecordRelease(ctx.Saga, ctx.Message))
+        .Publish(ctx => new JobStatusChanged(
+          ctx.Saga.CorrelationId, ctx.Saga.CurrentState, ctx.Saga.CurrentAttempt, ctx.Saga.RunId, ctx.Saga.Reopens)));
 
     During(Scheduled, Ignore(JobStarted), Ignore(JobFinished), Ignore(AttemptLost), Ignore(AttemptOverdue));
 
@@ -295,6 +308,11 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
           $"Worker '{ctx.Message.WorkerId}' sent JobFinished(Lost) for job {ctx.Message.JobId}; workers report lost attempts only via AttemptLost"))
     );
 
+    EventActivityBinder<JobState, T> ReleaseHeld<T>(EventActivityBinder<JobState, T> binder)
+      where T : class =>
+      binder.If(ctx => ctx.Saga.Attempts.Find(a => IsCurrent(ctx.Saga, a.Attempt))?.IsSandboxHeld(timeProvider.GetUtcNow()) is true,
+        held => held.Publish(ctx => new ReleaseSandbox(ctx.Saga.CorrelationId, ctx.Saga.CurrentAttempt)));
+
     EventActivityBinder<JobState, JobStarted> StartedCurrent() =>
       When(JobStarted, ctx => IsCurrent(ctx.Saga, ctx.Message.Attempt))
         .Then(ctx => RecordStart(ctx.Saga, ctx.Message, timeProvider.GetUtcNow(), metrics));
@@ -361,6 +379,24 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
   private static bool CanRetry(JobState job, RetryOn reason) =>
     job.RetryOn.HasFlag(reason) && job.CurrentAttempt < job.AttemptLimit;
 
+  private static SandboxHold? HoldOf(JobState job)
+  {
+    if (job.HoldMinutes is not { } minutes)
+    {
+      return null;
+    }
+    List<JobResult> results = [JobResult.OutOfMemory];
+    if (!CanRetry(job, RetryOn.Failed))
+    {
+      results.Add(JobResult.Failed);
+    }
+    if (!CanRetry(job, RetryOn.TimedOut))
+    {
+      results.Add(JobResult.TimedOut);
+    }
+    return new SandboxHold(minutes, results);
+  }
+
   private static void IssueNextAttempt(JobState job, DateTimeOffset now)
   {
     job.CurrentAttempt += 1;
@@ -393,6 +429,14 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     }
   }
 
+  private static void RecordRelease(JobState job, AttemptSandboxReleased released)
+  {
+    if (job.Attempts.Find(attempt => attempt.Attempt == released.Attempt) is { } attempt)
+    {
+      attempt.SandboxReleasedAt ??= released.ReleasedAt;
+    }
+  }
+
   private static void RecordFinish(JobAttempt attempt, JobFinished finished)
   {
     attempt.WorkerId = finished.WorkerId;
@@ -400,6 +444,8 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
     attempt.ExitCode = finished.ExitCode;
     attempt.Error = finished.Error;
     attempt.FinishedAt = finished.FinishedAt;
+    attempt.SandboxHeldUntil = finished.SandboxHeldUntil;
+    attempt.SandboxHoldRefused = finished.SandboxHoldRefused;
   }
 
   private static void RecordLost(JobAttempt attempt, AttemptLost lost)

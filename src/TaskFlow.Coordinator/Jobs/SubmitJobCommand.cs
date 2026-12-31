@@ -16,7 +16,8 @@ public sealed record SubmitJobCommand(
   IReadOnlyList<SubmitJobOutput>? Outputs = null,
   IReadOnlyDictionary<string, string>? Params = null,
   int? MemoryMiB = null,
-  int? CpuMillis = null);
+  int? CpuMillis = null,
+  int? HoldMinutes = null);
 
 public sealed record SubmitJobInput(Guid ResourceId, string? Path);
 

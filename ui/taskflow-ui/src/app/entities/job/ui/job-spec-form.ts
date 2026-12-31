@@ -54,6 +54,7 @@ export class JobSpecForm {
 
   protected readonly startsAt = computed(() => this.spec().startMode().value() === 'at');
   protected readonly atLeastOnce = computed(() => this.spec().mode().value() === 'at-least-once');
+  protected readonly holds = computed(() => this.spec().hold().value());
   private readonly now = toSignal(inject(Clock).now$, { initialValue: Date.now() });
 
   protected readonly startAtInPast = computed(() => {

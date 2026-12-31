@@ -8,6 +8,7 @@ export interface JobInput {
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly startInSeconds?: number;
+  readonly holdMinutes?: number;
   readonly atLeastOnce?: {
     readonly maxAttempts: number;
     readonly retryOn: readonly RetryReason[];
@@ -44,6 +45,10 @@ export async function createJob(page: Page, input: JobInput): Promise<string> {
     await page.locator('input[type="radio"][value="at"]').check();
     const startAt = new Date(Date.now() + input.startInSeconds * 1_000);
     await page.locator('input[type="datetime-local"]').fill(localDateTime(startAt));
+  }
+  if (input.holdMinutes !== undefined) {
+    await page.locator('.tf-spec__check input').check();
+    await field(page, 'holdMinutes').fill(String(input.holdMinutes));
   }
   if (input.atLeastOnce !== undefined) {
     const { maxAttempts, retryOn, backoffSeconds } = input.atLeastOnce;
