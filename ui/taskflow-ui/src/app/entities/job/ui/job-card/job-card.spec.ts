@@ -442,4 +442,80 @@ describe('JobCard', () => {
     expect(problem?.querySelector('.tf-error-text__detail')?.textContent.trim()).toBe('Boom.');
     expect(notifier.error).not.toHaveBeenCalled();
   });
+
+  describe('terminal', () => {
+    const button = (element: HTMLElement) =>
+      element.querySelector<HTMLButtonElement>('.tf-job-card__terminal');
+    const panel = (element: HTMLElement) =>
+      element.querySelector('.tf-job-card__terminal-placeholder');
+
+    it.each([
+      { status: 'running', terminalEnabled: true, offered: true },
+      { status: 'running', terminalEnabled: false, offered: false },
+      { status: 'queued', terminalEnabled: true, offered: false },
+      { status: 'succeeded', terminalEnabled: true, offered: false },
+    ] as const)(
+      'is offered: $offered for a $status job with terminalEnabled $terminalEnabled',
+      async ({ status, terminalEnabled, offered }) => {
+        const { element } = await render({
+          ...jobFixture({ id: ID, status }),
+          attempts: [],
+          terminalEnabled,
+        });
+
+        expect(button(element) !== null).toBe(offered);
+        expect(TestBed.inject(JobsStore).byId(ID)).not.toHaveProperty('terminalEnabled');
+      },
+    );
+
+    it('stays on the screen after the job ends and closes when the card shows another job', async () => {
+      const job = jobFixture({ id: ID, status: 'running' });
+      const { fixture, element } = await render({ ...job, attempts: [], terminalEnabled: true });
+      button(element)?.click();
+      await fixture.whenStable();
+      expect(panel(element)).not.toBeNull();
+      expect(button(element)).toBeNull();
+
+      TestBed.inject(JobsStore).upsert([{ ...job, status: 'succeeded' }]);
+      await fixture.whenStable();
+      expect(panel(element)).not.toBeNull();
+
+      const other = '0194f3a2-0000-7000-8000-0000000000c2';
+      fixture.componentRef.setInput('jobId', other);
+      await fixture.whenStable();
+      backend
+        .expectOne(`/api/jobs/${other}`)
+        .flush({ ...job, id: other, attempts: [], terminalEnabled: true });
+      await fixture.whenStable();
+
+      expect(panel(element)).toBeNull();
+      expect(button(element)).not.toBeNull();
+    });
+
+    it('marks only the attempt whose terminal was opened', async () => {
+      const attempt = {
+        workerId: 'worker-a',
+        result: null,
+        exitCode: null,
+        error: null,
+        startedAt: '2026-12-22T10:00:00Z',
+        finishedAt: null,
+        memoryMiB: null,
+        cpuMillis: null,
+      };
+      const { element } = await render({
+        ...jobFixture({ id: ID, status: 'running', currentAttempt: 2 }),
+        attempts: [
+          { ...attempt, attempt: 1, terminalOpenedAt: null },
+          { ...attempt, attempt: 2, terminalOpenedAt: '2026-12-22T10:00:05Z' },
+        ],
+      });
+
+      expect(
+        [...element.querySelectorAll('tf-job-attempt-row')].map(
+          (row) => row.querySelector('.tf-job-attempt-row__terminal') !== null,
+        ),
+      ).toEqual([false, true]);
+    });
+  });
 });

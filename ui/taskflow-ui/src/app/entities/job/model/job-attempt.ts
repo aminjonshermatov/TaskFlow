@@ -14,7 +14,8 @@ function sameAttempt(a: JobAttempt, b: JobAttempt): boolean {
     a.startedAt === b.startedAt &&
     a.finishedAt === b.finishedAt &&
     a.memoryMiB === b.memoryMiB &&
-    a.cpuMillis === b.cpuMillis
+    a.cpuMillis === b.cpuMillis &&
+    a.terminalOpenedAt === b.terminalOpenedAt
   );
 }
 

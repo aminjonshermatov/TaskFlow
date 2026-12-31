@@ -1,11 +1,22 @@
-import { Component, computed, inject, input } from '@angular/core';
+import {
+  Component,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  linkedSignal,
+  viewChild,
+} from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
+import { MatIcon } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { type ConfirmDialogData, confirmInDialog } from '@shared/ui/confirm-dialog';
 import { ErrorText } from '@shared/ui/error-text';
 import { filter } from 'rxjs';
 import { appliedLimits } from '../../model/job-attempt';
+import { AttemptTerminal } from '../attempt-terminal/attempt-terminal';
 import { JobStatusChip } from '../job-status-chip';
 import { LogTerminal } from '../log-terminal/log-terminal';
 import { JobAttemptRow } from './job-attempt-row';
@@ -21,6 +32,7 @@ let nextId = 0;
 @Component({
   selector: 'tf-job-card',
   imports: [
+    AttemptTerminal,
     ErrorText,
     JobAttemptRow,
     JobCardFields,
@@ -28,6 +40,7 @@ let nextId = 0;
     JobStatusChip,
     LogTerminal,
     MatButton,
+    MatIcon,
     RouterLink,
   ],
   providers: [JobCardStore],
@@ -42,6 +55,13 @@ export class JobCard {
   protected readonly id = `tf-job-card-${String(nextId++)}`;
   protected readonly store = inject(JobCardStore);
   private readonly dialog = inject(MatDialog);
+
+  protected readonly terminalOpen = linkedSignal({
+    source: this.store.jobId,
+    computation: () => false,
+  });
+  private readonly terminalButton = viewChild('terminalButton', { read: MatButton });
+  private readonly injector = inject(Injector);
 
   protected readonly loadError = computed(() => {
     const error = this.store.error();
@@ -89,6 +109,16 @@ export class JobCard {
 
   constructor() {
     this.store.show(this.jobId);
+  }
+
+  protected closeTerminal(): void {
+    this.terminalOpen.set(false);
+    afterNextRender(
+      () => {
+        this.terminalButton()?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   protected askToCancel(): void {

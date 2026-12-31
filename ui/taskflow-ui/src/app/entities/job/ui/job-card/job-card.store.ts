@@ -46,6 +46,7 @@ import {
   switchMap,
   tap,
   throttleTime,
+  timer,
 } from 'rxjs';
 import { JobEvents } from '../../data/job-events';
 import { JobsStore } from '../../data/jobs.store';
@@ -98,6 +99,7 @@ interface JobCardState {
   readonly params: readonly JobParamView[];
   readonly inputs: readonly JobInputView[];
   readonly outputs: readonly JobOutputView[];
+  readonly terminalEnabled: boolean;
   readonly notFound: boolean;
   readonly cancelState: CancelState;
   readonly cancelError: UserError | null;
@@ -114,6 +116,7 @@ const initialState: JobCardState = {
   params: [],
   inputs: [],
   outputs: [],
+  terminalEnabled: false,
   notFound: false,
   cancelState: 'idle',
   cancelError: null,
@@ -146,6 +149,12 @@ export const JobCardStore = signalStore(
         store.job() !== undefined &&
         !store.isTerminal() &&
         store.cancelState() === 'idle' &&
+        store.switchingTo() === null,
+    ),
+    terminalAvailable: computed(
+      () =>
+        store.terminalEnabled() &&
+        store.job()?.status === 'running' &&
         store.switchingTo() === null,
     ),
     cancelPending: computed(() => store.cancelState() === 'requested' && !store.isTerminal()),
@@ -195,7 +204,7 @@ export const JobCardStore = signalStore(
       if (store.jobId() !== id) {
         return;
       }
-      const { attempts, description, inputs, outputs, params, ...job } = response;
+      const { attempts, description, inputs, outputs, params, terminalEnabled, ...job } = response;
       const paramViews = jobParamViews(params);
       jobs.upsert([job]);
       const inputViews = jobInputViews(inputs);
@@ -205,6 +214,7 @@ export const JobCardStore = signalStore(
         {
           attempts: mergeAttempts(store.attempts(), attempts ?? []),
           description: description ?? null,
+          terminalEnabled: terminalEnabled ?? false,
           ...(sameParams(store.params(), paramViews) ? {} : { params: paramViews }),
           ...(sameInputs(store.inputs(), inputViews) ? {} : { inputs: inputViews }),
           ...(sameOutputs(store.outputs(), outputViews) ? {} : { outputs: outputViews }),
@@ -290,6 +300,16 @@ export const JobCardStore = signalStore(
       retry(): void {
         retries.next();
       },
+      refreshSoon: rxMethod<string>(
+        switchMap((id) =>
+          timer(ATTEMPTS_REFRESH_MS).pipe(
+            filter(() => store.jobId() === id),
+            tap(() => {
+              refreshes.next();
+            }),
+          ),
+        ),
+      ),
       cancel(): void {
         store._cancels.next();
       },

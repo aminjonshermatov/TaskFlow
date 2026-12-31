@@ -1,7 +1,7 @@
 import type { JobHttpResponse } from '@core/api/generated/models/job-http-response';
 import type { JobUpdatedHttpResponse } from '@core/api/generated/models/job-updated-http-response';
 
-export type Job = Omit<JobHttpResponse, 'description'>;
+export type Job = Omit<JobHttpResponse, 'description' | 'terminalEnabled'>;
 export type JobStatus = Job['status'];
 export type JobUpdate = JobUpdatedHttpResponse;
 

@@ -39,6 +39,7 @@ import schedule from '@material-symbols/svg-400/outlined/schedule.svg';
 import schema from '@material-symbols/svg-400/outlined/schema.svg';
 import settings from '@material-symbols/svg-400/outlined/settings.svg';
 import memory from '@material-symbols/svg-400/outlined/memory.svg';
+import terminal from '@material-symbols/svg-400/outlined/terminal.svg';
 import timerOff from '@material-symbols/svg-400/outlined/timer_off.svg';
 import upload from '@material-symbols/svg-400/outlined/upload.svg';
 
@@ -78,6 +79,7 @@ const ICONS: Readonly<Record<string, string>> = {
   schema,
   settings,
   memory,
+  terminal,
   timer_off: timerOff,
   upload,
 };

@@ -39,6 +39,16 @@ import { JOB_STATUS_VIEWS, JobStatusChip } from '../job-status-chip';
       } @else {
         <span class="tf-job-attempt-row__none" i18n="@@jobAttempt.inProgress">идёт</span>
       }
+      @if (attempt().terminalOpenedAt; as openedAt) {
+        <mat-icon
+          class="tf-job-attempt-row__terminal"
+          svgIcon="tf:terminal"
+          tabindex="0"
+          role="img"
+          [attr.aria-label]="terminalText"
+          [matTooltip]="terminalText + ' ' + (openedAt | timeTitle)"
+        />
+      }
     </div>
     <div
       role="cell"
@@ -108,9 +118,12 @@ import { JOB_STATUS_VIEWS, JobStatusChip } from '../job-status-chip';
       gap: 0.25rem;
     }
 
-    .tf-job-attempt-row__mismatch {
+    .tf-job-attempt-row__mismatch,
+    .tf-job-attempt-row__terminal {
+      flex: none;
       width: 1.25rem;
       height: 1.25rem;
+      font-size: 1.25rem;
       color: var(--mat-sys-tertiary);
       cursor: help;
     }
@@ -150,6 +163,8 @@ import { JOB_STATUS_VIEWS, JobStatusChip } from '../job-status-chip';
 export class JobAttemptRow {
   readonly attempt = input.required<JobAttempt>();
   readonly mismatchWith = input<JobStatus | null>(null);
+
+  protected readonly terminalText = $localize`:@@jobAttempt.terminalOpened:Открывали терминал: результат мог измениться не только из-за команды.`;
 
   protected readonly elapsedFrom = computed(() => {
     const attempt = this.attempt();
