@@ -102,6 +102,10 @@ module.exports = defineConfig([
       '@angular-eslint/template/prefer-self-closing-tags': 'error',
       '@angular-eslint/template/no-any': 'error',
       '@angular-eslint/template/button-has-type': 'error',
+      '@angular-eslint/template/label-has-associated-control': [
+        'error',
+        { controlComponents: ['tf-job-priority-select'] },
+      ],
       '@angular-eslint/template/i18n': [
         'error',
         {

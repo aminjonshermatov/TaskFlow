@@ -9,6 +9,8 @@ using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Coordinator.Jobs.Http;
 using TaskFlow.Coordinator.Runs;
 using TaskFlow.Coordinator.Runs.Http;
+using TaskFlow.Coordinator.Templates.Http;
+using TaskFlow.Coordinator.Triggers.Http;
 
 namespace TaskFlow.Coordinator.Bootstrap;
 
@@ -18,7 +20,12 @@ internal static class OpenApiEnums
 {
   public static IReadOnlyDictionary<Type, EnumProperty[]> Properties { get; } = new Dictionary<Type, EnumProperty[]>
   {
-    [typeof(JobHttpResponse)] = [new(nameof(JobHttpResponse.Status), JobStatus.All)],
+    [typeof(JobHttpResponse)] =
+    [
+      new(nameof(JobHttpResponse.Status), JobStatus.All),
+      new(nameof(JobHttpResponse.Priority), JobPriorityNames.All),
+    ],
+    [typeof(SubmitJobHttpRequest)] = [new(nameof(SubmitJobHttpRequest.Priority), JobPriorityNames.All)],
     [typeof(JobAttemptHttpResponse)] = [new(nameof(JobAttemptHttpResponse.Result), JobStatus.AttemptResults)],
     [typeof(JobUpdatedHttpResponse)] = [new(nameof(JobUpdatedHttpResponse.Status), JobStatus.All)],
     [typeof(JobLogEndHttpResponse)] =
@@ -31,13 +38,25 @@ internal static class OpenApiEnums
     [typeof(RetryHttpRequest)] = [new(nameof(RetryHttpRequest.RetryOn), RetryOnNames.All)],
     [typeof(RetryHttpResponse)] = [new(nameof(RetryHttpResponse.RetryOn), RetryOnNames.All)],
     [typeof(RetryJobHttpRequest)] = [new(nameof(RetryJobHttpRequest.Downstream), RetryDownstreamNames.Names)],
-    [typeof(SubmitRunTaskHttpRequest)] = [new(nameof(SubmitRunTaskHttpRequest.TriggerRule), TriggerRuleNames.All)],
+    [typeof(SubmitRunTaskHttpRequest)] =
+    [
+      new(nameof(SubmitRunTaskHttpRequest.TriggerRule), TriggerRuleNames.All),
+      new(nameof(SubmitRunTaskHttpRequest.Priority), JobPriorityNames.All),
+    ],
+    [typeof(SubmitRunHttpRequest)] = [new(nameof(SubmitRunHttpRequest.Priority), JobPriorityNames.All)],
+    [typeof(TemplateDefinitionHttpRequest)] = [new(nameof(TemplateDefinitionHttpRequest.Priority), JobPriorityNames.All)],
+    [typeof(RunTemplateHttpRequest)] = [new(nameof(RunTemplateHttpRequest.Priority), JobPriorityNames.All)],
+    [typeof(TemplateTriggerHttpRequest)] = [new(nameof(TemplateTriggerHttpRequest.Priority), JobPriorityNames.All)],
     [typeof(RunTaskHttpResponse)] =
     [
       new(nameof(RunTaskHttpResponse.Status), JobStatus.All),
       new(nameof(RunTaskHttpResponse.TriggerRule), TriggerRuleNames.All),
     ],
-    [typeof(RunHttpResponse)] = [new(nameof(RunHttpResponse.Status), RunStatus.All)],
+    [typeof(RunHttpResponse)] =
+    [
+      new(nameof(RunHttpResponse.Status), RunStatus.All),
+      new(nameof(RunHttpResponse.Priority), JobPriorityNames.All),
+    ],
     [typeof(RunSummaryHttpResponse)] = [new(nameof(RunSummaryHttpResponse.Status), RunStatus.All)],
     [typeof(RunUpdatedHttpResponse)] = [new(nameof(RunUpdatedHttpResponse.Status), RunStatus.All)],
   };

@@ -162,6 +162,7 @@ describe('job spec', () => {
       command: 'echo hi',
       startAt: null,
       timeoutSeconds: 90,
+      priority: 'normal',
       retry: { maxAttempts: 1, retryOn: [], backoffSeconds: 0 },
     });
   });
@@ -312,6 +313,7 @@ describe('job spec', () => {
       memoryMiB: 256,
       cpuMillis: 1500,
       holdMinutes: 20,
+      priority: 'high' as const,
       retry: { maxAttempts: 3, retryOn: ['lost' as const], backoffSeconds: 5 },
       params: { region: 'eu', env: 'prod' },
     };
@@ -346,6 +348,7 @@ describe('job spec', () => {
       memoryMiB: null,
       cpuMillis: null,
       holdMinutes: null,
+      priority: 'normal' as const,
       retry: { maxAttempts: 1, retryOn: [], backoffSeconds: 0 },
       inputs: [
         {
@@ -403,6 +406,15 @@ describe('job spec', () => {
     expect(toSubmitRequest(draftToSpec(draft({ holdMinutes: 30 })))).not.toHaveProperty(
       'holdMinutes',
     );
+  });
+
+  it('sends the chosen priority and leaves it out when it comes from the run', () => {
+    const high = draftToSpec(draft({ priority: 'high' }));
+
+    expect(defaultJobSpecDraft().priority).toBe('normal');
+    expect(toSubmitRequest(high)).toMatchObject({ priority: 'high' });
+    expect(specToDraft(high).priority).toBe('high');
+    expect(toSubmitRequest(draftToSpec(draft({ priority: null })))).not.toHaveProperty('priority');
   });
 
   it('sends an input without a path when it is left empty, and nothing without resources', () => {

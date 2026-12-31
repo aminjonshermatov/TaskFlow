@@ -12,6 +12,7 @@ import {
 import { MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { Router, RouterLink } from '@angular/router';
+import { JobPriorityBadge } from '@entities/job/ui/job-priority-badge';
 import { JobStatusChip } from '@entities/job/ui/job-status-chip';
 import { RunGraph } from '@entities/run/ui/run-graph';
 import { RunTaskBar } from '@entities/run/ui/run-task-bar';
@@ -37,6 +38,7 @@ const EXPANDED_CLASS = 'tf-run-expanded';
   imports: [
     DateTimePipe,
     ErrorText,
+    JobPriorityBadge,
     JobStatusChip,
     MatButton,
     RouterLink,

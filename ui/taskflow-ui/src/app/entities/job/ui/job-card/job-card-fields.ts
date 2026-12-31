@@ -6,6 +6,8 @@ import { DateTimePipe } from '@shared/format/date-time.pipe';
 import { Elapsed } from '@core/time/elapsed';
 import type { Job } from '../../model/job';
 import { LIMIT_DEFAULT_TEXT, coresOf } from '../../model/job-spec';
+import { PRIORITY_TEXT } from '../../model/job-priority';
+import { JobPriorityBadge } from '../job-priority-badge';
 import { JobRetryPolicy } from '../job-retry-policy';
 import { NumberPipe } from '@shared/format/number.pipe';
 import { TimeTitlePipe } from '@shared/format/time-title.pipe';
@@ -26,7 +28,6 @@ export type JobCardFieldsView = Omit<
   | 'runId'
   | 'taskKey'
   | 'triggerId'
-  | 'priority'
 > & {
   readonly firstStartedAt: string | null;
   readonly appliedMemoryMiB: number | null;
@@ -48,6 +49,7 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
     a.memoryMiB === b.memoryMiB &&
     a.cpuMillis === b.cpuMillis &&
     a.holdMinutes === b.holdMinutes &&
+    a.priority === b.priority &&
     a.appliedMemoryMiB === b.appliedMemoryMiB &&
     a.appliedCpuMillis === b.appliedCpuMillis &&
     a.firstStartedAt === b.firstStartedAt &&
@@ -63,6 +65,7 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
     CdkCopyToClipboard,
     DateTimePipe,
     Elapsed,
+    JobPriorityBadge,
     JobRetryPolicy,
     MatIcon,
     MatIconButton,
@@ -113,6 +116,16 @@ export function sameFields(a: JobCardFieldsView | null, b: JobCardFieldsView | n
       <div>
         <dt i18n="@@jobCard.timeout">Таймаут</dt>
         <dd i18n="@@jobCard.timeoutValue">{{ fields().timeoutSeconds | tfNumber }} с</dd>
+      </div>
+      <div class="tf-job-card-fields__priority">
+        <dt i18n="@@jobCard.priority">Приоритет</dt>
+        <dd>
+          @if (fields().priority === 'normal') {
+            {{ priorityText.normal }}
+          } @else {
+            <tf-job-priority-badge [priority]="fields().priority" [labeled]="true" />
+          }
+        </dd>
       </div>
       <div>
         <dt i18n="@@limits.memory">Память</dt>
@@ -209,6 +222,7 @@ export class JobCardFields {
   readonly fields = input.required<JobCardFieldsView>();
 
   protected readonly coresOf = coresOf;
+  protected readonly priorityText = PRIORITY_TEXT;
   protected readonly limitDefault = LIMIT_DEFAULT_TEXT;
   protected readonly copied = signal(false);
   private timer: ReturnType<typeof setTimeout> | undefined;

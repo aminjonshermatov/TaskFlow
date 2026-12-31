@@ -18,6 +18,7 @@
         }
       </select>
     </label>
+    <tf-job-priority-badge [priority]="store.version()?.definition?.priority ?? 'normal'" />
     <span class="tf-template__spacer"></span>
 
     <a
@@ -124,6 +125,7 @@
         <tf-template-task-details
           class="tf-template__task"
           [task]="task"
+          [runPriority]="version.definition.priority ?? 'normal'"
           (closed)="selectedKey.set(null)"
         />
       }

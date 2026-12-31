@@ -110,6 +110,22 @@ describe('JobsPage', () => {
     expect(store.range()).toEqual({ start: 1, end: 2 });
   });
 
+  it('marks only the jobs whose priority is not the usual one', async () => {
+    const { settle, element } = await open('/jobs');
+
+    backend.expectOne(listRequest(null)).flush({
+      items: [jobFixture({ id: 'j1', priority: 'high' }), jobFixture({ id: 'j2' })],
+      nextAfter: null,
+    });
+    await settle();
+
+    const rows = [...element().querySelectorAll('tf-job-row')];
+    expect(rows.map((row) => row.querySelector('.tf-job-priority--high') !== null)).toEqual([
+      true,
+      false,
+    ]);
+  });
+
   it('pages forward and back by remembered cursors', async () => {
     const { store, settle } = await open('/jobs?limit=25');
     backend.expectOne(listRequest(null)).flush(page(['j3', 'j2'], 'j2'));

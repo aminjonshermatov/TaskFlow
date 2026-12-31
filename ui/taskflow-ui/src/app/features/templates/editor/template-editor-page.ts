@@ -25,6 +25,8 @@ import { registerIcons } from '@core/icons/icons';
 import { CONFIRM } from '@core/browser/confirm';
 import { ApiError, toUserError } from '@core/http/api-error';
 import { SHOWS_OWN_ERRORS } from '@core/http/request-options';
+import type { JobPriority } from '@entities/job/model/job-priority';
+import { JobPrioritySelect } from '@entities/job/ui/job-priority-select';
 import { JobSpecForm } from '@entities/job/ui/job-spec-form';
 import { RunLayoutEngine } from '@entities/run/data/run-layout-engine';
 import type { TriggerRule } from '@entities/run/model/run';
@@ -105,7 +107,16 @@ interface EditorSource {
 
 @Component({
   selector: 'tf-template-editor-page',
-  imports: [EditorCanvas, ErrorText, JobSpecForm, MatButton, MatIcon, MatIconButton, RouterLink],
+  imports: [
+    EditorCanvas,
+    ErrorText,
+    JobPrioritySelect,
+    JobSpecForm,
+    MatButton,
+    MatIcon,
+    MatIconButton,
+    RouterLink,
+  ],
   templateUrl: './template-editor-page.html',
   styleUrl: './template-editor-page.scss',
   host: { '(window:beforeunload)': 'onBeforeUnload($event)' },
@@ -135,6 +146,7 @@ export default class TemplateEditorPage {
   protected readonly name = signal('');
   protected readonly description = signal('');
   protected readonly note = signal('');
+  protected readonly priority = signal<JobPriority>('normal');
   protected readonly tasks = signal<readonly EditorTask[]>([]);
   protected readonly edges = signal<readonly EditorEdge[]>([]);
   protected readonly params = signal<readonly EditorParam[]>([]);
@@ -449,7 +461,7 @@ export default class TemplateEditorPage {
 
     const graph = { tasks: this.tasks(), edges: this.edges() };
     const sentIds = graph.tasks.map((task) => task.id);
-    const definition = toDefinition(graph);
+    const definition = toDefinition(graph, this.priority());
     const layout = toLayout(graph);
     const params = toParams(this.params());
     const note = this.note().trim();
@@ -520,7 +532,7 @@ export default class TemplateEditorPage {
       name: this.name(),
       description: this.description(),
       note: this.note(),
-      definition: toDefinition(graph),
+      definition: toDefinition(graph, this.priority()),
       layout: toLayout(graph),
       params: toParams(this.params()),
     });
@@ -594,6 +606,7 @@ export default class TemplateEditorPage {
         const graph = fromVersion(this.injector, origin?.version ?? null);
         this.tasks.set(graph.tasks);
         this.edges.set(graph.edges);
+        this.priority.set(origin?.version.definition.priority ?? 'normal');
         this.params.set(paramsFromVersion(origin?.version.params ?? []));
         this.name.set(template?.name ?? (copy === null ? '' : copyName(copy.name)));
         this.description.set(origin?.description ?? '');

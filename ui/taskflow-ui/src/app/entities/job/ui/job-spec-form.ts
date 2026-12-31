@@ -5,6 +5,7 @@ import { Clock } from '@core/time/clock';
 import { FieldErrors } from '@shared/forms/field-errors';
 import { CodeEditor } from '@shared/ui/code-editor/code-editor';
 import { type JobSpecDraft, LIMIT_DEFAULT_TEXT, RETRY_REASONS } from '../model/job-spec';
+import { type JobPriority, PRIORITY_TEXT } from '../model/job-priority';
 import { type LimitBounds, formatRange } from '../model/worker-limits';
 import { WorkerLimitsSource } from '../data/worker-limits-source';
 import { FORMAT_NUMBER } from '@shared/format/number';
@@ -12,6 +13,7 @@ import { NumberPipe } from '@shared/format/number.pipe';
 import { JobLimitNote } from './job-limit-note';
 import { JobResourcesFields } from './job-resources-fields';
 import { JobParamsFields } from './job-params-fields';
+import { JobPrioritySelect } from './job-priority-select';
 import { JobTagInput } from './job-tag-input';
 
 let nextId = 0;
@@ -24,6 +26,7 @@ let nextId = 0;
     FormField,
     JobLimitNote,
     JobParamsFields,
+    JobPrioritySelect,
     JobResourcesFields,
     JobTagInput,
     NumberPipe,
@@ -35,6 +38,7 @@ let nextId = 0;
 export class JobSpecForm {
   readonly spec = input.required<FieldTree<JobSpecDraft>>();
   readonly withStartTime = input(true);
+  readonly runPriority = input<JobPriority | null>(null);
   readonly submitShortcut = output();
 
   protected readonly id = `tf-job-spec-${String(nextId++)}`;
@@ -46,6 +50,13 @@ export class JobSpecForm {
     this.placeholderOf(this.limits()?.memoryMiB),
   );
   protected readonly cpuPlaceholder = computed(() => this.placeholderOf(this.limits()?.cpuCores));
+
+  protected readonly inheritedPriority = computed(() => {
+    const priority = this.runPriority();
+    return priority === null
+      ? null
+      : $localize`:@@jobSpec.priority.fromRun:как у run-а (${PRIORITY_TEXT[priority]}:priority:)`;
+  });
 
   protected readonly errorCount = computed(() => {
     const state = this.spec()();

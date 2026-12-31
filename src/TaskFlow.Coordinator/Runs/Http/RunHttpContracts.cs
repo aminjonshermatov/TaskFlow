@@ -299,13 +299,13 @@ public sealed record RunHttpResponse(
   string Status,
   DateTimeOffset CreatedAt,
   DateTimeOffset? FinishedAt,
+  string Priority,
   IReadOnlyList<RunTaskHttpResponse> Tasks,
   IReadOnlyList<string[]> Edges,
   Guid? TriggerId = null,
   Guid? TemplateId = null,
   int? TemplateVersion = null,
-  IReadOnlyDictionary<string, string>? Params = null,
-  string Priority = JobPriorityNames.Normal);
+  IReadOnlyDictionary<string, string>? Params = null);
 
 public sealed record RunSummaryHttpResponse(
   Guid Id,

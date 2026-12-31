@@ -109,6 +109,19 @@
       }
 
       <label class="tf-spec__field">
+        <span i18n="@@jobSpec.priority">Приоритет</span>
+        <tf-job-priority-select
+          [formField]="spec().priority"
+          [unset]="inheritedPriority()"
+          [describedBy]="id + '-priority-errors ' + id + '-priority-hint'"
+        />
+      </label>
+      <tf-field-errors [field]="spec().priority" [id]="id + '-priority-errors'" />
+      <p class="tf-spec__hint" [id]="id + '-priority-hint'" i18n="@@jobSpec.priority.hint">
+        Когда все слоты заняты, первым стартует более высокий. Уже запущенные не прерываются.
+      </p>
+
+      <label class="tf-spec__field">
         <span i18n="@@jobSpec.timeout">Таймаут, с</span>
         <input
           type="number"

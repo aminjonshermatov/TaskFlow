@@ -265,10 +265,20 @@ describe('templates pages', () => {
       env.value = 'prod; echo x';
       env.dispatchEvent(new Event('input'));
     }
+    const priority = document.querySelector<HTMLSelectElement>('.tf-run-template__priority select');
+    expect(priority?.value).toBe('');
+    if (priority !== null) {
+      priority.value = 'high';
+      priority.dispatchEvent(new Event('change'));
+    }
     await settle(harness);
     submit?.click();
     const run = backend.expectOne({ method: 'POST', url: `/api/templates/${TEMPLATE_ID}/runs` });
-    expect(run.request.body).toEqual({ version: 2, params: { env: 'prod; echo x' } });
+    expect(run.request.body).toEqual({
+      version: 2,
+      params: { env: 'prod; echo x' },
+      priority: 'high',
+    });
     expect(run.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
     run.flush({ id: 'run-1' }, { status: 201, statusText: 'Created' });
     await new Promise((resolve) => setTimeout(resolve, 300));

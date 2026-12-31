@@ -2,6 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 import { MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
 import { LIMIT_DEFAULT_TEXT, coresOf } from '@entities/job/model/job-spec';
+import { type JobPriority, PRIORITY_TEXT } from '@entities/job/model/job-priority';
 import { TRIGGER_RULE_TEXT } from '@entities/run/ui/run-task-deps';
 import type { TemplateTask } from '@entities/template/model/template';
 import { NumberPipe } from '@shared/format/number.pipe';
@@ -38,6 +39,16 @@ import { PARAM_ENV_PREFIX } from '@shared/params/param-env';
     <dl class="tf-template-task__fields">
       <dt i18n="@@templateTask.timeout">Таймаут</dt>
       <dd i18n="@@templateTask.timeoutValue">{{ item.timeoutSeconds }} с</dd>
+      <dt i18n="@@templateTask.priority">Приоритет</dt>
+      <dd class="tf-template-task__priority">
+        @if (item.priority; as priority) {
+          {{ priorityText[priority] }}
+        } @else {
+          <span i18n="@@templateTask.priorityFromRun"
+            >{{ priorityText[runPriority()] }} (как у run-а)</span
+          >
+        }
+      </dd>
       <dt i18n="@@templateTask.memory">Память</dt>
       @if (item.memoryMiB; as memoryMiB) {
         <dd i18n="@@templateTask.memoryValue">{{ memoryMiB | tfNumber }} MiB</dd>
@@ -162,9 +173,11 @@ import { PARAM_ENV_PREFIX } from '@shared/params/param-env';
 })
 export class TemplateTaskDetails {
   readonly task = input.required<TemplateTask>();
+  readonly runPriority = input.required<JobPriority>();
   readonly closed = output();
 
   protected readonly coresOf = coresOf;
+  protected readonly priorityText = PRIORITY_TEXT;
   protected readonly limitDefault = LIMIT_DEFAULT_TEXT;
   protected readonly envPrefix = PARAM_ENV_PREFIX;
   protected readonly parents = computed(() => this.task().dependsOn ?? []);

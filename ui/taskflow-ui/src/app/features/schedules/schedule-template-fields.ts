@@ -5,13 +5,20 @@ import { getTemplateVersion } from '@core/api/generated/fn/templates/get-templat
 import { listTemplateVersions } from '@core/api/generated/fn/templates/list-template-versions';
 import { listTemplates } from '@core/api/generated/fn/templates/list-templates';
 import { getTemplate } from '@core/api/generated/fn/templates/get-template';
-import { PARAM_ENV_PREFIX, PARAM_VALUE_MAX } from '@entities/template/model/template';
+import type { JobPriority } from '@entities/job/model/job-priority';
+import { JobPrioritySelect } from '@entities/job/ui/job-priority-select';
+import {
+  PARAM_ENV_PREFIX,
+  PARAM_VALUE_MAX,
+  templatePriorityText,
+} from '@entities/template/model/template';
 import { debounceTime, distinctUntilChanged, map, of, switchMap } from 'rxjs';
 
 export interface TemplateChoice {
   readonly templateId: string;
   readonly version: number | null;
   readonly params: Readonly<Record<string, string>>;
+  readonly priority: JobPriority | null;
 }
 
 export const TEMPLATE_SEARCH_LIMIT = 50;
@@ -19,6 +26,7 @@ export const SEARCH_DEBOUNCE_MS = 250;
 
 @Component({
   selector: 'tf-schedule-template-fields',
+  imports: [JobPrioritySelect],
   template: `
     <label class="tf-schedule-template__field">
       <span i18n="@@scheduleTemplate.template">Шаблон</span>
@@ -58,6 +66,15 @@ export const SEARCH_DEBOUNCE_MS = 250;
             </option>
           }
         </select>
+      </label>
+      <label class="tf-schedule-template__field">
+        <span i18n="@@scheduleTemplate.priority">Приоритет</span>
+        <tf-job-priority-select
+          class="tf-schedule-template__priority"
+          [value]="value().priority"
+          [unset]="templatePriority()"
+          (valueChange)="setPriority($event)"
+        />
       </label>
       @for (param of params(); track param.name) {
         <label class="tf-schedule-template__field">
@@ -190,17 +207,24 @@ export class ScheduleTemplateFields {
     { initialValue: null },
   );
   protected readonly params = computed(() => this.version()?.params ?? []);
+  protected readonly templatePriority = computed(() =>
+    templatePriorityText(this.version()?.definition.priority),
+  );
 
   protected text(event: Event): string {
     return (event.target as HTMLInputElement | HTMLSelectElement).value;
   }
 
   protected setTemplate(templateId: string): void {
-    this.value.set({ templateId, version: null, params: {} });
+    this.value.set({ templateId, version: null, params: {}, priority: null });
   }
 
   protected setVersion(raw: string): void {
     this.value.update((value) => ({ ...value, version: raw === '' ? null : Number(raw) }));
+  }
+
+  protected setPriority(priority: JobPriority | null): void {
+    this.value.update((value) => ({ ...value, priority }));
   }
 
   protected setParam(name: string, text: string): void {

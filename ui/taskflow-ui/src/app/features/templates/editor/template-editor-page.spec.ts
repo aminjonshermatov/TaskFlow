@@ -391,6 +391,42 @@ describe('TemplateEditorPage', () => {
     expect(notifier.error).not.toHaveBeenCalled();
   });
 
+  it('keeps the priority of the run and saves the one chosen for a task', async () => {
+    const { root, settle, click } = await open(`/templates/${TEMPLATE.id}/edit`);
+    const { version } = TEMPLATE;
+    backend.expectOne(`/api/templates/${TEMPLATE.id}`).flush({
+      ...TEMPLATE,
+      version: { ...version, definition: { ...version.definition, priority: 'low' } },
+    });
+    await settle();
+    const selected = (selector: string): string | undefined =>
+      root().querySelector<HTMLSelectElement>(`${selector} select`)?.value;
+    const choose = async (selector: string, value: string): Promise<void> => {
+      const select = root().querySelector<HTMLSelectElement>(`${selector} select`);
+      if (select === null) {
+        throw new Error(`${selector} not found`);
+      }
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      await settle();
+    };
+    expect(selected('.tf-editor__priority')).toBe('low');
+
+    nodes(root())[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(selected('.tf-editor__panel tf-job-priority-select')).toBe('');
+
+    await choose('.tf-editor__panel tf-job-priority-select', 'high');
+    await click('.tf-editor__save');
+    const save = backend.expectOne({
+      method: 'POST',
+      url: `/api/templates/${TEMPLATE.id}/versions`,
+    });
+    expect(save.request.body).toMatchObject({
+      definition: { priority: 'low', tasks: [{ priority: 'high' }] },
+    });
+  });
+
   it('explains a stale base after another save', async () => {
     const { root, settle, click } = await open(`/templates/${TEMPLATE.id}/edit`);
     backend.expectOne(`/api/templates/${TEMPLATE.id}`).flush(TEMPLATE);

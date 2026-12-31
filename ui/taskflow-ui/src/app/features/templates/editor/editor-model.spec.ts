@@ -83,6 +83,24 @@ describe('editor model', () => {
     ]);
   });
 
+  it('keeps a task without its own priority on the priority of the run', () => {
+    const [build, ship] = VERSION.definition.tasks;
+    if (build === undefined || ship === undefined) {
+      throw new Error('the fixture has two tasks');
+    }
+    const graph = fromVersion(injector, {
+      ...VERSION,
+      definition: { priority: 'high', tasks: [{ ...build, priority: 'normal' }, ship] },
+    });
+    const added = newTask(injector, { key: 'task-3', position: { x: 0, y: 0 } });
+
+    const definition = toDefinition({ ...graph, tasks: [...graph.tasks, added] }, 'high');
+
+    expect(definition.priority).toBe('high');
+    expect(definition.tasks.map((task) => task.priority)).toEqual(['normal', undefined, undefined]);
+    expect(toDefinition(graph)).not.toHaveProperty('priority');
+  });
+
   it('refuses a self edge, a duplicate and an edge that closes a cycle', () => {
     const edges = [
       { parent: 'a', child: 'b' },
