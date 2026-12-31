@@ -16,7 +16,8 @@ public sealed record NodePositionHttp(double X, double Y);
 
 public sealed record TemplateDefinitionHttpRequest(
   [property: MaxLength(RunLimits.MaxTasks)]
-  SubmitRunTaskHttpRequest[] Tasks);
+  SubmitRunTaskHttpRequest[] Tasks,
+  string? Priority = null);
 
 public sealed record CreateTemplateHttpRequest(
   string Name,
@@ -38,7 +39,8 @@ public sealed record PatchTemplateHttpRequest(string? Name = null, string? Descr
 public sealed record RunTemplateHttpRequest(
   int? Version = null,
   Dictionary<string, string>? Params = null,
-  string? Name = null);
+  string? Name = null,
+  string? Priority = null);
 
 public sealed record TemplateSummaryHttpResponse(
   Guid Id,

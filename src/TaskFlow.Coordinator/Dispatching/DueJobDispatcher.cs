@@ -37,7 +37,7 @@ internal sealed class DueJobDispatcher(
       select correlation_id as job_id, trace_parent
       from jobs
       where due_at <= {now}
-      order by due_at
+      order by priority desc, due_at
       for update skip locked
       limit {batchSize}
     """).ToListAsync(ct);

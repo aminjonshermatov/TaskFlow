@@ -1,3 +1,4 @@
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Persistence.Entities;
@@ -11,7 +12,7 @@ public sealed record SubmitRunTaskCommand(
   TriggerRule TriggerRule,
   IReadOnlyList<string>? ParentOutputs = null);
 
-public sealed record SubmitRunCommand(string? Name, IReadOnlyList<SubmitRunTaskCommand> Tasks);
+public sealed record SubmitRunCommand(string? Name, IReadOnlyList<SubmitRunTaskCommand> Tasks, JobPriority? Priority = null);
 
 public sealed record RunOrigin(
   Guid? TriggerId = null,

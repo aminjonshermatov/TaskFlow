@@ -20,6 +20,7 @@ internal sealed class RunStateConfiguration : IEntityTypeConfiguration<RunState>
     builder.Property(run => run.Name).HasMaxLength(JobLimits.NameMaxLength);
     builder.HasOne<Trigger>().WithMany().HasForeignKey(run => run.TriggerId).OnDelete(DeleteBehavior.SetNull);
     builder.HasIndex(run => new { run.TemplateId, run.CorrelationId }).IsDescending(false, true).HasFilter("template_id is not null");
+    builder.Property(run => run.Priority).HasDefaultValue(JobPriority.Normal).HasSentinel(default);
     builder.Property(run => run.Params).AsParamValues();
   }
 }
@@ -30,6 +31,7 @@ public sealed class RunState : SagaStateMachineInstance
   public string CurrentState { get; set; } = null!;
 
   public string? Name { get; set; }
+  public JobPriority Priority { get; set; } = JobPriority.Normal;
 
   public string? IdempotencyKey { get; set; }
   public byte[]? RequestHash { get; set; }

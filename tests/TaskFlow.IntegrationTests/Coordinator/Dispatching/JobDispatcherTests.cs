@@ -8,6 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 
 using Npgsql;
 
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Coordinator.Bootstrap;
 using TaskFlow.Coordinator.Dispatching;
 using TaskFlow.Coordinator.Jobs;
@@ -114,6 +115,30 @@ public sealed class JobDispatcherTests(InfraFixture infra)
   }
 
   [Fact]
+  public async Task WhenMoreThanOneBatchIsDue_HigherPriorityGoesFirst_ThenTheEarlierOne()
+  {
+    using var host = await infra.BuildHostAsync(services => services.AddJobDispatcher(), Ct);
+    var now = TimeProvider.System.GetUtcNow();
+    var jobIds = await SeedJobsAsync(host.Services, [now.AddSeconds(-40), now.AddSeconds(-30), now.AddSeconds(-20), now.AddSeconds(-10)], Ct);
+    await SetPriorityAsync(host.Services, jobIds[0], JobPriority.Low);
+    await SetPriorityAsync(host.Services, jobIds[3], JobPriority.High);
+
+    List<Guid> order = [];
+    while (await DispatchOnceAsync(host.Services, 1, Ct) > 0)
+    {
+      foreach (var jobId in jobIds.Except(order).ToList())
+      {
+        if (await GetDueAtAsync(host.Services, jobId, Ct) is null)
+        {
+          order.Add(jobId);
+        }
+      }
+    }
+
+    Assert.Equal([jobIds[3], jobIds[1], jobIds[2], jobIds[0]], order);
+  }
+
+  [Fact]
   public async Task Dispatched_counts_committed_jobs_only()
   {
     using var host = await infra.BuildHostAsync(services => services.AddJobDispatcher(), Ct);
@@ -133,6 +158,14 @@ public sealed class JobDispatcherTests(InfraFixture infra)
     return await scope.ServiceProvider
       .GetRequiredService<IDueJobDispatcher>()
       .DispatchDueAsync(TimeSpan.FromSeconds(30), batchSize, ct);
+  }
+
+  private static async Task SetPriorityAsync(IServiceProvider serviceProvider, Guid jobId, JobPriority priority)
+  {
+    await using var scope = serviceProvider.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>().Jobs
+      .Where(job => job.CorrelationId == jobId)
+      .ExecuteUpdateAsync(set => set.SetProperty(job => job.Priority, priority), Ct);
   }
 
   private static async Task<DateTimeOffset?> GetDueAtAsync(IServiceProvider serviceProvider, Guid jobId, CancellationToken ct)

@@ -192,7 +192,7 @@ internal sealed partial class TriggerFirer(
     }
 
     var plan = await TemplateRuns.PlanAsync(
-      dbContext, request.TemplateId, request.Version, request.Params, name: trigger.Name, trigger.Id, errorPrefix: "", ct);
+      dbContext, request.TemplateId, request.Version, request.Params, name: trigger.Name, request.Priority, trigger.Id, errorPrefix: "", ct);
     switch (plan)
     {
       case TemplateRunPlan.NotFound notFound:

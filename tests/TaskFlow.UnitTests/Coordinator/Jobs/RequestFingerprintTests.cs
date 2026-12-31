@@ -49,6 +49,8 @@ public sealed class RequestFingerprintTests
     AssertDifferent(Request() with { CpuMillis = 1000 }, Request());
     AssertDifferent(Request() with { MemoryMiB = 1000 }, Request() with { CpuMillis = 1000 });
     AssertDifferent(Request() with { HoldMinutes = 15 }, Request());
+    AssertDifferent(Request() with { Priority = "high" }, Request());
+    AssertDifferent(Request() with { Priority = "high" }, Request() with { Priority = "low" });
     AssertDifferent(Request() with { HoldMinutes = 15 }, Request() with { HoldMinutes = 30 });
   }
 

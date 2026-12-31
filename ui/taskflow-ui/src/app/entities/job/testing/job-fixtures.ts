@@ -10,6 +10,7 @@ export function jobFixture(overrides: Partial<Job> = {}): Job {
     memoryMiB: null,
     cpuMillis: null,
     holdMinutes: null,
+    priority: 'normal',
     retry: { maxAttempts: 1, retryOn: ['lost'], backoffSeconds: 0 },
     currentAttempt: 1,
     attemptLimit: 1,

@@ -215,7 +215,8 @@ public sealed class JobStateMachine : MassTransitStateMachine<JobState>
             ctx.Saga.Params.Count == 0 ? null : ctx.Saga.Params,
             ctx.Saga.MemoryMiB,
             ctx.Saga.CpuMillis,
-            HoldOf(ctx.Saga)))
+            HoldOf(ctx.Saga)),
+          (ctx, send) => send.TrySetPriority((byte)ctx.Saga.Priority))
         .TransitionTo(Queued)
     );
 

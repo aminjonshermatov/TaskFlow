@@ -40,7 +40,8 @@ public sealed record SubmitJobHttpRequest(
   [property: Range(JobLimits.CpuMillisMin, JobLimits.CpuMillisMax)]
   int? CpuMillis = null,
   [property: Range(JobLimits.HoldMinutesMin, JobLimits.HoldMinutesMax)]
-  int? HoldMinutes = null)
+  int? HoldMinutes = null,
+  string? Priority = null)
 {
   public static void ValidateParams(IReadOnlyDictionary<string, string>? parameters, Dictionary<string, string[]> errors)
   {
@@ -95,6 +96,11 @@ public sealed record SubmitJobHttpRequest(
     if (request.HoldMinutes is < JobLimits.HoldMinutesMin or > JobLimits.HoldMinutesMax)
     {
       errors["HoldMinutes"] = [OutOfRange("Sandbox hold", JobLimits.HoldMinutesMin, JobLimits.HoldMinutesMax)];
+    }
+
+    if (JobPriorityNames.ErrorOf(request.Priority) is { } priorityError)
+    {
+      errors["Priority"] = [priorityError];
     }
 
     if (TextError("Name", request.Name, JobLimits.NameMaxLength, allowLineBreaks: false) is { } nameError)
@@ -170,7 +176,8 @@ public sealed record SubmitJobHttpRequest(
       Params: request.Params is null ? null : new Dictionary<string, string>(request.Params, StringComparer.Ordinal),
       MemoryMiB: request.MemoryMiB,
       CpuMillis: request.CpuMillis,
-      HoldMinutes: request.HoldMinutes);
+      HoldMinutes: request.HoldMinutes,
+      Priority: JobPriorityNames.Parse(request.Priority));
     return true;
   }
 
@@ -294,6 +301,7 @@ public sealed record JobHttpResponse(
     int? MemoryMiB,
     int? CpuMillis,
     int? HoldMinutes,
+    string Priority,
     RetryHttpResponse Retry,
     int CurrentAttempt,
     int AttemptLimit,
@@ -328,6 +336,7 @@ public sealed record JobHttpResponse(
       MemoryMiB: job.MemoryMiB,
       CpuMillis: job.CpuMillis,
       HoldMinutes: job.HoldMinutes,
+      Priority: JobPriorityNames.ToName(job.Priority),
       Retry: new RetryHttpResponse(
         MaxAttempts: job.MaxAttempts,
         RetryOn: RetryOnNames.ToNames(job.RetryOn),
