@@ -16,6 +16,7 @@ using TaskFlow.IntegrationTests.Fixtures;
 using TaskFlow.UnitTests.Fixtures;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Execution.Cgroups;
+using TaskFlow.Worker.Execution.Terminals;
 using TaskFlow.Worker.Logs;
 
 using MsOptions = Microsoft.Extensions.Options.Options;
@@ -158,6 +159,6 @@ public sealed class LogPumpRabbitMqTests(InfraFixture infra) : IAsyncLifetime
     var cgroups = new CgroupSubtree(options, TimeProvider.System, NullLogger<CgroupSubtree>.Instance);
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
-    return new ProcessRunner(options, cgroups, new NoResourceTransfers(), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    return new ProcessRunner(options, cgroups, new NoResourceTransfers(), new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }
 }

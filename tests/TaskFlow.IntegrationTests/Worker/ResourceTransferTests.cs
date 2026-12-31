@@ -15,6 +15,7 @@ using TaskFlow.UnitTests.Fixtures;
 using TaskFlow.Worker.Diagnostics;
 using TaskFlow.Worker.Execution;
 using TaskFlow.Worker.Execution.Cgroups;
+using TaskFlow.Worker.Execution.Terminals;
 using TaskFlow.Worker.Resources;
 
 using MsOptions = Microsoft.Extensions.Options.Options;
@@ -280,7 +281,7 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
     var transfers = _services!.GetRequiredService<IResourceTransfers>();
-    return new ProcessRunner(options, cgroups, beforeCleanup is null ? transfers : new Peek(transfers, beforeCleanup), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    return new ProcessRunner(options, cgroups, beforeCleanup is null ? transfers : new Peek(transfers, beforeCleanup), new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }
 
   private sealed class Peek(IResourceTransfers inner, Action<string> peek) : IResourceTransfers

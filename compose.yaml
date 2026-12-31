@@ -186,8 +186,9 @@ services:
     # bwrap sandbox for job commands (spec §6.3): the non-root worker creates user/PID/mount
     # namespaces and mounts a fresh /proc. Each option below lifts exactly one blocker:
     # - seccomp=…/worker-bwrap.json — Docker's default profile allows clone/unshare with namespace
-    #   flags, mount, umount2 and pivot_root only with CAP_SYS_ADMIN; this profile allows just these
-    #   five without it (see deploy/compose/seccomp/README.md). Default otherwise.
+    #   flags, mount, umount2, pivot_root and setns (the attempt terminal, spec §19.2) only with
+    #   CAP_SYS_ADMIN; this profile allows just these six without it (see
+    #   deploy/compose/seccomp/README.md). Default otherwise.
     # - apparmor=unconfined — docker-default denies every mount, including bwrap's mounts inside
     #   its own user namespace. A narrower custom profile would have to be loaded on every host.
     #   On hosts with kernel.apparmor_restrict_unprivileged_userns=1 (Ubuntu 23.10+) the host's
