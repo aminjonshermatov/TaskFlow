@@ -131,7 +131,6 @@ services:
     environment:
       <<: [*rabbitmq-env, *postgres-env, *storage-env]
       Storage__PublicEndpoint: http://localhost:${TASKFLOW_API_PORT:-8080}
-      Terminal__Enabled: ${TASKFLOW_TERMINAL:-false}
       Terminal__AllowedOrigins__0: http://localhost:${TASKFLOW_API_PORT:-8080}
       Terminal__AllowedOrigins__1: http://127.0.0.1:${TASKFLOW_API_PORT:-8080}
       Terminal__AllowedOrigins__2: http://localhost:4200
@@ -174,7 +173,6 @@ services:
       dockerfile: src/TaskFlow.Worker/Dockerfile
     environment:
       <<: *rabbitmq-env
-      Terminal__Enabled: ${TASKFLOW_TERMINAL:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       RabbitMq__StreamPort: "5552"
       RabbitMq__StreamAddressResolver: "true"

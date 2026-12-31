@@ -1,17 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { API_URL } from './stack';
 import { cardStatus, confirmCancel, createJob, expectStatus } from './ui';
 
 test('a terminal opens next to a running command, runs commands and closes with the attempt', async ({
   page,
-  request,
 }) => {
-  const id = await createJob(page, { command: 'echo from-the-job > note.txt; exec sleep 100' });
+  await createJob(page, { command: 'echo from-the-job > note.txt; exec sleep 100' });
   await expectStatus(cardStatus(page), 'running', 30_000);
-  const job = (await (await request.get(`${API_URL}/api/jobs/${id}`)).json()) as {
-    terminalEnabled?: boolean;
-  };
-  test.skip(job.terminalEnabled !== true, 'start the stack with TASKFLOW_TERMINAL=true');
 
   await page.locator('.tf-job-card__terminal').click();
   const terminal = page.locator('tf-attempt-terminal');
