@@ -14,7 +14,7 @@ from http.client import HTTPResponse
 from pathlib import Path
 from typing import Any, Callable
 
-TERMINAL_STATUSES = frozenset({"succeeded", "failed", "timed_out", "canceled", "lost"})
+TERMINAL_STATUSES = frozenset({"succeeded", "failed", "timed_out", "out_of_memory", "canceled", "lost"})
 
 LEFTOVERS_SCRIPT = r"""
 set -eu
