@@ -72,6 +72,16 @@ public static class JobEndpointRouteBuilderExtensions
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict);
 
+    group.MapPost("/{jobId:guid}/pause", PauseAsync)
+        .WithName("PauseJob")
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
+    group.MapPost("/{jobId:guid}/resume", ResumeAsync)
+        .WithName("ResumeJob")
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
     group.MapPost("/{jobId:guid}/release-sandbox", ReleaseSandboxAsync)
         .WithName("ReleaseJobSandbox")
         .ProducesProblem(StatusCodes.Status404NotFound)
@@ -358,6 +368,59 @@ public static class JobEndpointRouteBuilderExtensions
     await publishEndpoint.Publish(new CancelJobRequested(jobId), CancellationToken.None);
     await dbContext.SaveChangesAsync(CancellationToken.None);
 
+    return TypedResults.AcceptedAtRoute(GetJobRouteName, new { jobId });
+  }
+
+  private static Task<Results<AcceptedAtRoute, NotFound, ProblemHttpResult>> PauseAsync(
+      Guid jobId, TaskFlowDbContext dbContext, IPublishEndpoint publishEndpoint, CancellationToken ct) =>
+    ChangePauseAsync(jobId, attempt => new PauseAttempt(jobId, attempt), pause: true, dbContext, publishEndpoint, ct);
+
+  private static Task<Results<AcceptedAtRoute, NotFound, ProblemHttpResult>> ResumeAsync(
+      Guid jobId, TaskFlowDbContext dbContext, IPublishEndpoint publishEndpoint, CancellationToken ct) =>
+    ChangePauseAsync(jobId, attempt => new ResumeAttempt(jobId, attempt), pause: false, dbContext, publishEndpoint, ct);
+
+  private static async Task<Results<AcceptedAtRoute, NotFound, ProblemHttpResult>> ChangePauseAsync(
+      Guid jobId,
+      Func<int, object> command,
+      bool pause,
+      TaskFlowDbContext dbContext,
+      IPublishEndpoint publishEndpoint,
+      CancellationToken ct)
+  {
+    TagJob(jobId);
+    var job = await dbContext.Jobs
+      .AsNoTracking()
+      .Where(job => job.CorrelationId == jobId)
+      .Select(job => new
+      {
+        job.CurrentState,
+        job.CurrentAttempt,
+        Current = job.Attempts.FirstOrDefault(attempt => attempt.Attempt == job.CurrentAttempt),
+      })
+      .SingleOrDefaultAsync(ct);
+    if (job is null)
+    {
+      return TypedResults.NotFound();
+    }
+
+    if (job.CurrentState != JobStatus.Running)
+    {
+      return TypedResults.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Job is not running.",
+        detail: $"Job {jobId} is '{job.CurrentState}'; only a running command can be paused or resumed.");
+    }
+
+    if (pause && job.Current is { PausedAt: null, PausedSeconds: >= JobLimits.PauseSecondsMax })
+    {
+      return TypedResults.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "The pause limit is used up.",
+        detail: $"Attempt {job.CurrentAttempt} of job {jobId} has already been paused for {JobLimits.PauseSecondsMax / 60} minutes in total.");
+    }
+
+    await publishEndpoint.Publish(command(job.CurrentAttempt), CancellationToken.None);
+    await dbContext.SaveChangesAsync(CancellationToken.None);
     return TypedResults.AcceptedAtRoute(GetJobRouteName, new { jobId });
   }
 

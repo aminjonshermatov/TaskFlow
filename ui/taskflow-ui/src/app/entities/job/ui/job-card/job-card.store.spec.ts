@@ -11,7 +11,7 @@ import { JobsStore } from '../../data/jobs.store';
 import type { JobUpdate } from '../../model/job';
 import type { JobAttempt } from '../../model/job-attempt';
 import { jobFixture, updateFixture } from '../../testing/job-fixtures';
-import { ATTEMPTS_REFRESH_MS, JobCardStore } from './job-card.store';
+import { ATTEMPTS_REFRESH_MS, JobCardStore, PAUSE_ANSWER_MS } from './job-card.store';
 
 const A = '0194f3a2-0000-7000-8000-00000000000a';
 const B = '0194f3a2-0000-7000-8000-00000000000b';
@@ -28,6 +28,8 @@ function attempt(overrides: Partial<JobAttempt> = {}): JobAttempt {
     memoryMiB: null,
     cpuMillis: null,
     terminalOpenedAt: null,
+    pausedAt: null,
+    pausedUntil: null,
     sandboxHeldUntil: null,
     sandboxReleasedAt: null,
     sandboxHoldRefused: false,
@@ -275,6 +277,78 @@ describe('JobCardStore', () => {
     backend
       .expectOne({ method: 'POST', url: `/api/jobs/${A}/cancel` })
       .flush(null, { status: 202, statusText: 'Accepted' });
+  });
+
+  describe('pause', () => {
+    const until = '2026-12-31T10:30:00Z';
+
+    function changed(pausedUntil: string | null): void {
+      events.updates$.next([updateFixture(A, 'running', 1)]);
+      jobRequest(A).flush({
+        ...jobFixture({ id: A, status: 'running' }),
+        attempts: [attempt({ pausedUntil })],
+      });
+    }
+
+    it('stays pending until the worker reports the change, and sends one request', () => {
+      showLoaded(A);
+      expect(store.pausable()).toBe(true);
+
+      store.pause();
+      store.pause();
+      backend
+        .expectOne(`/api/jobs/${A}/pause`)
+        .flush(null, { status: 202, statusText: 'Accepted' });
+      expect(store.pausePending()).toBe(true);
+
+      changed(until);
+      expect(store.pausedUntil()).toBe(until);
+      expect([store.pausePending(), store.pausable()]).toEqual([false, false]);
+
+      store.resume();
+      backend
+        .expectOne(`/api/jobs/${A}/resume`)
+        .flush(null, { status: 202, statusText: 'Accepted' });
+      expect(store.pausePending()).toBe(true);
+      vi.advanceTimersByTime(ATTEMPTS_REFRESH_MS);
+      changed(null);
+      expect([store.pausePending(), store.pausable()]).toEqual([false, true]);
+    });
+
+    it('offers the button again when no worker answers', () => {
+      showLoaded(A);
+      store.pause();
+      backend
+        .expectOne(`/api/jobs/${A}/pause`)
+        .flush(null, { status: 202, statusText: 'Accepted' });
+
+      vi.advanceTimersByTime(PAUSE_ANSWER_MS);
+
+      expect(store.pausePending()).toBe(false);
+    });
+
+    it('explains a refusal, refetches, and shows its own error for other failures', () => {
+      showLoaded(A);
+      store.pause();
+      backend
+        .expectOne(`/api/jobs/${A}/pause`)
+        .flush(null, { status: 409, statusText: 'Conflict' });
+      expect(store.pauseRefused()).toBe(true);
+      jobRequest(A).flush({ ...jobFixture({ id: A, status: 'running' }), attempts: [attempt()] });
+
+      store.pause();
+      backend.expectOne(`/api/jobs/${A}/pause`).flush(null, { status: 500, statusText: 'Error' });
+      expect(store.pauseRefused()).toBe(false);
+      expect(store.pauseError()).not.toBeNull();
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it('is over with the attempt', () => {
+      showLoaded(A, [attempt({ pausedUntil: until })]);
+      jobs.applyUpdates([updateFixture(A, 'canceled', 1)]);
+
+      expect(store.pausedUntil()).toBeNull();
+    });
   });
 
   describe('kept sandbox', () => {

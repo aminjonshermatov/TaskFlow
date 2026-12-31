@@ -39,7 +39,8 @@ internal sealed class OverdueAttemptStore(TaskFlowDbContext dbContext)
       join job_attempts a on a.job_id = j.correlation_id and a.attempt = j.current_attempt
       where j.current_state = {JobStatus.Running}
         and a.result is null
-        and a.started_at + j.timeout_seconds * interval '1 second' + {grace} < {now}
+        and a.started_at + j.timeout_seconds * interval '1 second' + {grace}
+          + case when a.pause_revision > 0 then {JobLimits.PauseSecondsMax} else 0 end * interval '1 second' < {now}
       order by a.started_at
       limit {limit}
       """).ToListAsync(ct);

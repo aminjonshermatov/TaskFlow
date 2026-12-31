@@ -108,14 +108,14 @@ public sealed class CancelJobRabbitMqTests(InfraFixture infra) : IAsyncLifetime
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
     var terminals = new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance);
-    return new ProcessRunner(options, cgroups, new NoResourceTransfers(), terminals, TestHolds.Create(terminals), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    return new ProcessRunner(options, cgroups, new NoResourceTransfers(), terminals, TestHolds.Create(terminals), TestPauses.Create(), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }
 
   private static async Task<int[]> WaitForProcessesAsync(string cgroupPath)
   {
     using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
     cts.CancelAfter(WaitTimeout);
-    var procs = Path.Combine(cgroupPath, "cgroup.procs");
+    var procs = Path.Combine(cgroupPath, "command", "cgroup.procs");
     while (true)
     {
       if (File.Exists(procs))

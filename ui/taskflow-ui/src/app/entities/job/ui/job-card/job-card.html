@@ -65,6 +65,18 @@
         <span i18n="@@jobCard.terminal">Терминал</span>
       </button>
     }
+    @if (store.pausable()) {
+      <button
+        matButton="outlined"
+        class="tf-job-card__pause"
+        type="button"
+        [disabled]="store.pausePending()"
+        (click)="store.pause()"
+        i18n="@@jobCard.pause"
+      >
+        Пауза
+      </button>
+    }
     @if (!store.isTerminal()) {
       <button
         matButton="outlined"
@@ -91,6 +103,35 @@
     }
   </header>
 
+  @if (store.pausedUntil(); as pausedUntil) {
+    <div class="tf-job-card__held tf-job-card__held--paused" role="group">
+      <tf-job-pause-note [until]="pausedUntil" />
+      <button
+        matButton
+        type="button"
+        class="tf-job-card__resume"
+        [disabled]="store.pausePending()"
+        (click)="store.resume()"
+        i18n="@@jobCard.resume"
+      >
+        Продолжить
+      </button>
+    </div>
+  }
+  @if (store.pauseRefused()) {
+    <p
+      class="tf-job-card__hint tf-job-card__hint--pause-refused"
+      role="status"
+      i18n="@@jobCard.pauseRefused"
+    >
+      Пауза невозможна: попытка уже стояла на паузе 30 минут или job завершился.
+    </p>
+  }
+  @if (store.pauseError(); as error) {
+    <p class="tf-job-card__problem tf-job-card__problem--pause" role="alert">
+      <tf-error-text [error]="error" />
+    </p>
+  }
   @if (store.heldUntil(); as heldUntil) {
     <div class="tf-job-card__held" role="status">
       <mat-icon svgIcon="tf:inventory_2" />

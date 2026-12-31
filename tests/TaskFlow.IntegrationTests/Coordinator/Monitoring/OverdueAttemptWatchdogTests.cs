@@ -19,7 +19,7 @@ public sealed class OverdueAttemptWatchdogTests(CoordinatorFixture coordinator) 
 {
   private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-  private async Task<Guid> SeedRunningAsync(TimeSpan startedAgo, int maxAttempts = 1, RetryOn retryOn = RetryOn.Lost)
+  private async Task<Guid> SeedRunningAsync(TimeSpan startedAgo, int maxAttempts = 1, RetryOn retryOn = RetryOn.Lost, int pauseRevision = 0)
   {
     var now = TimeProvider.System.GetUtcNow();
     var created = now - startedAgo - TimeSpan.FromSeconds(1);
@@ -37,7 +37,7 @@ public sealed class OverdueAttemptWatchdogTests(CoordinatorFixture coordinator) 
       CreatedAt = created,
       UpdatedAt = created,
     };
-    job.Attempts.Add(new JobAttempt { JobId = job.CorrelationId, Attempt = 1, WorkerId = "stuck-worker", StartedAt = now - startedAgo });
+    job.Attempts.Add(new JobAttempt { JobId = job.CorrelationId, Attempt = 1, WorkerId = "stuck-worker", StartedAt = now - startedAgo, PauseRevision = pauseRevision });
 
     await using var scope = coordinator.Factory.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<TaskFlowDbContext>();
@@ -80,6 +80,20 @@ public sealed class OverdueAttemptWatchdogTests(CoordinatorFixture coordinator) 
 
     var running = await coordinator.Client.GetFromJsonAsync<JobHttpResponse>($"/api/jobs/{fresh}", Ct);
     Assert.Equal(JobStatus.Running, running?.Status);
+  }
+
+  [Fact]
+  public async Task Attempt_that_was_paused_is_overdue_only_after_the_pause_limit()
+  {
+    var paused = await SeedRunningAsync(TimeSpan.FromMinutes(25), pauseRevision: 2);
+    var overdue = await SeedRunningAsync(TimeSpan.FromMinutes(35), pauseRevision: 2);
+
+    await using var scope = coordinator.Factory.Services.CreateAsyncScope();
+    var found = await scope.ServiceProvider.GetRequiredService<OverdueAttemptStore>()
+      .FindAsync(TimeProvider.System.GetUtcNow(), TimeSpan.FromSeconds(30), 100, Ct);
+
+    Assert.Contains(new OverdueAttempt(overdue, 1), found);
+    Assert.DoesNotContain(new OverdueAttempt(paused, 1), found);
   }
 
   [Fact]

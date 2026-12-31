@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using TaskFlow.Contracts.Jobs;
 using TaskFlow.Coordinator.Jobs;
 using TaskFlow.Persistence;
 
@@ -24,7 +25,8 @@ internal sealed class StateSnapshotStore(TaskFlowDbContext dbContext)
           from jobs j
           join job_attempts a on a.job_id = j.correlation_id and a.attempt = j.current_attempt
           where j.current_state = {JobStatus.Running}
-            and a.started_at + j.timeout_seconds * interval '1 second' + {stuckGrace} < {now}
+            and a.started_at + j.timeout_seconds * interval '1 second' + {stuckGrace}
+              + case when a.pause_revision > 0 then {JobLimits.PauseSecondsMax} else 0 end * interval '1 second' < {now}
         ) as stuck_running,
         (
           select count(*)

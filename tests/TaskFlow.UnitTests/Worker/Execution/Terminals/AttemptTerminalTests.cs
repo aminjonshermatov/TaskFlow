@@ -39,7 +39,7 @@ public sealed class AttemptTerminalTests : IAsyncLifetime
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
     _terminals = new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance);
-    _runner = new ProcessRunner(options, cgroups, new NoTransfers(), _terminals, TestHolds.Create(_terminals), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    _runner = new ProcessRunner(options, cgroups, new NoTransfers(), _terminals, TestHolds.Create(_terminals), TestPauses.Create(), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
     return ValueTask.CompletedTask;
   }
 

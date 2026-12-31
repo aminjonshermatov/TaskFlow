@@ -119,6 +119,21 @@ public sealed class JobStateMachineOverdueTests
   }
 
   [Fact]
+  public async Task Attempt_that_was_paused_gets_the_whole_pause_limit_on_top()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var limit = TimeSpan.FromSeconds(JobLimits.PauseSecondsMax);
+    var paused = SeedRunning(harness, limit + PastDeadline - TimeSpan.FromSeconds(2), configure: job => job.Attempts[0].PauseRevision = 2);
+    var overdue = SeedRunning(harness, limit + PastDeadline, configure: job => job.Attempts[0].PauseRevision = 2);
+
+    await OverdueAsync(harness, paused);
+    await OverdueAsync(harness, overdue);
+
+    Assert.Equal(harness.Machine.Running.Name, Instance(harness, paused).CurrentState);
+    Assert.Equal(harness.Machine.Lost.Name, Instance(harness, overdue).CurrentState);
+  }
+
+  [Fact]
   public async Task Overdue_for_a_stale_attempt_is_ignored()
   {
     await using var harness = await JobStateMachineHarness.StartAsync();

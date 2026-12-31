@@ -40,7 +40,7 @@ public sealed class SandboxHoldTests : IAsyncLifetime
     cgroups.EnableControllers();
     _terminals = new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance);
     _holds = TestHolds.Create(_terminals, maxHeld: 1, _time);
-    _runner = new ProcessRunner(options, cgroups, new NoTransfers(), _terminals, _holds, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    _runner = new ProcessRunner(options, cgroups, new NoTransfers(), _terminals, _holds, TestPauses.Create(), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
     return ValueTask.CompletedTask;
   }
 

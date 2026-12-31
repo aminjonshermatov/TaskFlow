@@ -12,7 +12,9 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Api } from '@core/api/generated/api';
 import { cancelJob } from '@core/api/generated/fn/jobs/cancel-job';
 import { getJob } from '@core/api/generated/fn/jobs/get-job';
+import { pauseJob } from '@core/api/generated/fn/jobs/pause-job';
 import { releaseJobSandbox } from '@core/api/generated/fn/jobs/release-job-sandbox';
+import { resumeJob } from '@core/api/generated/fn/jobs/resume-job';
 import { retryJob } from '@core/api/generated/fn/jobs/retry-job';
 import type { JobHttpResponse } from '@core/api/generated/models/job-http-response';
 import { ApiError, toUserError } from '@core/http/api-error';
@@ -50,6 +52,7 @@ import {
   switchMap,
   tap,
   throttleTime,
+  timer,
 } from 'rxjs';
 import { JobEvents } from '../../data/job-events';
 import { JobsStore } from '../../data/jobs.store';
@@ -59,16 +62,20 @@ import {
   heldUntil,
   mergeAttempts,
   mismatchedAttempt,
+  pausedUntil,
 } from '../../model/job-attempt';
 import { TerminalWindows } from '../attempt-terminal/terminal-windows';
 import type { RetryDownstream } from './retry-dialog';
 
 export const ATTEMPTS_REFRESH_MS = 1_000;
+export const PAUSE_ANSWER_MS = 5_000;
 
 const NOT_FOUND: number = HttpStatusCode.NotFound;
 const CONFLICT: number = HttpStatusCode.Conflict;
 
 export type CancelState = 'idle' | 'requesting' | 'requested' | 'too-late';
+
+export type PauseRequest = 'pause' | 'resume';
 
 export type RetryState = 'idle' | 'requesting' | 'requested' | 'conflict';
 
@@ -115,6 +122,9 @@ interface JobCardState {
   readonly retryState: RetryState;
   readonly retryReopens: number;
   readonly retryError: UserError | null;
+  readonly pauseRequest: PauseRequest | null;
+  readonly pauseRefused: boolean;
+  readonly pauseError: UserError | null;
   readonly releasingAttempt: number | null;
   readonly releaseError: UserError | null;
 }
@@ -134,6 +144,9 @@ const initialState: JobCardState = {
   retryState: 'idle',
   retryReopens: 0,
   retryError: null,
+  pauseRequest: null,
+  pauseRefused: false,
+  pauseError: null,
   releasingAttempt: null,
   releaseError: null,
 };
@@ -154,6 +167,7 @@ export const JobCardStore = signalStore(
         return current !== undefined && isTerminal(current.status);
       }),
       mismatch: computed(() => mismatchedAttempt(job(), store.attempts())),
+      pausedUntil: computed(() => pausedUntil(job(), store.attempts())),
       heldUntil: computed(() => heldUntil(job(), store.attempts(), now())),
     };
   }),
@@ -171,6 +185,14 @@ export const JobCardStore = signalStore(
         store.terminalEnabled() &&
         (store.job()?.status === 'running' || store.heldUntil() !== null) &&
         store.switchingTo() === null,
+    ),
+    pausable: computed(
+      () => store.job()?.status === 'running' && !store.pausedUntil() && !store.switchingTo(),
+    ),
+    pausePending: computed(
+      () =>
+        store.pauseRequest() !== null &&
+        (store.pauseRequest() === 'pause') === (store.pausedUntil() === null),
     ),
     holdRefused: computed(() => {
       const last = store.attempts().at(-1);
@@ -213,6 +235,7 @@ export const JobCardStore = signalStore(
     _cancels: new Subject<void>(),
     _retries: new Subject<RetryRequest>(),
     _releases: new Subject<void>(),
+    _pauses: new Subject<PauseRequest>(),
     _terminals: inject(TerminalWindows),
   })),
   withMethods((store, api = inject(Api), jobs = inject(JobsStore), events = inject(JobEvents)) => {
@@ -371,6 +394,48 @@ export const JobCardStore = signalStore(
           );
         }),
       ),
+      pause(): void {
+        store._pauses.next('pause');
+      },
+      resume(): void {
+        store._pauses.next('resume');
+      },
+      _handlePauses: rxMethod<PauseRequest>(
+        pipe(
+          filter(() => store.job()?.status === 'running' && !store.pausePending()),
+          switchMap((pauseRequest) => {
+            const id = store.jobId();
+            if (id === null) {
+              return EMPTY;
+            }
+            patchState(store, { pauseRequest, pauseRefused: false, pauseError: null });
+            const send = pauseRequest === 'pause' ? pauseJob : resumeJob;
+            return api.invoke(send, { jobId: id }, SHOWS_OWN_ERRORS).pipe(
+              switchMap(() => timer(PAUSE_ANSWER_MS)),
+              tap(() => {
+                if (store.jobId() === id) {
+                  patchState(store, { pauseRequest: null });
+                }
+              }),
+              catchError((error: unknown) => {
+                if (store.jobId() !== id) {
+                  return EMPTY;
+                }
+                const pauseRefused = error instanceof ApiError && error.status === CONFLICT;
+                patchState(store, {
+                  pauseRequest: null,
+                  pauseRefused,
+                  pauseError: pauseRefused ? null : toUserError(error),
+                });
+                if (pauseRefused) {
+                  refreshes.next();
+                }
+                return EMPTY;
+              }),
+            );
+          }),
+        ),
+      ),
       releaseSandbox(): void {
         store._releases.next();
       },
@@ -454,6 +519,7 @@ export const JobCardStore = signalStore(
     onInit(store) {
       store._handleCancels(store._cancels);
       store._handleReleases(store._releases);
+      store._handlePauses(store._pauses);
       store._handleRetries(store._retries);
     },
     onDestroy(store) {
