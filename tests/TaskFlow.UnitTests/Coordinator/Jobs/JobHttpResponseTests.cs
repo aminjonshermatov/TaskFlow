@@ -90,6 +90,7 @@ public sealed class JobHttpResponseTests
       Error = "timeout",
       StartedAt = Now.AddSeconds(1),
       FinishedAt = Now.AddSeconds(2),
+      TerminalOpenedAt = Now.AddSeconds(4),
     });
 
     var response = JobHttpResponse.WithAttempts(job);
@@ -97,9 +98,9 @@ public sealed class JobHttpResponseTests
     Assert.NotNull(response.Attempts);
     Assert.Equal([1, 2], response.Attempts.Select(attempt => attempt.Attempt));
     Assert.Equal(
-      new JobAttemptHttpResponse(1, "worker-1", "timed_out", 7, "timeout", Now.AddSeconds(1), Now.AddSeconds(2), 1024, 1500),
+      new JobAttemptHttpResponse(1, "worker-1", "timed_out", 7, "timeout", Now.AddSeconds(1), Now.AddSeconds(2), 1024, 1500, Now.AddSeconds(4)),
       response.Attempts[0]);
-    Assert.Equal(new JobAttemptHttpResponse(2, null, null, null, null, null, null, null, null), response.Attempts[1]);
+    Assert.Equal(new JobAttemptHttpResponse(2, null, null, null, null, null, null, null, null, null), response.Attempts[1]);
   }
 
   [Fact]

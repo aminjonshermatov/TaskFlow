@@ -14,6 +14,8 @@ internal sealed partial class AttemptTerminals(
   TimeProvider timeProvider,
   ILogger<AttemptTerminals> logger)
 {
+  public const int MaxSessions = 4;
+
   private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(4);
   private static readonly TimeSpan SandboxPollInterval = TimeSpan.FromMilliseconds(50);
 
@@ -29,12 +31,15 @@ internal sealed partial class AttemptTerminals(
     return registration;
   }
 
+  public bool IsRunning(Guid jobId, int attempt) => _attempts.ContainsKey((jobId, attempt));
+
   public Task<TerminalSession?> OpenAsync(Guid jobId, int attempt, TerminalSize size, CancellationToken ct) =>
     _attempts.TryGetValue((jobId, attempt), out var registration)
       ? registration.OpenAsync(size, ct)
       : Task.FromResult<TerminalSession?>(null);
 
-  private async Task<TerminalSession> StartAsync(TerminalAttempt attempt, TerminalSize size, CancellationToken ct)
+  private async Task<TerminalSession> StartAsync(
+    TerminalAttempt attempt, TerminalSize size, CancellationToken attemptEnded, CancellationToken ct)
   {
     while (true)
     {
@@ -42,7 +47,7 @@ internal sealed partial class AttemptTerminals(
       {
         try
         {
-          var session = await TerminalSession.StartAsync(attempt, entrance, options.Value, size, timeProvider, ct);
+          var session = await TerminalSession.StartAsync(attempt, entrance, options.Value, size, timeProvider, attemptEnded, ct);
           LogOpened(attempt.JobId, attempt.Attempt);
           return session;
         }
@@ -72,12 +77,17 @@ internal sealed partial class AttemptTerminals(
           return null;
         }
 
+        _sessions.RemoveAll(session => session.IsClosed);
+        if (_sessions.Count >= MaxSessions)
+        {
+          throw new TerminalLimitReachedException($"The attempt already has {MaxSessions} terminals.");
+        }
+
         using var timeout = new CancellationTokenSource(OpenTimeout, owner.TimeProvider);
         using var opening = CancellationTokenSource.CreateLinkedTokenSource(ct, _closed.Token, timeout.Token);
         try
         {
-          _sessions.RemoveAll(session => session.IsClosed);
-          var opened = await owner.StartAsync(attempt, size, opening.Token);
+          var opened = await owner.StartAsync(attempt, size, _closed.Token, opening.Token);
           _sessions.Add(opened);
           return opened;
         }

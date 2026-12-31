@@ -2,6 +2,7 @@ using MassTransit;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Runs;
+using TaskFlow.Contracts.Terminals;
 
 namespace TaskFlow.ServiceDefaults.Messaging;
 
@@ -26,6 +27,8 @@ internal static class JobCorrelation
     topology.UseCorrelationId<SkipJob>(m => m.JobId);
     topology.UseCorrelationId<RetryJob>(m => m.JobId);
     topology.UseCorrelationId<ResetJob>(m => m.JobId);
+    topology.UseCorrelationId<OpenTerminal>(m => m.JobId);
+    topology.UseCorrelationId<AttemptTerminalOpened>(m => m.JobId);
     topology.UseCorrelationId<JobCompleted>(m => m.RunId);
     topology.UseCorrelationId<CancelRunRequested>(m => m.RunId);
     topology.UseCorrelationId<RetryRunTask>(m => m.RunId);

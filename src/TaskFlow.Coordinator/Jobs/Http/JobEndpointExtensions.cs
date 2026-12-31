@@ -5,12 +5,14 @@ using MassTransit;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Contracts.Runs;
 using TaskFlow.Coordinator.Logs;
 using TaskFlow.Coordinator.Resources;
 using TaskFlow.Coordinator.Runs;
+using TaskFlow.Coordinator.Terminals;
 using TaskFlow.Persistence;
 using TaskFlow.Persistence.Entities;
 using TaskFlow.Persistence.Storage;
@@ -290,6 +292,7 @@ public static class JobEndpointRouteBuilderExtensions
   private static async Task<Results<Ok<JobHttpResponse>, NotFound>> GetByIdAsync(
       Guid jobId,
       TaskFlowDbContext dbContext,
+      IOptions<TerminalOptions> terminal,
       CancellationToken ct)
   {
     var job = await dbContext.Jobs
@@ -318,7 +321,7 @@ public static class JobEndpointRouteBuilderExtensions
         .AsNoTracking()
         .Where(resource => inputIds.Contains(resource.Id))
         .ToListAsync(ct);
-    return TypedResults.Ok(JobHttpResponse.WithAttempts(job, outputs, inputs));
+    return TypedResults.Ok(JobHttpResponse.WithAttempts(job, outputs, inputs) with { TerminalEnabled = terminal.Value.Enabled });
   }
 
   private static async Task<Results<AcceptedAtRoute, NotFound, ProblemHttpResult>> CancelAsync(

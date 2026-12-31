@@ -67,6 +67,7 @@ public static class ServiceDefaultsExtensions
         tracing
           .SetSampler(serviceProvider => new ParentBasedSampler(new UntracedPublishSampler(
             serviceProvider.GetRequiredService<IOptions<UntracedPublishOptions>>().Value.MessageTypes,
+            serviceProvider.GetRequiredService<IOptions<UntracedPublishOptions>>().Value.QueuePrefixes,
             RootSampler.FromConfiguration(serviceProvider.GetRequiredService<IConfiguration>()))))
           .AddSource(OtelConstants.TaskFlow)
           .AddSource(DiagnosticHeaders.DefaultListenerName)

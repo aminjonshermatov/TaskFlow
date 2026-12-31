@@ -2552,7 +2552,8 @@
           "startedAt",
           "finishedAt",
           "memoryMiB",
-          "cpuMillis"
+          "cpuMillis",
+          "terminalOpenedAt"
         ],
         "type": "object",
         "properties": {
@@ -2621,6 +2622,13 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "terminalOpenedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -2800,6 +2808,12 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "terminalEnabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

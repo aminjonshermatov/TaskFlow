@@ -10,6 +10,7 @@ using TaskFlow.Worker.Hosting;
 using TaskFlow.Worker.Logs;
 using TaskFlow.Worker.Messaging;
 using TaskFlow.Worker.Protocol;
+using TaskFlow.Worker.Terminals;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.AddServiceDefaults();
@@ -17,6 +18,7 @@ builder.Services.AddUntracedPublish<WorkerHeartbeat>();
 builder.AddMessaging(c => c.AddWorkerConsumers());
 
 builder.Services.AddProcessExecution();
+builder.Services.AddTerminals();
 builder.Services.AddWorkerSlots();
 builder.Services.AddWorkerShutdown();
 builder.Services.AddJobCancellation();

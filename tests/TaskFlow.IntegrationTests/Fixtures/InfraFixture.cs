@@ -120,6 +120,12 @@ public sealed class InfraFixture : IAsyncLifetime
       },
     };
 
+  public async Task<IReadOnlyList<string>> ListQueuesAsync(string vhost, CancellationToken ct)
+  {
+    using var queues = JsonDocument.Parse(await Management.GetStringAsync($"queues/{Uri.EscapeDataString(vhost)}?columns=name", ct));
+    return [.. queues.RootElement.EnumerateArray().Select(queue => queue.GetProperty("name").GetString()!)];
+  }
+
   private async Task CreateVHostAsync(string vhost, CancellationToken ct)
   {
     var name = Uri.EscapeDataString(vhost);

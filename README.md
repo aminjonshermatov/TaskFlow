@@ -28,7 +28,8 @@ docker compose --profile full up --scale worker=3      # всё в контей�
 
 | Что | Где |
 |---|---|
-| API | http://localhost:8080 — шлюз (Caddy) перед всеми репликами координатора, адрес не меняется при рестартах; порт — `TASKFLOW_API_PORT` в `.env` (OpenAPI: `/openapi/v1.json`) |
+| API | http://localhost:8080 — шлюз (Caddy) перед всеми репликами координатора, адрес не меняется при рестартах; порт — `TASKFLOW_API_PORT` в `.env` (OpenAPI: `/openapi/v1.json`). Доступен только с этой машины (loopback) |
+| Терминал попытки | выключен; `TASKFLOW_TERMINAL=true` в `.env` включает его у координатора и воркера (спека §19) |
 | API одной реплики | http://localhost:8081–8085: порт выбирается из диапазона при каждом старте, текущий — `docker compose port coordinator 8080`; для отладки и e2e-скриптов |
 | Grafana | http://localhost:3000 |
 | RabbitMQ management | http://localhost:15672 |

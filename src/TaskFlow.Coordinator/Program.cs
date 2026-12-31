@@ -15,6 +15,8 @@ using TaskFlow.Coordinator.Runs;
 using TaskFlow.Coordinator.Runs.Http;
 using TaskFlow.Coordinator.Templates;
 using TaskFlow.Coordinator.Templates.Http;
+using TaskFlow.Coordinator.Terminals;
+using TaskFlow.Coordinator.Terminals.Http;
 using TaskFlow.Coordinator.Triggers;
 using TaskFlow.Coordinator.Triggers.Http;
 using TaskFlow.Coordinator.Workers;
@@ -56,6 +58,7 @@ builder.Services.AddAttemptWatchdog();
 builder.Services.AddResources();
 builder.Services.AddTriggers();
 builder.Services.AddTemplates();
+builder.Services.AddTerminals();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DatabaseUnavailableExceptionHandler>();
@@ -77,6 +80,7 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseWebSockets();
 
 app.MapDefaultEndpoints();
 app.MapJobEndpoints();
@@ -86,6 +90,7 @@ app.MapTriggerEndpoints();
 app.MapTemplateEndpoints();
 app.MapEventEndpoints();
 app.MapWorkerEndpoints();
+app.MapTerminalEndpoint();
 
 app.MapOpenApi();
 if (app.Environment.IsDevelopment())

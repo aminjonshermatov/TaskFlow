@@ -304,7 +304,9 @@ public sealed record JobHttpResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<JobOutputHttpResponse>? Outputs = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyDictionary<string, string>? Params = null)
+    IReadOnlyDictionary<string, string>? Params = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? TerminalEnabled = null)
 {
   public static readonly Expression<Func<JobState, JobHttpResponse>> Projection =
     job => new(
@@ -377,7 +379,8 @@ public sealed record JobAttemptHttpResponse(
   DateTimeOffset? StartedAt,
   DateTimeOffset? FinishedAt,
   int? MemoryMiB,
-  int? CpuMillis)
+  int? CpuMillis,
+  DateTimeOffset? TerminalOpenedAt)
 {
   public static JobAttemptHttpResponse FromDomain(JobAttempt attempt) => new(
     Attempt: attempt.Attempt,
@@ -388,7 +391,8 @@ public sealed record JobAttemptHttpResponse(
     StartedAt: attempt.StartedAt,
     FinishedAt: attempt.FinishedAt,
     MemoryMiB: attempt.MemoryMiB,
-    CpuMillis: attempt.CpuMillis);
+    CpuMillis: attempt.CpuMillis,
+    TerminalOpenedAt: attempt.TerminalOpenedAt);
 
   private static string ResultName(JobResult result) => result switch
   {

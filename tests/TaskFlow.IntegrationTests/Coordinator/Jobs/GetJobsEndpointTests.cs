@@ -92,7 +92,7 @@ public sealed class GetJobsEndpointTests(CoordinatorFixture coordinator) : IClas
     var job = await byId.Content.ReadFromJsonAsync<JobHttpResponse>(Ct);
     Assert.NotNull(job);
     var attempt = Assert.Single(job.Attempts ?? []);
-    Assert.Equal(new JobAttemptHttpResponse(1, "worker-1", null, null, null, startedAt, null, null, null), attempt);
+    Assert.Equal(new JobAttemptHttpResponse(1, "worker-1", null, null, null, startedAt, null, null, null, null), attempt);
 
     using var list = await Client.GetAsync($"/api/jobs?status={JobStatus.Running}&limit=200", Ct);
     using var document = JsonDocument.Parse(await list.Content.ReadAsStringAsync(Ct));
