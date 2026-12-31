@@ -15,6 +15,7 @@ import { JobAttemptRow } from './job-attempt-row';
 import { JobCardFields, type JobCardFieldsView, sameFields } from './job-card-fields';
 import { JobCardResources } from './job-card-resources';
 import { JobCardStore } from './job-card.store';
+import { JobPauseNote } from './job-pause-note';
 import { askToRetry } from './retry-dialog';
 import { toUserError } from '@core/http/api-error';
 import { PARAM_ENV_PREFIX } from '@shared/params/param-env';
@@ -31,6 +32,7 @@ let nextId = 0;
     JobAttemptRow,
     JobCardFields,
     JobCardResources,
+    JobPauseNote,
     JobStatusChip,
     LogTerminal,
     MatButton,

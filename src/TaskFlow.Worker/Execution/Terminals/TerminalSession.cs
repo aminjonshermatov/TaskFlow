@@ -92,7 +92,7 @@ internal sealed class TerminalSession : IAsyncDisposable
       RedirectStandardOutput = true,
       RedirectStandardError = true,
     };
-    foreach (var argument in (string[])["-c", WrapperScript, "taskflow-terminal", attempt.Cgroup.ProcsFile, slavePath])
+    foreach (var argument in (string[])["-c", WrapperScript, "taskflow-terminal", attempt.Cgroup.TerminalProcsFile, slavePath])
     {
       startInfo.ArgumentList.Add(argument);
     }

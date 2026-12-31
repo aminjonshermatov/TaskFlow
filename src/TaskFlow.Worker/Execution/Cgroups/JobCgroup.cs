@@ -6,13 +6,27 @@ internal sealed class JobCgroup(string path, TimeProvider timeProvider)
 {
   private const long CpuPeriodMicroseconds = 100_000;
 
+  private const string CommandLeaf = "command";
+  private const string TerminalLeaf = "terminal";
+
   private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
 
   public string Path { get; } = path;
 
-  public string ProcsFile => System.IO.Path.Combine(Path, "cgroup.procs");
+  public string ProcsFile => FileOf(CommandLeaf, "cgroup.procs");
+  public string TerminalProcsFile => FileOf(TerminalLeaf, "cgroup.procs");
   private string KillFile => System.IO.Path.Combine(Path, "cgroup.kill");
   private string EventsFile => System.IO.Path.Combine(Path, "cgroup.events");
+
+  public void Create()
+  {
+    Directory.CreateDirectory(FileOf(CommandLeaf));
+    Directory.CreateDirectory(FileOf(TerminalLeaf));
+  }
+
+  public Task FreezeCommandAsync(CancellationToken ct) => WriteAsync(FileOf(CommandLeaf, "cgroup.freeze"), "1", ct);
+
+  public Task ThawCommandAsync(CancellationToken ct) => WriteAsync(FileOf(CommandLeaf, "cgroup.freeze"), "0", ct);
 
   public async Task ApplyAsync(AttemptLimits limits, CancellationToken ct)
   {
@@ -44,10 +58,8 @@ internal sealed class JobCgroup(string path, TimeProvider timeProvider)
 
   public async Task<IReadOnlyList<int>> ReadProcessIdsAsync(CancellationToken ct)
   {
-    string[] lines = await File.ReadAllLinesAsync(ProcsFile, ct);
-
-    var pids = new List<int>(lines.Length);
-    foreach (string line in lines)
+    var pids = new List<int>();
+    foreach (string line in (string[])[.. await File.ReadAllLinesAsync(ProcsFile, ct), .. await File.ReadAllLinesAsync(TerminalProcsFile, ct)])
     {
       if (int.TryParse(line, NumberStyles.None, CultureInfo.InvariantCulture, out int pid) && pid > 0)
       {
@@ -85,15 +97,18 @@ internal sealed class JobCgroup(string path, TimeProvider timeProvider)
 
   public void Delete()
   {
-    if (Directory.Exists(Path))
+    foreach (string path in (string[])[FileOf(CommandLeaf), FileOf(TerminalLeaf), Path])
     {
-      Directory.Delete(Path, recursive: false);
+      if (Directory.Exists(path))
+      {
+        Directory.Delete(path, recursive: false);
+      }
     }
   }
 
-  private string FileOf(string name) => System.IO.Path.Combine(Path, name);
+  private string FileOf(params ReadOnlySpan<string> names) => System.IO.Path.Combine([Path, .. names]);
 
-  private Task WriteAsync(string name, string value, CancellationToken ct) => File.WriteAllTextAsync(FileOf(name), value, ct);
+  private Task WriteAsync(string name, string value, CancellationToken ct) => File.WriteAllTextAsync(System.IO.Path.Combine(Path, name), value, ct);
 
   private async Task<bool> IsPopulatedAsync(CancellationToken ct)
   {

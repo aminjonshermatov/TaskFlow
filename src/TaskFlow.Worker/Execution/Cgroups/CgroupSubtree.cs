@@ -179,8 +179,9 @@ internal sealed partial class CgroupSubtree(
       throw new IOException($"Cgroup '{path}' already exists.");
     }
 
-    Directory.CreateDirectory(path);
-    return new JobCgroup(path, timeProvider);
+    var cgroup = new JobCgroup(path, timeProvider);
+    cgroup.Create();
+    return cgroup;
   }
 
   private static void EnableControllers(string path)

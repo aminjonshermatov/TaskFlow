@@ -50,6 +50,9 @@ public sealed class StateGaugesTests(InfraFixture infra)
       db.Jobs.Add(Running(timeoutSeconds: 10, (1, now.AddSeconds(-41))));
       db.Jobs.Add(Running(timeoutSeconds: 10, (1, now.AddSeconds(-39))));
       db.Jobs.Add(Running(timeoutSeconds: 10, (1, now.AddHours(-1)), (2, now.AddSeconds(-1))));
+      var paused = Running(timeoutSeconds: 10, (1, now.AddMinutes(-25)));
+      paused.Attempts[0].PauseRevision = 1;
+      db.Jobs.Add(paused);
       var finished = Running(timeoutSeconds: 10, (1, now.AddHours(-1)));
       finished.CurrentState = JobStatus.Succeeded;
       db.Jobs.Add(finished);

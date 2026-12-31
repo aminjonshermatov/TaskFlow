@@ -160,6 +160,6 @@ public sealed class LogPumpRabbitMqTests(InfraFixture infra) : IAsyncLifetime
     cgroups.EnsureLayout();
     cgroups.EnableControllers();
     var terminals = new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance);
-    return new ProcessRunner(options, cgroups, new NoResourceTransfers(), terminals, TestHolds.Create(terminals), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    return new ProcessRunner(options, cgroups, new NoResourceTransfers(), terminals, TestHolds.Create(terminals), TestPauses.Create(), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }
 }

@@ -372,6 +372,43 @@ public sealed class JobStateMachineTests
     Assert.Equal(2, PublishedStatusChanges(harness, jobId).Count);
   }
 
+  [Fact]
+  public async Task Pause_is_recorded_without_a_new_status_and_an_overtaken_change_is_ignored()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Running, attempt: 1);
+    var now = harness.Time.GetUtcNow();
+    var paused = new AttemptPauseChanged(jobId, 1, Revision: 1, now, now.AddMinutes(30), PausedSeconds: 0);
+
+    await PublishAndWaitAsync(harness, paused);
+
+    var attempt = Assert.Single(Instance(harness, jobId).Attempts);
+    Assert.Equal("running", Instance(harness, jobId).CurrentState);
+    Assert.Equal((now, now.AddMinutes(30), 1), (attempt.PausedAt, attempt.PausedUntil, attempt.PauseRevision));
+
+    await PublishAndWaitAsync(harness, new AttemptPauseChanged(jobId, 1, Revision: 4, null, null, PausedSeconds: 90));
+    await PublishAndWaitAsync(harness, paused with { Revision = 3 });
+
+    Assert.Equal((null, null, 4, 90), (attempt.PausedAt, attempt.PausedUntil, attempt.PauseRevision, attempt.PausedSeconds));
+    Assert.All(PublishedStatusChanges(harness, jobId), change => Assert.Equal(("running", 1), (change.Status, change.Attempt)));
+  }
+
+  [Fact]
+  public async Task Finished_attempt_is_no_longer_paused_even_if_the_pause_is_reported_later()
+  {
+    await using var harness = await JobStateMachineHarness.StartAsync();
+    var jobId = Seed(harness, m => m.Running, attempt: 1);
+    var now = harness.Time.GetUtcNow();
+    await PublishAndWaitAsync(harness, new AttemptPauseChanged(jobId, 1, Revision: 1, now, now.AddMinutes(30), PausedSeconds: 0));
+
+    await PublishAndWaitAsync(harness, Finished(harness, jobId, attempt: 1, JobResult.Failed));
+    var attempt = Assert.Single(Instance(harness, jobId).Attempts);
+    Assert.Null(attempt.PausedAt);
+
+    await PublishAndWaitAsync(harness, new AttemptPauseChanged(jobId, 1, Revision: 3, now, now.AddMinutes(20), PausedSeconds: 600));
+    Assert.Equal((null, null), (attempt.PausedAt, attempt.PausedUntil));
+  }
+
   public static TheoryData<string, RetryOn, bool, bool> RetryMatrix()
   {
     var data = new TheoryData<string, RetryOn, bool, bool>();

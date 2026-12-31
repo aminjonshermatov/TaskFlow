@@ -272,6 +272,22 @@ namespace TaskFlow.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("memory_mib");
 
+                    b.Property<int>("PauseRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("pause_revision");
+
+                    b.Property<DateTimeOffset?>("PausedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paused_at");
+
+                    b.Property<int>("PausedSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("paused_seconds");
+
+                    b.Property<DateTimeOffset?>("PausedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paused_until");
+
                     b.Property<int?>("Result")
                         .HasColumnType("integer")
                         .HasColumnName("result");

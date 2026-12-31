@@ -40,12 +40,13 @@ internal sealed class TerminalWorker : IAsyncDisposable
     cgroups.EnableControllers();
     var terminals = new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance);
     var holds = TestHolds.Create(terminals);
+    var pauses = TestPauses.Create();
     var runner = new ProcessRunner(
-      options, cgroups, new NoResourceTransfers(), terminals, holds, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+      options, cgroups, new NoResourceTransfers(), terminals, holds, pauses, TimeProvider.System, NullLogger<ProcessRunner>.Instance);
     var host = infra.BuildWorkerHost(
       runner,
       new Dictionary<string, string?>(settings) { ["RabbitMq:VHost"] = vhost },
-      configureServices: services => services.AddSingleton(terminals).AddSingleton(holds));
+      configureServices: services => services.AddSingleton(terminals).AddSingleton(holds).AddSingleton(pauses));
     await host.StartAsync(ct);
     return new TerminalWorker(host, workRoot, cgroupRoot);
   }

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using TaskFlow.Contracts.Jobs;
 using TaskFlow.Worker.Execution.Cgroups;
 using TaskFlow.Worker.Execution.Holds;
+using TaskFlow.Worker.Execution.Pauses;
 using TaskFlow.Worker.Execution.Sandbox;
 using TaskFlow.Worker.Execution.Terminals;
 using TaskFlow.Worker.Resources;
@@ -19,6 +20,7 @@ internal sealed partial class ProcessRunner(
   IResourceTransfers transfers,
   AttemptTerminals terminals,
   SandboxHolds holds,
+  AttemptPauses pauses,
   TimeProvider timeProvider,
   ILogger<ProcessRunner> logger) : IProcessRunner
 {
@@ -174,8 +176,8 @@ internal sealed partial class ProcessRunner(
       PumpAsync(process.StandardOutput, OutputStream.Stdout, output, pumpCts.Token),
       PumpAsync(process.StandardError, OutputStream.Stderr, output, pumpCts.Token));
 
-    using var timeoutCts = new CancellationTokenSource(request.Timeout, timeProvider);
-    using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token, kill);
+    await using var pause = pauses.Register(request, cgroup);
+    using var stopCts = CancellationTokenSource.CreateLinkedTokenSource(ct, pause.TimedOut, kill);
 
     int? exitCode = null;
     JobResult? stopReason = null;
@@ -193,8 +195,9 @@ internal sealed partial class ProcessRunner(
       }
       else
       {
-        stopReason = timeoutCts.IsCancellationRequested ? JobResult.TimedOut : JobResult.Canceled;
+        stopReason = pause.TimedOut.IsCancellationRequested ? JobResult.TimedOut : JobResult.Canceled;
         LogStopping(request.JobId, request.Attempt, stopReason.Value);
+        await pause.CloseAsync();
         await attemptTerminals.CloseAsync();
         await TerminateAsync(request, cgroup, kill);
       }
@@ -241,6 +244,8 @@ internal sealed partial class ProcessRunner(
       LogSignalFailed(e, request.JobId, request.Attempt, pid: 0);
     }
 
+    await ThawAsync(cgroup);
+
     try
     {
       if (!await cgroup.WaitUntilEmptyAsync(_options.KillGrace, kill))
@@ -251,6 +256,18 @@ internal sealed partial class ProcessRunner(
     catch (OperationCanceledException) when (kill.IsCancellationRequested)
     {
       LogKilling(request.JobId, request.Attempt);
+    }
+  }
+
+  private async Task ThawAsync(JobCgroup cgroup)
+  {
+    try
+    {
+      await cgroup.ThawCommandAsync(CancellationToken.None);
+    }
+    catch (IOException e)
+    {
+      LogCleanupFailed(e, cgroup.Path);
     }
   }
 
@@ -276,6 +293,7 @@ internal sealed partial class ProcessRunner(
     {
       LogNotDrained(request.JobId, request.Attempt, drain);
     }
+    await ThawAsync(cgroup);
 
     try
     {

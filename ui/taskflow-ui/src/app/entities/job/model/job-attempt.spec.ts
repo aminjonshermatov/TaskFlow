@@ -19,6 +19,8 @@ function attempt(overrides: Partial<JobAttempt> = {}): JobAttempt {
     memoryMiB: null,
     cpuMillis: null,
     terminalOpenedAt: null,
+    pausedAt: null,
+    pausedUntil: null,
     sandboxHeldUntil: null,
     sandboxReleasedAt: null,
     sandboxHoldRefused: false,

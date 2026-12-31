@@ -14,6 +14,8 @@ public static class JobLimits
   public const int HoldMinutesMin = 1;
   public const int HoldMinutesMax = 60;
 
+  public const int PauseSecondsMax = 30 * 60;
+
   public const int MaxAttemptsMin = 1;
   public const int MaxAttemptsMax = 10;
 

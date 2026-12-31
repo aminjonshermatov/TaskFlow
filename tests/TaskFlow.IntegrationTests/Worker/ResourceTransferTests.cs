@@ -282,7 +282,7 @@ public sealed class ResourceTransferTests(InfraFixture infra) : IAsyncLifetime
     cgroups.EnableControllers();
     var transfers = _services!.GetRequiredService<IResourceTransfers>();
     var terminals = new AttemptTerminals(options, TimeProvider.System, NullLogger<AttemptTerminals>.Instance);
-    return new ProcessRunner(options, cgroups, beforeCleanup is null ? transfers : new Peek(transfers, beforeCleanup), terminals, TestHolds.Create(terminals), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
+    return new ProcessRunner(options, cgroups, beforeCleanup is null ? transfers : new Peek(transfers, beforeCleanup), terminals, TestHolds.Create(terminals), TestPauses.Create(), TimeProvider.System, NullLogger<ProcessRunner>.Instance);
   }
 
   private sealed class Peek(IResourceTransfers inner, Action<string> peek) : IResourceTransfers

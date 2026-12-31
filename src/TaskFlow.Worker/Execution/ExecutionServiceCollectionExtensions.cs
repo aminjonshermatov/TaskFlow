@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using TaskFlow.Worker.Cancellation;
 using TaskFlow.Worker.Execution.Cgroups;
 using TaskFlow.Worker.Execution.Holds;
+using TaskFlow.Worker.Execution.Pauses;
 using TaskFlow.Worker.Execution.Sandbox;
 using TaskFlow.Worker.Execution.Terminals;
 using TaskFlow.Worker.Resources;
@@ -46,6 +47,7 @@ internal static class ExecutionServiceCollectionExtensions
       services.AddSingleton<IResourceTransfers, ResourceTransfers>();
       services.TryAddSingleton<AttemptTerminals>();
       services.AddSandboxHolds();
+      services.TryAddSingleton<AttemptPauses>();
       services.AddSingleton<IProcessRunner, ProcessRunner>();
       services.TryAddSingleton(TimeProvider.System);
 

@@ -77,7 +77,7 @@ public sealed class RunJobConsumerTests
     await ConsumeAsync(harness, new RunJob(jobId, Attempt, Command, TimeoutSeconds));
 
     var request = Assert.Single(runner.Requests);
-    Assert.Equal(new ProcessRunRequest(jobId, Attempt, Command, TimeSpan.FromSeconds(TimeoutSeconds), new AttemptLimits(1024, 1000)), request);
+    Assert.Equal(new ProcessRunRequest(jobId, Attempt, Command, TimeSpan.FromSeconds(TimeoutSeconds), new AttemptLimits(1024, 1000)), request with { PauseChanged = null });
   }
 
   [Fact]

@@ -25,4 +25,6 @@ internal sealed record ProcessRunRequest(
   public SandboxHold? Hold { get; init; }
 
   public Func<Task>? BeforeStart { get; init; }
+
+  public Func<AttemptPauseChanged, Task>? PauseChanged { get; init; }
 }
