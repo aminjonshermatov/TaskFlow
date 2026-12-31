@@ -14,7 +14,9 @@ import { resource } from '@entities/resource/testing/resource-fixtures';
 import { FORMAT_NUMBER } from '@shared/format/number';
 import { formatDuration } from '@shared/format/duration';
 import { JOB_STATUS_VIEWS } from '../job-status-chip';
+import { TerminalWindows } from '../attempt-terminal/terminal-windows';
 import { JobCard } from './job-card';
+import { ATTEMPTS_REFRESH_MS } from './job-card.store';
 
 const ID = '0194f3a2-0000-7000-8000-0000000000c1';
 
@@ -441,5 +443,77 @@ describe('JobCard', () => {
     );
     expect(problem?.querySelector('.tf-error-text__detail')?.textContent.trim()).toBe('Boom.');
     expect(notifier.error).not.toHaveBeenCalled();
+  });
+
+  describe('terminal', () => {
+    const button = (element: HTMLElement) =>
+      element.querySelector<HTMLButtonElement>('.tf-job-card__terminal');
+    it.each([
+      { status: 'running', terminalEnabled: true, offered: true },
+      { status: 'running', terminalEnabled: false, offered: false },
+      { status: 'queued', terminalEnabled: true, offered: false },
+      { status: 'succeeded', terminalEnabled: true, offered: false },
+    ] as const)(
+      'is offered: $offered for a $status job with terminalEnabled $terminalEnabled',
+      async ({ status, terminalEnabled, offered }) => {
+        const { element } = await render({
+          ...jobFixture({ id: ID, status }),
+          attempts: [],
+          terminalEnabled,
+        });
+
+        expect(button(element) !== null).toBe(offered);
+        expect(TestBed.inject(JobsStore).byId(ID)).not.toHaveProperty('terminalEnabled');
+      },
+    );
+
+    it('opens a window named after the job and refreshes the attempts when the shell starts', async () => {
+      const job = jobFixture({ id: ID, status: 'running', name: 'Nightly' });
+      const { element } = await render({ ...job, attempts: [], terminalEnabled: true });
+      const windows = TestBed.inject(TerminalWindows);
+
+      button(element)?.click();
+
+      expect(windows.all()).toMatchObject([{ jobId: ID, title: 'Nightly' }]);
+      expect(button(element)).not.toBeNull();
+
+      vi.useFakeTimers();
+      try {
+        windows.sessionStarted('another-job');
+        vi.advanceTimersByTime(ATTEMPTS_REFRESH_MS);
+        backend.expectNone(`/api/jobs/${ID}`);
+        windows.sessionStarted(ID);
+        vi.advanceTimersByTime(ATTEMPTS_REFRESH_MS);
+        backend.expectOne(`/api/jobs/${ID}`).flush({ ...job, attempts: [], terminalEnabled: true });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('marks only the attempt whose terminal was opened', async () => {
+      const attempt = {
+        workerId: 'worker-a',
+        result: null,
+        exitCode: null,
+        error: null,
+        startedAt: '2026-12-22T10:00:00Z',
+        finishedAt: null,
+        memoryMiB: null,
+        cpuMillis: null,
+      };
+      const { element } = await render({
+        ...jobFixture({ id: ID, status: 'running', currentAttempt: 2 }),
+        attempts: [
+          { ...attempt, attempt: 1, terminalOpenedAt: null },
+          { ...attempt, attempt: 2, terminalOpenedAt: '2026-12-22T10:00:05Z' },
+        ],
+      });
+
+      expect(
+        [...element.querySelectorAll('tf-job-attempt-row')].map(
+          (row) => row.querySelector('.tf-job-attempt-row__terminal') !== null,
+        ),
+      ).toEqual([false, true]);
+    });
   });
 });

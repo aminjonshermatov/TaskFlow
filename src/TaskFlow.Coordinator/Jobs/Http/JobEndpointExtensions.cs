@@ -321,7 +321,7 @@ public static class JobEndpointRouteBuilderExtensions
         .AsNoTracking()
         .Where(resource => inputIds.Contains(resource.Id))
         .ToListAsync(ct);
-    return TypedResults.Ok(JobHttpResponse.WithAttempts(job, outputs, inputs) with { TerminalEnabled = terminal.Value.Enabled });
+    return TypedResults.Ok(JobHttpResponse.WithAttempts(job, outputs, inputs) with { TerminalEnabled = terminal.Value.IsAvailable });
   }
 
   private static async Task<Results<AcceptedAtRoute, NotFound, ProblemHttpResult>> CancelAsync(

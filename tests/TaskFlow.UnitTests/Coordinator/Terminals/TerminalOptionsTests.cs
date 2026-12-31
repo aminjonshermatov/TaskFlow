@@ -7,12 +7,14 @@ public sealed class TerminalOptionsTests
   private static bool IsValid(TerminalOptions options) => new ValidateTerminalOptions().Validate(null, options).Succeeded;
 
   [Fact]
-  public void Defaults_AreValid_AndTheTerminalIsOff()
+  public void Defaults_AreValid_AndTheTerminalWaitsForAnOrigin()
   {
     var options = new TerminalOptions();
 
-    Assert.False(options.Enabled);
     Assert.True(IsValid(options));
+    Assert.True(options.Enabled);
+    Assert.False(options.IsAvailable);
+    Assert.False(options.IsAllowed("http://localhost:8080"));
   }
 
   [Theory]
@@ -30,8 +32,13 @@ public sealed class TerminalOptionsTests
     Assert.Equal(valid, IsValid(new TerminalOptions { Enabled = true, AllowedOrigins = [origin] }));
 
   [Fact]
-  public void EnabledTerminal_NeedsAnOrigin() =>
-    Assert.False(IsValid(new TerminalOptions { Enabled = true }));
+  public void Terminal_IsAvailable_WithAnOrigin_UnlessItIsTurnedOff()
+  {
+    string[] origins = ["http://localhost:8080"];
+
+    Assert.True(new TerminalOptions { AllowedOrigins = origins }.IsAvailable);
+    Assert.False(new TerminalOptions { AllowedOrigins = origins, Enabled = false }.IsAvailable);
+  }
 
   [Fact]
   public void Silence_IsLongerThanTheKeepAlive() =>

@@ -1,0 +1,40 @@
+@use '../log-terminal/font';
+@use '../log-terminal/palette';
+
+.tf-attempt-terminal {
+  @include palette.terminal-colors;
+
+  display: flex;
+  flex-direction: column;
+}
+
+.tf-attempt-terminal__frame {
+  flex: 1;
+  box-sizing: border-box;
+  min-height: 0;
+  padding: 0.5rem 0.25rem 0.25rem 0.75rem;
+  overflow: hidden;
+  background: var(--tf-log-background);
+  color-scheme: dark;
+}
+
+.tf-attempt-terminal__screen {
+  height: 100%;
+}
+
+.tf-attempt-terminal__footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  min-height: 2rem;
+  padding: 0.125rem 1rem;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+.tf-attempt-terminal__end--problem {
+  color: var(--mat-sys-error);
+}

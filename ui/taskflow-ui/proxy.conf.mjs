@@ -10,6 +10,7 @@ export default {
     target,
     secure: false,
     changeOrigin: false,
+    ws: true,
     configure: (proxy) => {
       proxy.on('proxyRes', (proxyRes, _request, response) => {
         if (proxyRes.headers['content-type']?.startsWith('text/event-stream')) {

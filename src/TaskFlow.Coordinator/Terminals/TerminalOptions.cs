@@ -8,7 +8,7 @@ internal sealed class TerminalOptions : IValidatableObject
 {
   public const string SectionName = "Terminal";
 
-  public bool Enabled { get; set; }
+  public bool Enabled { get; set; } = true;
 
   public string[] AllowedOrigins { get; set; } = [];
 
@@ -21,6 +21,8 @@ internal sealed class TerminalOptions : IValidatableObject
   [Range(typeof(TimeSpan), "00:00:00.100", "00:30:00", ErrorMessage = "SilenceTimeout must be in [100ms, 30m]")]
   public TimeSpan SilenceTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
+  public bool IsAvailable => Enabled && AllowedOrigins.Length > 0;
+
   public bool IsAllowed(string? origin) =>
     AllowedOrigins.Any(allowed => string.Equals(new Uri(allowed).GetLeftPart(UriPartial.Authority), origin, StringComparison.OrdinalIgnoreCase));
 
@@ -29,10 +31,6 @@ internal sealed class TerminalOptions : IValidatableObject
     if (SilenceTimeout <= KeepAliveInterval)
     {
       yield return new ValidationResult("SilenceTimeout must be greater than KeepAliveInterval", [nameof(SilenceTimeout)]);
-    }
-    if (Enabled && AllowedOrigins.Length == 0)
-    {
-      yield return new ValidationResult("AllowedOrigins must not be empty when the terminal is enabled", [nameof(AllowedOrigins)]);
     }
     foreach (var origin in AllowedOrigins.Where(origin => !IsOrigin(origin)))
     {

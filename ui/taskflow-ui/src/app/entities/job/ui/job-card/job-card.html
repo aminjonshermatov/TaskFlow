@@ -54,6 +54,17 @@
         >Повторить сейчас нельзя: статус изменился или run ещё не учёл результат.</span
       >
     }
+    @if (store.terminalAvailable()) {
+      <button
+        matButton="outlined"
+        class="tf-job-card__terminal"
+        type="button"
+        (click)="openTerminal($event)"
+      >
+        <mat-icon svgIcon="tf:terminal" />
+        <span i18n="@@jobCard.terminal">Терминал</span>
+      </button>
+    }
     @if (!store.isTerminal()) {
       <button
         matButton="outlined"
