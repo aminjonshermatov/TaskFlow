@@ -3,9 +3,10 @@
 started with `--profile full --scale worker=3 --scale coordinator=2`. The stack must be idle.
 
 Every check fills all slots, puts jobs into the `run-job` queue one by one and frees a single slot, so the waiting jobs
-run one after another and the start times of their attempts show the order. RabbitMQ refreshes the length of a quorum
-queue every few seconds, so the length is checked once, before the slot is freed.
+run one after another and the start times of their attempts show the order. A job counts as waiting once its
+status is `queued`: RabbitMQ refreshes the length of a quorum queue only every few seconds.
 
+The idle check always runs first, and nothing is submitted when it fails.
 The schedule check waits for a cron minute. Priorities in the browser are covered by the UI e2e test `21-priority`.
 Jobs still running at the end are canceled, templates are archived and triggers are deleted.
 """
@@ -17,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from acceptance import (Api, base_parser, connect, expect, has_started_attempt, is_terminal, parse_time, run,
-                        run_checks, single_attempt, wait_for, wait_for_terminal)
+                        run_checks, single_attempt, wait_for, wait_for_terminal, worker_container)
 
 COORDINATORS = 2
 WORKERS = 3
@@ -25,8 +26,8 @@ GATEWAY_URL = "http://localhost:8080"
 QUEUE = "run-job"
 JOB_TIMEOUT_SECONDS = 300
 CRON_WAIT_SECONDS = 90
-WAITING_SECONDS = 4
 PUBLISH_SECONDS = 0.3
+HOLD = "exec sleep 280"
 COUNT = 12
 FAIL_FIRST_ATTEMPT = 'sleep 0.5; [ "$TASKFLOW_ATTEMPT" -gt 1 ]'
 
@@ -86,10 +87,6 @@ def queue_depth() -> int:
     return int(depths[QUEUE])
 
 
-def wait_for_depth(ctx: Context, depth: int) -> None:
-    wait_for(f"{depth} attempts to wait in {QUEUE}", queue_depth, lambda d: d == depth, ctx.args.job_timeout)
-
-
 def enqueue(ctx: Context, jobs: list[dict[str, Any]]) -> list[str]:
     ids = []
     for job in jobs:
@@ -98,10 +95,10 @@ def enqueue(ctx: Context, jobs: list[dict[str, Any]]) -> list[str]:
     return ids
 
 
-def fill_slots(ctx: Context, first: str = "exec sleep 280") -> list[str]:
+def fill_slots(ctx: Context, first: str = HOLD) -> list[str]:
     cancel_all(ctx, unfinished(ctx))
     capacity = sum(worker["slots"] for worker in ctx.api.workers())
-    jobs = [submit(ctx, first)] + [submit(ctx, "exec sleep 280") for _ in range(capacity - 1)]
+    jobs = [submit(ctx, first)] + [submit(ctx, HOLD) for _ in range(capacity - 1)]
     for job_id in jobs:
         wait_until_running(ctx, job_id)
     return jobs
@@ -147,19 +144,20 @@ def expect_priorities(ctx: Context, expected: dict[str, str]) -> None:
     expect(actual == expected, f"priorities: expected {expected}, got {actual}")
 
 
-def start_order(ctx: Context, names: dict[str, str]) -> list[str]:
+def start_order(ctx: Context, names: dict[str, str], held: str | None) -> list[str]:
     starts = []
     for job_id, name in names.items():
         job = wait_for_terminal(ctx.api, job_id, ctx.args.job_timeout)
-        expect(job["status"] == "succeeded", f"{name} ({job_id}): expected succeeded, got {job['status']}")
+        expected = "canceled" if job_id == held else "succeeded"
+        expect(job["status"] == expected, f"{name} ({job_id}): expected {expected}, got {job['status']}")
         for attempt in job["attempts"]:
             suffix = "" if attempt["attempt"] == 1 else f"#{attempt['attempt']}"
             starts.append((parse_time(attempt["startedAt"]), name + suffix))
     return [name for _, name in sorted(starts)]
 
 
-def expect_order(ctx: Context, names: dict[str, str], expected: list[str]) -> str:
-    order = start_order(ctx, names)
+def expect_order(ctx: Context, names: dict[str, str], expected: list[str], held: str | None = None) -> str:
+    order = start_order(ctx, names, held)
     expect(order == expected, f"start order: expected {expected}, got {order}")
     return " -> ".join(order)
 
@@ -169,7 +167,9 @@ def check_stack(ctx: Context) -> str:
     coordinators = len(listed.stdout.split())
     expect(coordinators == COORDINATORS, f"expected {COORDINATORS} coordinators, got {coordinators}")
     live = wait_for_idle(ctx)
-    wait_for_depth(ctx, 0)
+    for worker in live:
+        worker_container(worker["id"])
+    wait_for(f"{QUEUE} to be empty", queue_depth, lambda depth: depth == 0, ctx.args.job_timeout)
     return f"{coordinators} coordinators, {len(live)} workers, slots: {[worker['slots'] for worker in live]}"
 
 
@@ -177,7 +177,6 @@ def check_order(ctx: Context) -> str:
     busy = fill_slots(ctx)
     ids = enqueue(ctx, [{"priority": "low"}, {}, {"priority": "normal"}, {"priority": "high"}, {"priority": "high"}])
     names = dict(zip(ids, ["low", "normal-1", "normal-2", "high-1", "high-2"], strict=True))
-    wait_for_depth(ctx, len(ids))
     expect_untouched(ctx, busy)
     cancel_all(ctx, busy[:1])
     order = expect_order(ctx, names, ["high-1", "high-2", "normal-1", "normal-2", "low"])
@@ -188,17 +187,21 @@ def check_order(ctx: Context) -> str:
 
 def check_run(ctx: Context) -> str:
     busy = fill_slots(ctx)
-    [single] = enqueue(ctx, [{"command": f"sleep {WAITING_SECONDS}"}])
+    [single] = enqueue(ctx, [{"command": HOLD}])
     started = created(ctx, "/api/runs", {"name": "m11-run", "priority": "high", "tasks": [
         task("own", priority="low"), task("inherits"), task("child", dependsOn=["inherits"])]})
     jobs = task_jobs(ctx, started["id"])
-    wait_for_depth(ctx, 3)
+    wait_until_queued(ctx, jobs["own"], jobs["inherits"])
     expect(started["priority"] == "high", f"run priority: {started['priority']}")
     expect_priorities(ctx, {jobs["own"]: "low", jobs["inherits"]: "high", jobs["child"]: "high"})
     expect_untouched(ctx, busy)
     cancel_all(ctx, busy[:1])
+    wait_until_running(ctx, single)
+    wait_until_queued(ctx, jobs["child"])
+    cancel_all(ctx, [single])
     order = expect_order(ctx, {single: "single normal", **{job_id: key for key, job_id in jobs.items()}},
-                         ["inherits", "single normal", "child", "own"])
+                         ["inherits", "single normal", "child", "own"], held=single)
+    expect_untouched(ctx, busy[1:])
     cancel_all(ctx, busy[1:])
     return f"run high, task own low: {order}; the child joined the queue while the single job ran"
 
@@ -216,22 +219,23 @@ def check_template_and_schedule(ctx: Context) -> str:
         "scheduled template low": create_trigger(ctx, template={"templateId": template, "priority": "low"}),
     }
     fires = {name: first_fire(ctx, trigger_id) for name, trigger_id in triggers.items()}
-    wait_for_depth(ctx, 5)
-
     scheduled_job = fires["scheduled job high"]["jobId"]
     ctx.jobs.append(scheduled_job)
+    scheduled_task = task_jobs(ctx, fires["scheduled template low"]["runId"])["t"]
+    wait_until_queued(ctx, scheduled_job, scheduled_task)
     names = {
         single: "single normal",
         task_jobs(ctx, from_template["id"])["t"]: "template high",
         task_jobs(ctx, lowered["id"])["t"]: "template low",
         scheduled_job: "scheduled job high",
-        task_jobs(ctx, fires["scheduled template low"]["runId"])["t"]: "scheduled template low",
+        scheduled_task: "scheduled template low",
     }
     expect_priorities(ctx, {job_id: name.rsplit(" ", 1)[1] for job_id, name in names.items()})
     expect_untouched(ctx, busy)
     cancel_all(ctx, busy[:1])
     order = expect_order(ctx, names, ["template high", "scheduled job high", "single normal", "template low",
                                       "scheduled template low"])
+    expect_untouched(ctx, busy[1:])
     cancel_all(ctx, busy[1:])
     return order
 
@@ -255,17 +259,20 @@ def check_retry(ctx: Context) -> str:
     ids = enqueue(ctx, [
         {"command": FAIL_FIRST_ATTEMPT, "priority": "high",
          "retry": {"maxAttempts": 2, "retryOn": ["failed"], "backoffSeconds": 1}},
-        *({"command": f"sleep {WAITING_SECONDS}"} for _ in range(3))])
+        {"command": HOLD}, {}, {}])
     cancel_all(ctx, busy[:1])
+    wait_until_running(ctx, ids[1])
+    wait_until_queued(ctx, ids[0])
+    cancel_all(ctx, [ids[1]])
     automatic = expect_order(ctx, dict(zip(ids, ["high", "normal-1", "normal-2", "normal-3"], strict=True)),
-                             ["high", "normal-1", "high#2", "normal-2", "normal-3"])
+                             ["high", "normal-1", "high#2", "normal-2", "normal-3"], held=ids[1])
 
-    refill = submit(ctx, "exec sleep 280")
+    refill = submit(ctx, HOLD)
     wait_until_running(ctx, refill)
     waiting = enqueue(ctx, [{}, {}])
     retried = ctx.api.request("POST", f"/api/jobs/{failed}/retry", {"attempt": 1, "downstream": "skipped"})
     expect(retried.status == 202, f"retry of {failed}: expected 202, got {retried.status}: {retried.body}")
-    wait_for_depth(ctx, 3)
+    wait_until_queued(ctx, failed)
     cancel_all(ctx, [refill])
     manual = expect_order(ctx, {failed: "high", waiting[0]: "normal-1", waiting[1]: "normal-2"},
                           ["high", "high#2", "normal-1", "normal-2"])
@@ -305,30 +312,45 @@ CHECKS: list[tuple[str, Callable[[Context], str]]] = [
 ]
 
 
-def clean_up(ctx: Context) -> None:
-    for trigger_id in ctx.triggers:
-        ctx.api.request("DELETE", f"/api/triggers/{trigger_id}")
-    for template_id in ctx.templates:
-        ctx.api.request("DELETE", f"/api/templates/{template_id}")
-    for job_id in unfinished(ctx):
-        ctx.api.cancel(job_id)
+def clean_up(ctx: Context) -> list[str]:
+    requests = [
+        *(("DELETE", f"/api/triggers/{trigger_id}") for trigger_id in ctx.triggers),
+        *(("DELETE", f"/api/templates/{template_id}") for template_id in ctx.templates),
+        *(("POST", f"/api/jobs/{job_id}/cancel") for job_id in ctx.jobs),
+    ]
+    problems = []
+    for method, path in requests:
+        try:
+            response = ctx.api.request(method, path)
+        except OSError as error:
+            problems.append(f"{method} {path}: {error!r}")
+            continue
+        already_finished = method == "POST" and response.status == 409
+        if response.status not in (200, 202, 204) and not already_finished:
+            problems.append(f"{method} {path}: {response.status}: {response.body}")
+    return problems
 
 
 def main() -> int:
     parser = base_parser(__doc__)
     parser.set_defaults(base_url=GATEWAY_URL)
-    parser.add_argument("--only", help="comma-separated numbers of the checks to run, e.g. 0,1,2")
+    parser.add_argument("--only", help="comma-separated numbers of the checks to run after the idle check, e.g. 1,4")
     args = parser.parse_args()
     api = connect(args)
     if api is None:
         return 1
     ctx = Context(api, args)
-    selected = CHECKS if args.only is None else [
-        check for check in CHECKS if check[0].split(".", 1)[0] in args.only.split(",")]
+    if run_checks(CHECKS[:1], ctx) != 0:
+        return 1
+    selected = CHECKS[1:] if args.only is None else [
+        check for check in CHECKS[1:] if check[0].split(".", 1)[0] in args.only.split(",")]
     try:
-        return run_checks(selected, ctx)
+        result = run_checks(selected, ctx)
     finally:
-        clean_up(ctx)
+        problems = clean_up(ctx)
+        for problem in problems:
+            print(f"NOT CLEANED UP  {problem}", flush=True)
+    return 1 if problems else result
 
 
 if __name__ == "__main__":
